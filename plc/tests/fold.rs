@@ -165,10 +165,11 @@ fn a_shot_written_again_is_folded_again() {
 }
 
 #[test]
-fn with_no_shots_it_is_plc_daily() {
+fn with_no_shots_it_writes_nothing() {
     let home = with_rc("fold-none");
-    let daily = ok(&mut home.plc(&["daily", "10", "11", "26"]));
-    assert_eq!(fold(&home, "10 11 26"), daily);
+    assert_eq!(fold(&home, "10 11 26"), "");
+    assert_eq!(ok(&mut home.plc(&["daily", "--fold"])), "");
+    assert!(snapshot(&home).is_empty());
 }
 
 #[test]
@@ -250,9 +251,13 @@ fn with_no_date_every_shot_up_to_today_folds() {
     let ahead = shot(today + Days::new(40));
     let stray = home.write(&format!("{tree}/misc/2026-02-02T10.00.md"), "b\n");
     let out = ok(&mut home.plc(&["daily", "--fold"]));
-    let ym = today.format("%Y/%m");
-    let want = home.path(&format!("{tree}/{ym}/{today}.md"));
-    assert_eq!(out, display(&want));
+    let note = |day: chrono::NaiveDate| {
+        let ym = day.format("%Y/%m");
+        display(&home.path(&format!("{tree}/{ym}/{day}.md")))
+    };
+    let first = note(ymd(2024, 3, 5));
+    assert_eq!(out, format!("{first}\n{}", note(today - Days::new(1))));
+    assert!(!home.path(&note(today)).exists());
     assert!(!old.exists() && !yesterday.exists());
     assert!(home.path(&format!("{tree}/2024/03/2024-03-05.md")).exists());
     assert!(ahead.exists() && stray.exists());
@@ -298,8 +303,14 @@ fn weekly_shots_fold_each_into_its_week() {
     );
 
     let out = ok(&mut home.plc(&["weekly", "--fold"]));
-    let this = week::label(today, Weekday::Mon);
-    assert_eq!(out, display(&home.path(&format!("{WEEKLY}/{this}.md"))));
+    let note = |label: &str| home.path(&format!("{WEEKLY}/{label}.md"));
+    let want = format!(
+        "{}\n{}",
+        display(&note("2026-W46")),
+        display(&note("2026-W47"))
+    );
+    assert_eq!(out, want);
+    assert!(!note(&week::label(today, Weekday::Mon)).exists());
     let read = |label: &str| {
         let path = home.path(&format!("{WEEKLY}/{label}.md"));
         fs::read_to_string(path).unwrap()

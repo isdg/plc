@@ -112,6 +112,13 @@ pub fn run(root: &Path, targets: &[Target]) -> io::Result<Vec<PathBuf>> {
     Ok(into)
 }
 
+/// `paths`, one per line, as plc prints them.
+pub fn lines(paths: &[PathBuf]) -> String {
+    let shown: Vec<String> =
+        paths.iter().map(|p| p.display().to_string()).collect();
+    shown.join("\n")
+}
+
 /// Shot names, folded, to the note each goes into.
 type Names = HashMap<String, String>;
 

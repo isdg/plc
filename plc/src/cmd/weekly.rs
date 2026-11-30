@@ -3,8 +3,8 @@
 //! Ports `weekly()` (palace.zsh): target
 //! `notes/management/weekly/<YYYY-Www>.md`, tag `weekly`, the week starting
 //! on `week_start` (see [`week::label`]), this week or `+N`/`-N` weeks off,
-//! marking a note for any other week with a `*`. `--fold` first folds the
-//! shots written beside the weekly notes, each into its own week's.
+//! marking a note for any other week with a `*`. `--fold` folds the shots
+//! written beside the weekly notes instead, each into its own week's.
 
 use std::io;
 use std::path::Path;
@@ -29,8 +29,9 @@ pub struct WeeklyArgs {
         value_parser = when::offset
     )]
     offset: Option<i64>,
-    /// First fold the shots written beside the weekly notes into the note
-    /// of their week: with no offset, every week's up to this one.
+    /// Fold the shots written beside the weekly notes into the note of
+    /// their week instead, and print the notes that took one: with no
+    /// offset, every week's up to this one.
     #[arg(long = "fold")]
     fold: bool,
     #[command(flatten)]
@@ -45,12 +46,13 @@ pub fn run(palace: &Palace, args: WeeklyArgs) -> Result<String, String> {
     let target = week_of(day, today, start);
     if args.fold {
         let targets = match args.offset {
-            Some(_) => Ok(vec![week_of(day, today, start)]),
+            Some(_) => Ok(vec![target]),
             None => backlog(palace.root(), today, start),
         };
-        targets
+        return targets
             .and_then(|targets| fold::run(palace.root(), &targets))
-            .map_err(|e| format!("weekly: {e}"))?;
+            .map(|into| fold::lines(&into))
+            .map_err(|e| format!("weekly: {e}"));
     }
     note::ensure_note(
         palace.root(),

@@ -29,10 +29,10 @@ pub struct DailyArgs {
     /// Lets the shell prompt before a new note is actually written.
     #[arg(long = "check")]
     check: bool,
-    /// First fold the day's shots into the note: each moves in under its
-    /// stamp, and links to it then name the note. With no date, every
-    /// day's up to today; a month, year or `FROM .. TO`, as `plc stat`
-    /// takes it, folds each day's and prints the notes.
+    /// Fold the day's shots into its note instead, and print the notes
+    /// that took one: each moves in under its stamp, and links to it then
+    /// name the note. With no date, every day's up to today; a month, year
+    /// or `FROM .. TO`, as `plc stat` takes it, each day's.
     #[arg(long = "fold", conflicts_with = "check")]
     fold: bool,
     #[command(flatten)]
@@ -42,14 +42,7 @@ pub struct DailyArgs {
 pub fn run(palace: &Palace, args: DailyArgs) -> Result<String, String> {
     let today = Local::now().date_naive();
     if args.fold {
-        if let Some((first, last)) = span(&args.positional, today)? {
-            let days = days_of(first, last, today);
-            let into = fold::run(palace.root(), &days)
-                .map_err(|e| format!("daily: {e}"))?;
-            let shown: Vec<String> =
-                into.iter().map(|p| p.display().to_string()).collect();
-            return Ok(shown.join("\n"));
-        }
+        return fold_days(palace.root(), &args.positional, today);
     }
     let date = resolve(&args.positional, today)?;
     let daily = note_of(date, today);
@@ -59,15 +52,6 @@ pub fn run(palace: &Palace, args: DailyArgs) -> Result<String, String> {
             note::would_create(palace.root(), &daily.subdir, &daily.filename);
         let status = if new { "new" } else { "old" };
         return Ok(format!("{status}\t{}", path.display()));
-    }
-
-    if args.fold {
-        let days = match args.positional.is_empty() {
-            true => backlog(palace.root(), today),
-            false => Ok(vec![note_of(date, today)]),
-        };
-        days.and_then(|days| fold::run(palace.root(), &days))
-            .map_err(|e| format!("daily: {e}"))?;
     }
 
     note::ensure_note(
@@ -80,6 +64,24 @@ pub fn run(palace: &Palace, args: DailyArgs) -> Result<String, String> {
     )
     .map(|p| p.display().to_string())
     .map_err(|e| format!("daily: {e}"))
+}
+
+/// Fold the shots of the days `positional` names, or of every day up to
+/// `today` when it names none, and list the notes that took one.
+fn fold_days(
+    root: &Path,
+    positional: &[String],
+    today: NaiveDate,
+) -> Result<String, String> {
+    let err = |e: io::Error| format!("daily: {e}");
+    let targets = if positional.is_empty() {
+        backlog(root, today).map_err(err)?
+    } else if let Some((first, last)) = span(positional, today)? {
+        days_of(first, last, today)
+    } else {
+        vec![note_of(resolve(positional, today)?, today)]
+    };
+    fold::run(root, &targets).map(|into| fold::lines(&into)).map_err(err)
 }
 
 /// The daily note of `day`, marked with `*` unless it is `today`.

@@ -174,8 +174,8 @@ being today's, or +N/-N days from today, as plc stat reads it:
 
     --check               resolve only: print new|old<TAB><path> without
                           creating (lets the shell prompt before writing)
-    --fold                first fold the day's shots into the note; with
-                          no date, every day's up to today
+    --fold                fold the day's shots into its note instead;
+                          with no date, every day's up to today
 
 A note for any day but today, past or ahead, is marked with a *.
 
@@ -184,7 +184,7 @@ A note for any day but today, past or ahead, is marked with a *.
     > plc daily +1              # tomorrow
     > plc daily -1              # yesterday
     > plc daily --check         # new<TAB>/…/2026-07-19.md (nothing written)
-    > plc daily --fold          # every shot up to today; today's note
+    > plc daily --fold          # every shot up to today
     > plc daily --fold -1       # yesterday's shots, into its note
     > plc daily --fold - 11     # every day of November
     > plc daily --fold 3m ..    # the last 3 months, up to today
@@ -199,10 +199,11 @@ note; one with no text is just deleted. Links to a folded shot then name
 the daily note, across the vault: [[2026-07-19T14.03|idea]] →
 [[2026-07-19|idea]].
 
-With --fold, the date can be a month, a year or a range FROM .. TO, as
-plc stat takes it: each day's shots fold into that day's note, and the
-notes that took a block are printed, one per line, or nothing at all.
-Without --fold, a daily note is one day.
+With --fold, the date can also be a month, a year or a range FROM .. TO,
+as plc stat takes it: each day's shots fold into that day's note. --fold
+prints the notes that took a block, one per line, or nothing at all, and
+makes no note it has no block for. Without --fold, a daily note is one
+day.
 
 A block the note holds already is not appended again, so a second --fold
 changes nothing. A shot written again after its fold, from an editor that
@@ -223,9 +224,10 @@ week number of its Thursday, the ISO week holding most of its days: from
 Monday it is the ISO week, and from Saturday, Saturday and Sunday join the
 next ISO week. A note for any week but this one is marked with a *.
 
-    --fold    first fold the shots written beside the weekly notes, each
-              into the note of its week; with no offset, every week's up
-              to this one, with +N/-N, that week's
+    --fold    fold the shots written beside the weekly notes instead,
+              each into the note of its week, and print the notes that
+              took one; with no offset, every week's up to this one, with
+              +N/-N, that week's
 
 A weekly shot is a plc shot written into the weekly dir; the blocks, the
 deleted shots and the rewritten links are as for plc daily --fold, with
