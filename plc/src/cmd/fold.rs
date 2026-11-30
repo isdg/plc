@@ -178,8 +178,8 @@ fn shot_name(stem: &str) -> Option<(NaiveDate, NaiveTime, Option<&str>)> {
 }
 
 /// The block `shot`, holding `text`, leaves in its daily note: its stamp
-/// line, the tags under it but `[[shots]]`, then its text. `None` when it
-/// holds no text, as `plc stat` counts it.
+/// line, a blank line, the tags under it but `[[shots]]`, then its text.
+/// `None` when it holds no text, as `plc stat` counts it.
 fn block(text: &str, shot: &Shot) -> Option<String> {
     if activity::note_bytes(text, &shot.stem, Some(shot.day)).is_empty() {
         return None;
@@ -187,7 +187,7 @@ fn block(text: &str, shot: &Shot) -> Option<String> {
     let mut lines = text.lines().peekable();
     let first = lines.next_if(|l| notes::stamp(l).is_some());
     let synthesized = stamp(shot);
-    let mut out = vec![first.unwrap_or(&synthesized)];
+    let mut out = vec![first.unwrap_or(&synthesized), ""];
     while let Some(line) = lines.next_if(|l| first.is_some() && header(l)) {
         let tag = lone_link(line).map(normalize_target);
         if tag.is_some_and(|tag| tag != SHOTS) {
@@ -299,12 +299,13 @@ mod tests {
         let text = "isg+r 2026-11-10 14:03:11 +0100\n\n[[shots]]\n\
                     [[pr]]\n\nlook at\n\n[[shots]]\nPR 42\n\n\n";
         let got = block(text, &shot("2026-11-10T14.03+r"));
-        let want = "isg+r 2026-11-10 14:03:11 +0100\n[[pr]]\n\
+        let want = "isg+r 2026-11-10 14:03:11 +0100\n\n[[pr]]\n\
                     look at\n\n[[shots]]\nPR 42";
         assert_eq!(got.as_deref(), Some(want));
         let inline = "isg 2026-11-10 14:03:11 +0100\n\nabc\n";
         let got = block(inline, &shot("2026-11-10T14.03"));
-        assert_eq!(got.as_deref(), Some("isg 2026-11-10 14:03:11 +0100\nabc"));
+        let want = "isg 2026-11-10 14:03:11 +0100\n\nabc";
+        assert_eq!(got.as_deref(), Some(want));
     }
 
     #[test]
@@ -319,7 +320,7 @@ mod tests {
         let shot = shot("2026-11-10T14.03+r");
         let got = block("abc\n\n[[x]]\n", &shot).unwrap();
         let (stamp, rest) = got.split_once('\n').unwrap();
-        assert_eq!(rest, "abc\n\n[[x]]");
+        assert_eq!(rest, "\nabc\n\n[[x]]");
         assert!(stamp.starts_with("isg+r 2026-11-10 14:03:00 "), "{stamp}");
         assert!(notes::stamp(stamp).is_some(), "{stamp}");
     }

@@ -191,12 +191,13 @@ A note for any day but today, past or ahead, is marked with a *.
 
 --fold takes the shots plc shot left in each day's dir,
 YYYY-MM-DDTHH.MM[+postfix].md, in the order they were taken, and appends
-each to the daily note as a block: the shot's stamp line, the tags under
-it but [[shots]], then its text, blocks set off by a blank line. A shot
-with no stamp gets one from its name. Each block keeps its day in plc
-stat. A shot is deleted once its block reads back from the note; one with
-no text is just deleted. Links to a folded shot then name the daily note,
-across the vault: [[2026-07-19T14.03|idea]] → [[2026-07-19|idea]].
+each to the daily note as a block: the shot's stamp line, a blank line,
+the tags under it but [[shots]], then its text, blocks set off by a blank
+line. A shot with no stamp gets one from its name. Each block keeps its
+day in plc stat. A shot is deleted once its block reads back from the
+note; one with no text is just deleted. Links to a folded shot then name
+the daily note, across the vault: [[2026-07-19T14.03|idea]] →
+[[2026-07-19|idea]].
 
 With --fold, the date can be a month, a year or a range FROM .. TO, as
 plc stat takes it: each day's shots fold into that day's note, and the

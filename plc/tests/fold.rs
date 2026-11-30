@@ -67,8 +67,8 @@ fn shots_move_into_the_daily_note() {
     let daily = home.path(&format!("{DIR}/2026-11-10.md"));
     assert_eq!(fold(&home, "10 11 26"), display(&daily));
     let want = format!(
-        "{DAILY}\nisg 2026-11-10 14:03:11 +0100\nfold idea\n\n\
-         isg+review 2026-11-10 17:40:28 +0100\n[[pr]]\nlook at PR 42\n"
+        "{DAILY}\nisg 2026-11-10 14:03:11 +0100\n\nfold idea\n\n\
+         isg+review 2026-11-10 17:40:28 +0100\n\n[[pr]]\nlook at PR 42\n"
     );
     assert_eq!(fs::read_to_string(&daily).unwrap(), want);
     let left: Vec<String> = snapshot(&home).into_keys().collect();
@@ -91,7 +91,7 @@ fn a_new_daily_note_is_seeded_and_marked() {
     assert!(head.starts_with("isg ") && head.ends_with(" *"), "{head}");
     let (stamp, body) = rest.split_once('\n').unwrap();
     assert!(stamp.starts_with("isg 2026-11-10 14:03:00 "), "{stamp}");
-    assert_eq!(body, "fold idea\n");
+    assert_eq!(body, "\nfold idea\n");
 }
 
 #[test]
@@ -157,8 +157,8 @@ fn a_shot_written_again_is_folded_again() {
     note(&home, "2026-11-10T14.03", "isg 2026-11-10 14:03:11 +0100\nabcd\n");
     let daily = fold(&home, "10 11 26");
     let want = format!(
-        "{DAILY}\nisg 2026-11-10 14:03:11 +0100\nabc\n\n\
-         isg 2026-11-10 14:03:11 +0100\nabcd\n"
+        "{DAILY}\nisg 2026-11-10 14:03:11 +0100\n\nabc\n\n\
+         isg 2026-11-10 14:03:11 +0100\n\nabcd\n"
     );
     assert_eq!(fs::read_to_string(daily).unwrap(), want);
 }
