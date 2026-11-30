@@ -142,6 +142,15 @@ fn append(
     Ok(path)
 }
 
+/// The days of the shots in `dir`, in order, a day once.
+pub fn shot_days(dir: &Path) -> io::Result<Vec<NaiveDate>> {
+    let mut days: Vec<NaiveDate> =
+        shots(dir)?.into_iter().map(|s| s.day).collect();
+    days.sort();
+    days.dedup();
+    Ok(days)
+}
+
 /// The shots in `dir`, in the order they were taken.
 fn shots(dir: &Path) -> io::Result<Vec<Shot>> {
     let entries = match fs::read_dir(dir) {

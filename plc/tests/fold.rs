@@ -1,12 +1,13 @@
-//! End to end: `plc daily --fold` moves a day's shots into its daily note.
+//! End to end: `plc daily --fold` and `plc weekly --fold` move shots into
+//! the note of their day or week.
 
 mod common;
 
 use std::collections::BTreeMap;
 use std::fs;
 
-use chrono::{Days, Local};
-use plc_core::notes;
+use chrono::{Days, Local, NaiveDate, Weekday};
+use plc_core::{notes, week};
 
 use common::{display, fail, ok, Home};
 
@@ -262,4 +263,97 @@ fn a_month_is_no_daily_note() {
     let home = with_rc("fold-span");
     let err = fail(&mut home.plc(&["daily", "-", "11", "26"]));
     assert_eq!(err, "daily: a daily note is one day: DD MM YY");
+}
+
+const WEEKLY: &str = "palace/notes/management/weekly";
+
+fn weekly_shot(home: &Home, name: &str, text: &str) -> std::path::PathBuf {
+    home.write(&format!("{WEEKLY}/{name}.md"), text)
+}
+
+fn ymd(y: i32, m: u32, d: u32) -> NaiveDate {
+    NaiveDate::from_ymd_opt(y, m, d).unwrap()
+}
+
+#[test]
+fn weekly_shots_fold_each_into_its_week() {
+    let home = with_rc("fold-weekly");
+    let today = Local::now().date_naive();
+    weekly_shot(
+        &home,
+        "2026-11-10T09.00",
+        "isg 2026-11-10 09:00:00 +0100\n\n[[shots]]\n\nan idea\n",
+    );
+    weekly_shot(
+        &home,
+        "2026-11-16T09.00+r",
+        "isg+r 2026-11-16 09:00:00 +0100\n\nnext\n",
+    );
+    let ahead = today + Days::new(40);
+    let ahead = weekly_shot(&home, &format!("{ahead}T09.00"), "later\n");
+    let daily = home.write(&format!("{DIR}/2026-11-10T10.00.md"), "day\n");
+    let triage = home.write(
+        "palace/notes/triage/idea.md",
+        "see [[2026-11-10T09.00|x]]\n",
+    );
+
+    let out = ok(&mut home.plc(&["weekly", "--fold"]));
+    let this = week::label(today, Weekday::Mon);
+    assert_eq!(out, display(&home.path(&format!("{WEEKLY}/{this}.md"))));
+    let read = |label: &str| {
+        let path = home.path(&format!("{WEEKLY}/{label}.md"));
+        fs::read_to_string(path).unwrap()
+    };
+    let w46 = read("2026-W46");
+    let want = " *\n\n[[weekly]]\n\nisg 2026-11-10 09:00:00 +0100\n\nan idea\n";
+    assert!(w46.ends_with(want), "{w46}");
+    let w47 = read("2026-W47");
+    let want = "[[weekly]]\n\nisg+r 2026-11-16 09:00:00 +0100\n\nnext\n";
+    assert!(w47.ends_with(want), "{w47}");
+    let gone = ["2026-11-10T09.00.md", "2026-11-16T09.00+r.md"];
+    for name in gone {
+        assert!(!home.path(&format!("{WEEKLY}/{name}")).exists(), "{name}");
+    }
+    assert!(ahead.exists() && daily.exists());
+    let link = fs::read_to_string(triage).unwrap();
+    assert_eq!(link, "see [[2026-W46|x]]\n");
+
+    let once = snapshot(&home);
+    ok(&mut home.plc(&["weekly", "--fold"]));
+    assert_eq!(snapshot(&home), once);
+}
+
+#[test]
+fn an_offset_folds_one_week() {
+    let home = with_rc("fold-weekly-offset");
+    let today = Local::now().date_naive();
+    let w46 = weekly_shot(&home, "2026-11-10T09.00", "a\n");
+    let w47 = weekly_shot(&home, "2026-11-16T09.00", "b\n");
+    let this = week::first_day(today, Weekday::Mon);
+    let back = (this - week::first_day(ymd(2026, 11, 10), Weekday::Mon))
+        .num_days()
+        / 7;
+    let out = ok(&mut home.plc(&["weekly", "--fold", &format!("-{back}")]));
+    assert_eq!(out, display(&home.path(&format!("{WEEKLY}/2026-W46.md"))));
+    assert!(!w46.exists() && w47.exists());
+}
+
+#[test]
+fn a_week_starts_on_week_start() {
+    let home = with_rc("fold-weekly-start");
+    home.write(".plc/.plcrc", "vault = ~/palace\nweek_start = saturday\n");
+    weekly_shot(&home, "2026-11-14T09.00", "sat\n");
+    ok(&mut home.plc(&["weekly", "--fold"]));
+    let w47 = home.path(&format!("{WEEKLY}/2026-W47.md"));
+    assert!(fs::read_to_string(w47).unwrap().ends_with("\n\nsat\n"));
+    assert!(!home.path(&format!("{WEEKLY}/2026-W46.md")).exists());
+}
+
+#[test]
+fn a_daily_fold_leaves_weekly_shots() {
+    let home = with_rc("fold-weekly-apart");
+    let yesterday = Local::now().date_naive() - Days::new(1);
+    let shot = weekly_shot(&home, &format!("{yesterday}T09.00"), "w\n");
+    ok(&mut home.plc(&["daily", "--fold"]));
+    assert!(shot.exists());
 }

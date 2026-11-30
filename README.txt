@@ -214,7 +214,7 @@ note that linked its own shots now links itself.
 PLC WEEKLY
 -------------------------------------------------------------------------------
 
-Usage: plc weekly [+N | -N]
+Usage: plc weekly [+N | -N] [--fold]
 
 Create or resolve this week's note, or the one N weeks after or before, at
 notes/management/weekly/<GGGG-Www>.md (e.g. 2026-W29.md, tag [[weekly]]).
@@ -222,6 +222,18 @@ A week starts on week_start (.plcrc, default Monday) and takes the ISO
 week number of its Thursday, the ISO week holding most of its days: from
 Monday it is the ISO week, and from Saturday, Saturday and Sunday join the
 next ISO week. A note for any week but this one is marked with a *.
+
+    --fold    first fold the shots written beside the weekly notes, each
+              into the note of its week; with no offset, every week's up
+              to this one, with +N/-N, that week's
+
+A weekly shot is a plc shot written into the weekly dir; the blocks, the
+deleted shots and the rewritten links are as for plc daily --fold, with
+[[GGGG-Www]] in place of the day:
+
+    > plc shot -p "$(plc config weekly)" -i "plan the trip"
+    > plc weekly --fold         # every weekly shot into its week's note
+    > plc weekly --fold -1      # last week's only
 
 -------------------------------------------------------------------------------
 PLC SHOT
@@ -241,7 +253,9 @@ default in the current month's daily dir.
     -H, --no-header    omit the stamp header (with -i, writes just the text;
                        alone, an empty note)
 
-plc daily --fold moves a day's shots into its daily note.
+plc daily --fold moves a day's shots into its daily note. A shot written
+beside the weekly notes (-p "$(plc config weekly)") folds into its week's
+with plc weekly --fold instead.
 
 -------------------------------------------------------------------------------
 PLC ADD
