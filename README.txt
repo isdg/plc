@@ -184,6 +184,8 @@ A note for any day but today, past or ahead, is marked with a *.
     > plc daily -1              # yesterday
     > plc daily --check         # new<TAB>/…/2026-07-19.md (nothing written)
     > plc daily --fold -1       # yesterday's shots, into its note
+    > plc daily --fold - 11     # every day of November
+    > plc daily --fold 3m ..    # the last 3 months, up to today
 
 --fold takes the shots plc shot left in the day's dir,
 YYYY-MM-DDTHH.MM[+postfix].md, in the order they were taken, and appends
@@ -193,6 +195,11 @@ with no stamp gets one from its name. Each block keeps its day in plc
 stat. A shot is deleted once its block reads back from the note; one with
 no text is just deleted. Links to a folded shot then name the daily note,
 across the vault: [[2026-07-19T14.03|idea]] → [[2026-07-19|idea]].
+
+With --fold, the date can be a month, a year or a range FROM .. TO, as
+plc stat takes it: each day's shots fold into that day's note, and the
+notes that took a block are printed, one per line, or nothing at all.
+Without --fold, a daily note is one day.
 
 A block the note holds already is not appended again, so a second --fold
 changes nothing. A shot written again after its fold, from an editor that

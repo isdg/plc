@@ -8,7 +8,7 @@ use chrono::{Datelike, Local, NaiveDate};
 use clap::Args;
 
 use crate::cmd::fold::{self, Daily};
-use crate::cmd::when::{self, Scope};
+use crate::cmd::when::{self, Scope, Span};
 use crate::config::Palace;
 use crate::note;
 
@@ -26,7 +26,8 @@ pub struct DailyArgs {
     #[arg(long = "check")]
     check: bool,
     /// First fold the day's shots into the note: each moves in under its
-    /// stamp, and links to it then name the note.
+    /// stamp, and links to it then name the note. A month, year or `FROM ..
+    /// TO`, as `plc stat` takes it, folds each day's and prints the notes.
     #[arg(long = "fold", conflicts_with = "check")]
     fold: bool,
     #[command(flatten)]
@@ -35,6 +36,20 @@ pub struct DailyArgs {
 
 pub fn run(palace: &Palace, args: DailyArgs) -> Result<String, String> {
     let today = Local::now().date_naive();
+    if args.fold {
+        if let Some((first, last)) = span(&args.positional, today)? {
+            let days: Vec<Daily> = first
+                .iter_days()
+                .take_while(|day| *day <= last)
+                .map(|day| note_of(day, today))
+                .collect();
+            let into = fold::run(palace.root(), &days)
+                .map_err(|e| format!("daily: {e}"))?;
+            let shown: Vec<String> =
+                into.iter().map(|p| p.display().to_string()).collect();
+            return Ok(shown.join("\n"));
+        }
+    }
     let date = resolve(&args.positional, today)?;
     let daily = note_of(date, today);
 
@@ -68,6 +83,20 @@ fn note_of(day: NaiveDate, today: NaiveDate) -> Daily {
     let filename = format!("{day}.md");
     let marker = (day != today).then_some("*");
     Daily { day, subdir, filename, marker }
+}
+
+/// The first and last day `positional` names for `--fold`, read as `plc
+/// stat` reads it, when it is more than one day.
+fn span(
+    positional: &[String],
+    today: NaiveDate,
+) -> Result<Option<(NaiveDate, NaiveDate)>, String> {
+    match when::parse_span(positional, today) {
+        Ok(Span::Scope(Scope::Day(_))) => Ok(None),
+        Ok(Span::Scope(scope)) => Ok(Some(scope.span())),
+        Ok(Span::Days(first, last)) => Ok(Some((first, last))),
+        Err(e) => Err(format!("daily: {e}")),
+    }
 }
 
 /// The day `positional` names against `today`: one day, never a whole

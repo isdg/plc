@@ -5,6 +5,7 @@ mod common;
 use std::collections::BTreeMap;
 use std::fs;
 
+use chrono::{Days, Local};
 use plc_core::notes;
 
 use common::{display, fail, ok, Home};
@@ -174,4 +175,69 @@ fn fold_and_check_are_refused_together() {
     let home = with_rc("fold-check");
     let err = fail(&mut home.plc(&["daily", "--fold", "--check"]));
     assert!(err.contains("cannot be used with"), "{err}");
+}
+
+#[test]
+fn a_month_folds_each_day_with_shots() {
+    let home = with_rc("fold-month");
+    note(&home, "2026-11-12T08.00", "isg 2026-11-12 08:00:00 +0100\nb\n");
+    note(
+        &home,
+        "2026-11-10T14.03",
+        "isg 2026-11-10 14:03:11 +0100\nsee [[2026-11-12T08.00]]\n",
+    );
+    note(&home, "2026-11-11T09.00", "isg 2026-11-11 09:00:00 +0100\n");
+    home.write(
+        "palace/notes/management/daily/2026/12/2026-12-01T09.00.md",
+        "isg 2026-12-01 09:00:00 +0100\nc\n",
+    );
+    let out = fold(&home, "- 11 26");
+    let path = |day| display(&home.path(&format!("{DIR}/{day}.md")));
+    let want = format!("{}\n{}", path("2026-11-10"), path("2026-11-12"));
+    assert_eq!(out, want);
+    let tenth = fs::read_to_string(home.path(&format!("{DIR}/2026-11-10.md")));
+    assert!(tenth.unwrap().ends_with("\nsee [[2026-11-12]]\n"));
+    let left: Vec<String> = snapshot(&home).into_keys().collect();
+    let dir = "notes/management/daily/2026";
+    let want = [
+        format!("{dir}/11/2026-11-10.md"),
+        format!("{dir}/11/2026-11-12.md"),
+        format!("{dir}/12/2026-12-01T09.00.md"),
+    ];
+    assert_eq!(left, want);
+}
+
+#[test]
+fn a_range_folds_its_days() {
+    let home = with_rc("fold-range");
+    note(&home, "2026-11-09T09.00", "isg 2026-11-09 09:00:00 +0100\na\n");
+    note(&home, "2026-11-10T09.00", "isg 2026-11-10 09:00:00 +0100\nb\n");
+    let out = fold(&home, "10 11 26 .. 30 11 26");
+    assert_eq!(out, display(&home.path(&format!("{DIR}/2026-11-10.md"))));
+    assert!(home.path(&format!("{DIR}/2026-11-09T09.00.md")).exists());
+    assert_eq!(fold(&home, "10 11 26 .. 30 11 26"), "");
+}
+
+#[test]
+fn an_amount_back_folds_up_to_today() {
+    let home = with_rc("fold-amount");
+    let today = Local::now().date_naive();
+    let shot = |back: u64| {
+        let day = today - Days::new(back);
+        let ym = day.format("%Y/%m");
+        let rel = format!("palace/notes/management/daily/{ym}/{day}T09.00.md");
+        home.write(&rel, "x\n")
+    };
+    let (recent, old) = (shot(3), shot(20));
+    let out = fold(&home, "2w ..");
+    assert!(out.ends_with(".md") && !out.contains('\n'), "{out}");
+    assert!(!recent.exists());
+    assert!(old.exists());
+}
+
+#[test]
+fn a_month_is_no_daily_note() {
+    let home = with_rc("fold-span");
+    let err = fail(&mut home.plc(&["daily", "-", "11", "26"]));
+    assert_eq!(err, "daily: a daily note is one day: DD MM YY");
 }

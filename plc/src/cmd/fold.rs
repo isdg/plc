@@ -31,17 +31,27 @@ pub struct Daily {
 struct Shot {
     path: PathBuf,
     stem: String,
+    day: NaiveDate,
     time: NaiveTime,
     postfix: Option<String>,
 }
 
 /// Fold the shots of each of `days` into its daily note, and return the
-/// notes that took a block.
+/// notes that took a block, in the order of `days`.
 pub fn run(root: &Path, days: &[Daily]) -> io::Result<Vec<PathBuf>> {
+    let mut dirs: HashMap<&str, Vec<Shot>> = HashMap::new();
+    for daily in days {
+        if !dirs.contains_key(daily.subdir.as_str()) {
+            let shots = shots(&root.join(&daily.subdir))?;
+            dirs.insert(&daily.subdir, shots);
+        }
+    }
     let mut folds = Vec::new();
     let mut names = Names::new();
     for daily in days {
-        let shots = shots(&root.join(&daily.subdir), daily.day)?;
+        let dir = &dirs[daily.subdir.as_str()];
+        let shots: Vec<&Shot> =
+            dir.iter().filter(|s| s.day == daily.day).collect();
         let name = note::apply_postfix(&daily.filename);
         let name = name.strip_suffix(".md").unwrap_or(&name);
         for shot in &shots {
@@ -56,9 +66,9 @@ pub fn run(root: &Path, days: &[Daily]) -> io::Result<Vec<PathBuf>> {
     let mut planned = Vec::new();
     for (daily, shots) in &folds {
         let mut blocks = Vec::new();
-        for shot in shots {
+        for &shot in shots {
             let text = fs::read_to_string(&shot.path)?;
-            let block = block(&text, shot, daily.day);
+            let block = block(&text, shot);
             blocks.push((shot, block.map(|b| relink(&b, &names).0)));
         }
         planned.push((*daily, blocks));
@@ -123,8 +133,8 @@ fn append(root: &Path, daily: &Daily, blocks: &[&str]) -> io::Result<PathBuf> {
     Ok(path)
 }
 
-/// The shots of `day` in `dir`, in the order they were taken.
-fn shots(dir: &Path, day: NaiveDate) -> io::Result<Vec<Shot>> {
+/// The shots in `dir`, in the order they were taken.
+fn shots(dir: &Path) -> io::Result<Vec<Shot>> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(vec![]),
@@ -140,18 +150,18 @@ fn shots(dir: &Path, day: NaiveDate) -> io::Result<Vec<Shot>> {
         let Some(stem) = notes::stem(&path).map(str::to_string) else {
             continue;
         };
-        if let Some((time, postfix)) = shot_name(&stem, day) {
+        if let Some((day, time, postfix)) = shot_name(&stem) {
             let postfix = postfix.map(str::to_string);
-            found.push(Shot { path, stem, time, postfix });
+            found.push(Shot { path, stem, day, time, postfix });
         }
     }
     found.sort_by(|a, b| a.stem.cmp(&b.stem));
     Ok(found)
 }
 
-/// The time and postfix in `stem` when it names a shot of `day`,
+/// The day, time and postfix in `stem` when it names a shot,
 /// `YYYY-MM-DDTHH.MM[+postfix]`, but a `+ledger` one, which is no shot.
-fn shot_name(stem: &str, day: NaiveDate) -> Option<(NaiveTime, Option<&str>)> {
+fn shot_name(stem: &str) -> Option<(NaiveDate, NaiveTime, Option<&str>)> {
     if stem.ends_with("+ledger") {
         return None;
     }
@@ -160,21 +170,23 @@ fn shot_name(stem: &str, day: NaiveDate) -> Option<(NaiveTime, Option<&str>)> {
         Some((head, postfix)) => (head, Some(postfix)),
         None => (stem, None),
     };
-    let clock = head.strip_prefix(&format!("{day}T"))?;
+    let (date, clock) = head.split_once('T')?;
+    let day = NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
     let time = NaiveTime::parse_from_str(clock, "%H.%M").ok()?;
-    (time.format("%H.%M").to_string() == clock).then_some((time, postfix))
+    let written = format!("{day}T{}", time.format("%H.%M"));
+    (written == head).then_some((day, time, postfix))
 }
 
 /// The block `shot`, holding `text`, leaves in its daily note: its stamp
 /// line, the tags under it but `[[shots]]`, then its text. `None` when it
 /// holds no text, as `plc stat` counts it.
-fn block(text: &str, shot: &Shot, day: NaiveDate) -> Option<String> {
-    if activity::note_bytes(text, &shot.stem, Some(day)).is_empty() {
+fn block(text: &str, shot: &Shot) -> Option<String> {
+    if activity::note_bytes(text, &shot.stem, Some(shot.day)).is_empty() {
         return None;
     }
     let mut lines = text.lines().peekable();
     let first = lines.next_if(|l| notes::stamp(l).is_some());
-    let synthesized = stamp(shot, day);
+    let synthesized = stamp(shot);
     let mut out = vec![first.unwrap_or(&synthesized)];
     while let Some(line) = lines.next_if(|l| first.is_some() && header(l)) {
         let tag = lone_link(line).map(normalize_target);
@@ -191,8 +203,8 @@ fn block(text: &str, shot: &Shot, day: NaiveDate) -> Option<String> {
 }
 
 /// The stamp line a shot with none would have been seeded with.
-fn stamp(shot: &Shot, day: NaiveDate) -> String {
-    let at = day.and_time(shot.time);
+fn stamp(shot: &Shot) -> String {
+    let at = shot.day.and_time(shot.time);
     let local = Local
         .from_local_datetime(&at)
         .earliest()
@@ -242,15 +254,15 @@ fn suffix(text: &str, blocks: &[&str]) -> String {
 mod tests {
     use super::*;
 
-    fn day() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 11, 10).unwrap()
+    fn day(d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 11, d).unwrap()
     }
 
     fn shot(stem: &str) -> Shot {
-        let (time, postfix) = shot_name(stem, day()).unwrap();
+        let (day, time, postfix) = shot_name(stem).unwrap();
         let postfix = postfix.map(str::to_string);
         let path = PathBuf::from(format!("{stem}.md"));
-        Shot { path, stem: stem.to_string(), time, postfix }
+        Shot { path, stem: stem.to_string(), day, time, postfix }
     }
 
     fn hm(h: u32, m: u32) -> NaiveTime {
@@ -259,16 +271,19 @@ mod tests {
 
     #[test]
     fn a_shot_is_named_by_its_day_and_minute() {
-        let name = |stem| shot_name(stem, day());
-        assert_eq!(name("2026-11-10T14.03"), Some((hm(14, 3), None)));
-        let postfixed = name("2026-11-10T09.30+code+review");
-        assert_eq!(postfixed, Some((hm(9, 30), Some("code+review"))));
+        let name = shot_name;
+        let plain = name("2026-11-10T14.03");
+        assert_eq!(plain, Some((day(10), hm(14, 3), None)));
+        let postfixed = name("2026-11-11T09.30+code+review");
+        let want = (day(11), hm(9, 30), Some("code+review"));
+        assert_eq!(postfixed, Some(want));
         for other in [
             "2026-11-10",
             "2026-11-10+ledger",
             "2026-11-10T14.03+ledger",
             "2026-11-10T14.03+",
-            "2026-11-11T14.03",
+            "2026-11-31T14.03",
+            "2026-11-1T14.03",
             "2026-11-10T4.03",
             "2026-11-10T14.3",
             "2026-11-10T24.00",
@@ -283,26 +298,26 @@ mod tests {
     fn a_block_is_the_stamp_the_tags_and_the_text() {
         let text = "isg+r 2026-11-10 14:03:11 +0100\n\n[[shots]]\n\
                     [[pr]]\n\nlook at\n\n[[shots]]\nPR 42\n\n\n";
-        let got = block(text, &shot("2026-11-10T14.03+r"), day());
+        let got = block(text, &shot("2026-11-10T14.03+r"));
         let want = "isg+r 2026-11-10 14:03:11 +0100\n[[pr]]\n\
                     look at\n\n[[shots]]\nPR 42";
         assert_eq!(got.as_deref(), Some(want));
         let inline = "isg 2026-11-10 14:03:11 +0100\n\nabc\n";
-        let got = block(inline, &shot("2026-11-10T14.03"), day());
+        let got = block(inline, &shot("2026-11-10T14.03"));
         assert_eq!(got.as_deref(), Some("isg 2026-11-10 14:03:11 +0100\nabc"));
     }
 
     #[test]
     fn a_shot_with_no_text_leaves_no_block() {
         let seeded = "isg 2026-11-10 14:03:11 +0100\n\n[[shots]]\n[[pr]]\n";
-        assert_eq!(block(seeded, &shot("2026-11-10T14.03"), day()), None);
-        assert_eq!(block("", &shot("2026-11-10T14.03"), day()), None);
+        assert_eq!(block(seeded, &shot("2026-11-10T14.03")), None);
+        assert_eq!(block("", &shot("2026-11-10T14.03")), None);
     }
 
     #[test]
     fn a_shot_with_no_stamp_gets_one() {
         let shot = shot("2026-11-10T14.03+r");
-        let got = block("abc\n\n[[x]]\n", &shot, day()).unwrap();
+        let got = block("abc\n\n[[x]]\n", &shot).unwrap();
         let (stamp, rest) = got.split_once('\n').unwrap();
         assert_eq!(rest, "abc\n\n[[x]]");
         assert!(stamp.starts_with("isg+r 2026-11-10 14:03:00 "), "{stamp}");
