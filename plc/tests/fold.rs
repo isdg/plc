@@ -236,6 +236,28 @@ fn an_amount_back_folds_up_to_today() {
 }
 
 #[test]
+fn with_no_date_every_shot_up_to_today_folds() {
+    let home = with_rc("fold-all");
+    let today = Local::now().date_naive();
+    let tree = "palace/notes/management/daily";
+    let shot = |day: chrono::NaiveDate| {
+        let ym = day.format("%Y/%m");
+        home.write(&format!("{tree}/{ym}/{day}T09.00.md"), "x\n")
+    };
+    let old = home.write(&format!("{tree}/2024/03/2024-03-05T10.00.md"), "a\n");
+    let yesterday = shot(today - Days::new(1));
+    let ahead = shot(today + Days::new(40));
+    let stray = home.write(&format!("{tree}/misc/2026-02-02T10.00.md"), "b\n");
+    let out = ok(&mut home.plc(&["daily", "--fold"]));
+    let ym = today.format("%Y/%m");
+    let want = home.path(&format!("{tree}/{ym}/{today}.md"));
+    assert_eq!(out, display(&want));
+    assert!(!old.exists() && !yesterday.exists());
+    assert!(home.path(&format!("{tree}/2024/03/2024-03-05.md")).exists());
+    assert!(ahead.exists() && stray.exists());
+}
+
+#[test]
 fn a_month_is_no_daily_note() {
     let home = with_rc("fold-span");
     let err = fail(&mut home.plc(&["daily", "-", "11", "26"]));

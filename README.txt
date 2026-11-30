@@ -174,7 +174,8 @@ being today's, or +N/-N days from today, as plc stat reads it:
 
     --check               resolve only: print new|old<TAB><path> without
                           creating (lets the shell prompt before writing)
-    --fold                first fold the day's shots into the note
+    --fold                first fold the day's shots into the note; with
+                          no date, every day's up to today
 
 A note for any day but today, past or ahead, is marked with a *.
 
@@ -183,11 +184,12 @@ A note for any day but today, past or ahead, is marked with a *.
     > plc daily +1              # tomorrow
     > plc daily -1              # yesterday
     > plc daily --check         # new<TAB>/…/2026-07-19.md (nothing written)
+    > plc daily --fold          # every shot up to today; today's note
     > plc daily --fold -1       # yesterday's shots, into its note
     > plc daily --fold - 11     # every day of November
     > plc daily --fold 3m ..    # the last 3 months, up to today
 
---fold takes the shots plc shot left in the day's dir,
+--fold takes the shots plc shot left in each day's dir,
 YYYY-MM-DDTHH.MM[+postfix].md, in the order they were taken, and appends
 each to the daily note as a block: the shot's stamp line, the tags under
 it but [[shots]], then its text, blocks set off by a blank line. A shot

@@ -4,6 +4,10 @@
 //! days, read as the stat commands read it (see [`when`]), defaults each
 //! missing field to today, and marks a note for any other day with a `*`.
 
+use std::fs;
+use std::io;
+use std::path::Path;
+
 use chrono::{Datelike, Local, NaiveDate};
 use clap::Args;
 
@@ -26,8 +30,9 @@ pub struct DailyArgs {
     #[arg(long = "check")]
     check: bool,
     /// First fold the day's shots into the note: each moves in under its
-    /// stamp, and links to it then name the note. A month, year or `FROM ..
-    /// TO`, as `plc stat` takes it, folds each day's and prints the notes.
+    /// stamp, and links to it then name the note. With no date, every
+    /// day's up to today; a month, year or `FROM .. TO`, as `plc stat`
+    /// takes it, folds each day's and prints the notes.
     #[arg(long = "fold", conflicts_with = "check")]
     fold: bool,
     #[command(flatten)]
@@ -38,11 +43,7 @@ pub fn run(palace: &Palace, args: DailyArgs) -> Result<String, String> {
     let today = Local::now().date_naive();
     if args.fold {
         if let Some((first, last)) = span(&args.positional, today)? {
-            let days: Vec<Daily> = first
-                .iter_days()
-                .take_while(|day| *day <= last)
-                .map(|day| note_of(day, today))
-                .collect();
+            let days = days_of(first, last, today);
             let into = fold::run(palace.root(), &days)
                 .map_err(|e| format!("daily: {e}"))?;
             let shown: Vec<String> =
@@ -61,7 +62,11 @@ pub fn run(palace: &Palace, args: DailyArgs) -> Result<String, String> {
     }
 
     if args.fold {
-        fold::run(palace.root(), std::slice::from_ref(&daily))
+        let days = match args.positional.is_empty() {
+            true => backlog(palace.root(), today),
+            false => Ok(vec![note_of(date, today)]),
+        };
+        days.and_then(|days| fold::run(palace.root(), &days))
             .map_err(|e| format!("daily: {e}"))?;
     }
 
@@ -83,6 +88,52 @@ fn note_of(day: NaiveDate, today: NaiveDate) -> Daily {
     let filename = format!("{day}.md");
     let marker = (day != today).then_some("*");
     Daily { day, subdir, filename, marker }
+}
+
+/// The daily notes from `first` to `last`, both included.
+fn days_of(first: NaiveDate, last: NaiveDate, today: NaiveDate) -> Vec<Daily> {
+    let days = first.iter_days().take_while(|day| *day <= last);
+    days.map(|day| note_of(day, today)).collect()
+}
+
+/// The daily notes up to `today` of every month the daily tree of the
+/// vault at `root` has a `YYYY/MM` dir for.
+fn backlog(root: &Path, today: NaiveDate) -> io::Result<Vec<Daily>> {
+    let tree = root.join(SUBDIR);
+    let mut days = Vec::new();
+    for (year, y) in numbered(&tree, 4)? {
+        for (_, m) in numbered(&tree.join(year), 2)? {
+            if !(1..=12).contains(&m) {
+                continue;
+            }
+            let (first, last) = Scope::Month(y as i32, m).span();
+            days.extend(days_of(first, last.min(today), today));
+        }
+    }
+    days.sort_by_key(|daily| daily.day);
+    Ok(days)
+}
+
+/// The dirs in `dir` named by a number `width` digits wide, with it.
+fn numbered(dir: &Path, width: usize) -> io::Result<Vec<(String, u32)>> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(vec![]),
+        Err(e) => return Err(e),
+    };
+    let mut found = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let digits = name.bytes().all(|b| b.is_ascii_digit());
+        if name.len() == width && digits && entry.file_type()?.is_dir() {
+            let n = name.parse().expect("digits");
+            found.push((name, n));
+        }
+    }
+    Ok(found)
 }
 
 /// The first and last day `positional` names for `--fold`, read as `plc
