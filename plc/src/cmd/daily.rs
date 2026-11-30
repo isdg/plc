@@ -7,6 +7,7 @@
 use chrono::{Datelike, Local, NaiveDate};
 use clap::Args;
 
+use crate::cmd::fold::{self, Daily};
 use crate::cmd::when::{self, Scope};
 use crate::config::Palace;
 use crate::note;
@@ -24,6 +25,10 @@ pub struct DailyArgs {
     /// Lets the shell prompt before a new note is actually written.
     #[arg(long = "check")]
     check: bool,
+    /// First fold the day's shots into the note: each moves in under its
+    /// stamp, and links to it then name the note.
+    #[arg(long = "fold", conflicts_with = "check")]
+    fold: bool,
     #[command(flatten)]
     pub note: note::NoteArgs,
 }
@@ -31,25 +36,38 @@ pub struct DailyArgs {
 pub fn run(palace: &Palace, args: DailyArgs) -> Result<String, String> {
     let today = Local::now().date_naive();
     let date = resolve(&args.positional, today)?;
-
-    let subdir = format!("{SUBDIR}/{:04}/{:02}", date.year(), date.month());
-    let filename = format!(
-        "{:04}-{:02}-{:02}.md",
-        date.year(),
-        date.month(),
-        date.day()
-    );
-    let marker = (date != today).then_some("*");
+    let daily = note_of(date, today);
 
     if args.check {
-        let (new, path) = note::would_create(palace.root(), &subdir, &filename);
+        let (new, path) =
+            note::would_create(palace.root(), &daily.subdir, &daily.filename);
         let status = if new { "new" } else { "old" };
         return Ok(format!("{status}\t{}", path.display()));
     }
 
-    note::ensure_note(palace.root(), &subdir, &filename, "daily", marker, note::SIGNATURE)
-        .map(|p| p.display().to_string())
-        .map_err(|e| format!("daily: {e}"))
+    if args.fold {
+        fold::run(palace.root(), std::slice::from_ref(&daily))
+            .map_err(|e| format!("daily: {e}"))?;
+    }
+
+    note::ensure_note(
+        palace.root(),
+        &daily.subdir,
+        &daily.filename,
+        "daily",
+        daily.marker,
+        note::SIGNATURE,
+    )
+    .map(|p| p.display().to_string())
+    .map_err(|e| format!("daily: {e}"))
+}
+
+/// The daily note of `day`, marked with `*` unless it is `today`.
+fn note_of(day: NaiveDate, today: NaiveDate) -> Daily {
+    let subdir = format!("{SUBDIR}/{:04}/{:02}", day.year(), day.month());
+    let filename = format!("{day}.md");
+    let marker = (day != today).then_some("*");
+    Daily { day, subdir, filename, marker }
 }
 
 /// The day `positional` names against `today`: one day, never a whole

@@ -1,0 +1,177 @@
+//! End to end: `plc daily --fold` moves a day's shots into its daily note.
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::fs;
+
+use plc_core::notes;
+
+use common::{display, fail, ok, Home};
+
+const DIR: &str = "palace/notes/management/daily/2026/11";
+
+fn with_rc(tag: &str) -> Home {
+    let home = Home::new(tag);
+    home.vault("palace");
+    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    home
+}
+
+fn note(home: &Home, name: &str, text: &str) {
+    home.write(&format!("{DIR}/{name}.md"), text);
+}
+
+fn fold(home: &Home, date: &str) -> String {
+    let mut args = vec!["daily", "--fold"];
+    args.extend(date.split(' '));
+    ok(&mut home.plc(&args))
+}
+
+/// Every file of the vault with its text.
+fn snapshot(home: &Home) -> BTreeMap<String, String> {
+    let root = home.path("palace");
+    notes::files(&root)
+        .map(|p| {
+            let text = fs::read_to_string(&p).unwrap();
+            let rel = p.strip_prefix(&root).unwrap().display().to_string();
+            (rel, text)
+        })
+        .collect()
+}
+
+const DAILY: &str = "isg 2026-11-10 08:55:02 +0100\n\n[[daily]]\n\n\
+                     plan the day\n";
+
+#[test]
+fn shots_move_into_the_daily_note() {
+    let home = with_rc("fold-move");
+    note(&home, "2026-11-10", DAILY);
+    note(
+        &home,
+        "2026-11-10T14.03",
+        "isg 2026-11-10 14:03:11 +0100\n\n[[shots]]\n\nfold idea\n",
+    );
+    note(
+        &home,
+        "2026-11-10T17.40+review",
+        "isg+review 2026-11-10 17:40:28 +0100\n\n[[shots]]\n[[pr]]\n\n\
+         look at PR 42\n\n",
+    );
+    let seeded = "isg 2026-11-10 18:00:00 +0100\n\n[[shots]]\n";
+    note(&home, "2026-11-10T18.00", seeded);
+    note(&home, "2026-11-11T09.00", "isg 2026-11-11 09:00:00 +0100\nnext\n");
+    note(&home, "2026-11-10+ledger", "isg 2026-11-10 08:00:00 +0100\n");
+
+    let daily = home.path(&format!("{DIR}/2026-11-10.md"));
+    assert_eq!(fold(&home, "10 11 26"), display(&daily));
+    let want = format!(
+        "{DAILY}\nisg 2026-11-10 14:03:11 +0100\nfold idea\n\n\
+         isg+review 2026-11-10 17:40:28 +0100\n[[pr]]\nlook at PR 42\n"
+    );
+    assert_eq!(fs::read_to_string(&daily).unwrap(), want);
+    let left: Vec<String> = snapshot(&home).into_keys().collect();
+    let dir = "notes/management/daily/2026/11";
+    let want = [
+        format!("{dir}/2026-11-10+ledger.md"),
+        format!("{dir}/2026-11-10.md"),
+        format!("{dir}/2026-11-11T09.00.md"),
+    ];
+    assert_eq!(left, want);
+}
+
+#[test]
+fn a_new_daily_note_is_seeded_and_marked() {
+    let home = with_rc("fold-new");
+    note(&home, "2026-11-10T14.03", "fold idea\n");
+    let daily = fold(&home, "10 11 26");
+    let text = fs::read_to_string(daily).unwrap();
+    let (head, rest) = text.split_once("\n\n[[daily]]\n\n").unwrap();
+    assert!(head.starts_with("isg ") && head.ends_with(" *"), "{head}");
+    let (stamp, body) = rest.split_once('\n').unwrap();
+    assert!(stamp.starts_with("isg 2026-11-10 14:03:00 "), "{stamp}");
+    assert_eq!(body, "fold idea\n");
+}
+
+#[test]
+fn links_to_a_shot_name_its_daily_note() {
+    let home = with_rc("fold-links");
+    note(&home, "2026-11-10", DAILY);
+    note(
+        &home,
+        "2026-11-10T14.03",
+        "isg 2026-11-10 14:03:11 +0100\n\nsee [[2026-11-10T17.40]]\n",
+    );
+    note(&home, "2026-11-10T17.40", "isg 2026-11-10 17:40:00 +0100\nb\n");
+    let other = home.write(
+        "palace/notes/triage/idea.md",
+        "x [[2026-11-10T14.03|the idea]] [[daily/2026/11/2026-11-10t17.40]]\n\
+         [[2026-11-10T18.00]]\n",
+    );
+    fold(&home, "10 11 26");
+    let got = fs::read_to_string(other).unwrap();
+    let want = "x [[2026-11-10|the idea]] [[daily/2026/11/2026-11-10]]\n\
+                [[2026-11-10T18.00]]\n";
+    assert_eq!(got, want);
+    let daily = fs::read_to_string(home.path(&format!("{DIR}/2026-11-10.md")));
+    assert!(daily.unwrap().contains("\nsee [[2026-11-10]]\n"));
+}
+
+#[test]
+fn a_fold_keeps_what_stat_counts() {
+    let home = with_rc("fold-stat");
+    note(&home, "2026-11-10", "isg 2026-11-12 08:00:00 +0100 *\n\n[[daily]]\n");
+    note(
+        &home,
+        "2026-11-10T14.03+r",
+        "isg+r 2026-11-10 14:03:11 +0100\n\n[[shots]]\n[[pr]]\n\nabc\n\
+         [[x]]\nisg 2026-11-11 09:00:00 +0100\nde\n  \n\n",
+    );
+    note(&home, "2026-11-10T15.00", "no stamp\n");
+    let stat = || ok(&mut home.plc(&["stat", "-", "11", "26", "-f", "tsv"]));
+    let before = stat();
+    fold(&home, "10 11 26");
+    assert_eq!(stat(), before);
+    assert!(before.contains("2026-11-10\t16\n2026-11-11\t4\n"), "{before}");
+}
+
+#[test]
+fn a_second_fold_changes_nothing() {
+    let home = with_rc("fold-again");
+    note(&home, "2026-11-10", DAILY);
+    note(&home, "2026-11-10T14.03", "isg 2026-11-10 14:03:11 +0100\nabc\n");
+    fold(&home, "10 11 26");
+    let once = snapshot(&home);
+    fold(&home, "10 11 26");
+    assert_eq!(snapshot(&home), once);
+}
+
+#[test]
+fn a_shot_written_again_is_folded_again() {
+    let home = with_rc("fold-resaved");
+    note(&home, "2026-11-10", DAILY);
+    let shot = "isg 2026-11-10 14:03:11 +0100\nabc\n";
+    note(&home, "2026-11-10T14.03", shot);
+    fold(&home, "10 11 26");
+    note(&home, "2026-11-10T14.03", "isg 2026-11-10 14:03:11 +0100\nabcd\n");
+    let daily = fold(&home, "10 11 26");
+    let want = format!(
+        "{DAILY}\nisg 2026-11-10 14:03:11 +0100\nabc\n\n\
+         isg 2026-11-10 14:03:11 +0100\nabcd\n"
+    );
+    assert_eq!(fs::read_to_string(daily).unwrap(), want);
+}
+
+#[test]
+fn with_no_shots_it_is_plc_daily() {
+    let home = with_rc("fold-none");
+    let daily = ok(&mut home.plc(&["daily", "10", "11", "26"]));
+    assert_eq!(fold(&home, "10 11 26"), daily);
+}
+
+#[test]
+fn fold_and_check_are_refused_together() {
+    let home = with_rc("fold-check");
+    let err = fail(&mut home.plc(&["daily", "--fold", "--check"]));
+    assert!(err.contains("cannot be used with"), "{err}");
+}

@@ -165,7 +165,7 @@ how many were created vs. already present. Safe to re-run.
 PLC DAILY
 -------------------------------------------------------------------------------
 
-Usage: plc daily [DD [MM [YY|YYYY]] | +N | -N]
+Usage: plc daily [DD [MM [YY|YYYY]] | +N | -N] [--check | --fold]
 
 Create or resolve a daily note at
 notes/management/daily/YYYY/MM/YYYY-MM-DD.md (tag [[daily]]). With no
@@ -174,6 +174,7 @@ being today's, or +N/-N days from today, as plc stat reads it:
 
     --check               resolve only: print new|old<TAB><path> without
                           creating (lets the shell prompt before writing)
+    --fold                first fold the day's shots into the note
 
 A note for any day but today, past or ahead, is marked with a *.
 
@@ -182,6 +183,22 @@ A note for any day but today, past or ahead, is marked with a *.
     > plc daily +1              # tomorrow
     > plc daily -1              # yesterday
     > plc daily --check         # new<TAB>/…/2026-07-19.md (nothing written)
+    > plc daily --fold -1       # yesterday's shots, into its note
+
+--fold takes the shots plc shot left in the day's dir,
+YYYY-MM-DDTHH.MM[+postfix].md, in the order they were taken, and appends
+each to the daily note as a block: the shot's stamp line, the tags under
+it but [[shots]], then its text, blocks set off by a blank line. A shot
+with no stamp gets one from its name. Each block keeps its day in plc
+stat. A shot is deleted once its block reads back from the note; one with
+no text is just deleted. Links to a folded shot then name the daily note,
+across the vault: [[2026-07-19T14.03|idea]] → [[2026-07-19|idea]].
+
+A block the note holds already is not appended again, so a second --fold
+changes nothing. A shot written again after its fold, from an editor that
+still had it open, comes back and is folded again, as a second block.
+Shots elsewhere (plc shot -p) and +ledger notes are left alone; a daily
+note that linked its own shots now links itself.
 
 -------------------------------------------------------------------------------
 PLC WEEKLY
@@ -213,6 +230,8 @@ default in the current month's daily dir.
                        tag)
     -H, --no-header    omit the stamp header (with -i, writes just the text;
                        alone, an empty note)
+
+plc daily --fold moves a day's shots into its daily note.
 
 -------------------------------------------------------------------------------
 PLC ADD

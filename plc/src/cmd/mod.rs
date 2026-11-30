@@ -6,6 +6,7 @@ pub mod calview;
 pub mod config;
 pub mod daily;
 pub mod doctor;
+pub mod fold;
 pub mod graph;
 pub mod ledger;
 pub mod init;
