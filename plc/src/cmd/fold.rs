@@ -1,8 +1,9 @@
-//! `plc daily --fold`: a day's shots move into its daily note.
+//! `plc daily --fold`, `plc weekly --fold`: shots move into the note of
+//! their day or week.
 //!
 //! Each shot leaves a block under its own stamp line, so `plc stat` dates
 //! its text as before. A shot is deleted only once its block reads back
-//! from the daily note, and the links to it then name that note.
+//! from the note, and the links to it then name that note.
 
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
@@ -20,11 +21,14 @@ use crate::note;
 /// The tag `plc shot` seeds, which a block leaves out.
 const SHOTS: &str = "shots";
 
-/// A day's daily note, named as `plc daily` names it.
-pub struct Daily {
-    pub day: NaiveDate,
+/// The note the shots in `shots` dated `first` to `last` fold into.
+pub struct Target {
+    pub first: NaiveDate,
+    pub last: NaiveDate,
+    pub shots: String,
     pub subdir: String,
     pub filename: String,
+    pub tag: &'static str,
     pub marker: Option<&'static str>,
 }
 
@@ -36,51 +40,52 @@ struct Shot {
     postfix: Option<String>,
 }
 
-/// Fold the shots of each of `days` into its daily note, and return the
-/// notes that took a block, in the order of `days`.
-pub fn run(root: &Path, days: &[Daily]) -> io::Result<Vec<PathBuf>> {
+/// Fold the shots of each of `targets` into its note, and return the
+/// notes that took a block, in the order of `targets`.
+pub fn run(root: &Path, targets: &[Target]) -> io::Result<Vec<PathBuf>> {
     let mut dirs: HashMap<&str, Vec<Shot>> = HashMap::new();
-    for daily in days {
-        if !dirs.contains_key(daily.subdir.as_str()) {
-            let shots = shots(&root.join(&daily.subdir))?;
-            dirs.insert(&daily.subdir, shots);
+    for target in targets {
+        if !dirs.contains_key(target.shots.as_str()) {
+            let shots = shots(&root.join(&target.shots))?;
+            dirs.insert(&target.shots, shots);
         }
     }
     let mut folds = Vec::new();
     let mut names = Names::new();
-    for daily in days {
-        let dir = &dirs[daily.subdir.as_str()];
+    for target in targets {
+        let dir = &dirs[target.shots.as_str()];
+        let span = target.first..=target.last;
         let shots: Vec<&Shot> =
-            dir.iter().filter(|s| s.day == daily.day).collect();
-        let name = note::apply_postfix(&daily.filename);
+            dir.iter().filter(|s| span.contains(&s.day)).collect();
+        let name = note::apply_postfix(&target.filename);
         let name = name.strip_suffix(".md").unwrap_or(&name);
         for shot in &shots {
             names.insert(fold_name(&shot.stem), name.to_string());
         }
         if !shots.is_empty() {
-            folds.push((daily, shots));
+            folds.push((target, shots));
         }
     }
 
     // Every block is read before any note is written.
     let mut planned = Vec::new();
-    for (daily, shots) in &folds {
+    for (target, shots) in &folds {
         let mut blocks = Vec::new();
         for &shot in shots {
             let text = fs::read_to_string(&shot.path)?;
             let block = block(&text, shot);
             blocks.push((shot, block.map(|b| relink(&b, &names).0)));
         }
-        planned.push((*daily, blocks));
+        planned.push((*target, blocks));
     }
 
     let (mut into, mut gone) = (Vec::new(), Vec::new());
-    for (daily, blocks) in &planned {
+    for (target, blocks) in &planned {
         let texts: Vec<&str> =
             blocks.iter().filter_map(|(_, b)| b.as_deref()).collect();
         let mut text = String::new();
         if !texts.is_empty() {
-            let path = append(root, daily, &texts)?;
+            let path = append(root, target, &texts)?;
             text = fs::read_to_string(&path)?;
             into.push(path);
         }
@@ -107,22 +112,26 @@ pub fn run(root: &Path, days: &[Daily]) -> io::Result<Vec<PathBuf>> {
     Ok(into)
 }
 
-/// Shot names, folded, to the daily note each goes into.
+/// Shot names, folded, to the note each goes into.
 type Names = HashMap<String, String>;
 
 fn relink(text: &str, names: &Names) -> (String, usize) {
     rename_links(text, |name| names.get(&fold_name(name)).cloned())
 }
 
-/// Append to `daily`'s note, seeded if need be, the `blocks` it does not
+/// Append to `target`'s note, seeded if need be, the `blocks` it does not
 /// hold yet, and return its path.
-fn append(root: &Path, daily: &Daily, blocks: &[&str]) -> io::Result<PathBuf> {
+fn append(
+    root: &Path,
+    target: &Target,
+    blocks: &[&str],
+) -> io::Result<PathBuf> {
     let path = note::ensure_note(
         root,
-        &daily.subdir,
-        &daily.filename,
-        "daily",
-        daily.marker,
+        &target.subdir,
+        &target.filename,
+        target.tag,
+        target.marker,
         note::SIGNATURE,
     )?;
     let add = suffix(&fs::read_to_string(&path)?, blocks);
