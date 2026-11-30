@@ -151,6 +151,11 @@ pub fn shot_days(dir: &Path) -> io::Result<Vec<NaiveDate>> {
     Ok(days)
 }
 
+/// The shot in `dir` taken last.
+pub fn newest(dir: &Path) -> io::Result<Option<PathBuf>> {
+    Ok(shots(dir)?.pop().map(|shot| shot.path))
+}
+
 /// The shots in `dir`, in the order they were taken.
 fn shots(dir: &Path) -> io::Result<Vec<Shot>> {
     let entries = match fs::read_dir(dir) {

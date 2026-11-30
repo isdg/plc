@@ -121,7 +121,10 @@ fn backlog(root: &Path, today: NaiveDate) -> io::Result<Vec<Target>> {
 }
 
 /// The dirs in `dir` named by a number `width` digits wide, with it.
-fn numbered(dir: &Path, width: usize) -> io::Result<Vec<(String, u32)>> {
+pub(crate) fn numbered(
+    dir: &Path,
+    width: usize,
+) -> io::Result<Vec<(String, u32)>> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(vec![]),

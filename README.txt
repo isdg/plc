@@ -239,7 +239,7 @@ deleted shots and the rewritten links are as for plc daily --fold, with
 PLC SHOT
 -------------------------------------------------------------------------------
 
-Usage: plc shot [-p PATH] [-i TEXT] [-H]
+Usage: plc shot [-p PATH] [-i TEXT] [-H] | [-p PATH] --last
 
 Create a timestamped snapshot note YYYY-MM-DDTHH.MM.md (tag [[shots]]), by
 default in the current month's daily dir.
@@ -252,6 +252,8 @@ default in the current month's daily dir.
                        tag)
     -H, --no-header    omit the stamp header (with -i, writes just the text;
                        alone, an empty note)
+    --last             write nothing: print the shot taken last, by its
+                       name, in the daily tree, or in PATH with -p
 
 plc daily --fold moves a day's shots into its daily note. A shot written
 beside the weekly notes (-p "$(plc config weekly)") folds into its week's

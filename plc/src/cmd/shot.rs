@@ -13,13 +13,14 @@
 //! `--no-header` alone creates an empty note and `-i … --no-header` writes just
 //! the text.
 
+use std::cmp::Reverse;
 use std::env;
 use std::path::{Path, PathBuf};
 
 use chrono::Local;
 use clap::Args;
 
-use crate::cmd::daily;
+use crate::cmd::{daily, fold};
 use crate::config::Palace;
 use crate::note;
 
@@ -38,11 +39,21 @@ pub struct ShotArgs {
     /// writes just the inline text.
     #[arg(short = 'H', long = "no-header")]
     no_header: bool,
+    /// Resolve the shot taken last instead of writing one: in the daily
+    /// tree, or in `-p`'s dir.
+    #[arg(
+        long = "last",
+        conflicts_with_all = ["inline", "no_header", "postfix", "tag"]
+    )]
+    last: bool,
     #[command(flatten)]
     pub note: note::NoteArgs,
 }
 
 pub fn run(args: ShotArgs) -> Result<String, String> {
+    if args.last {
+        return last(args.path.as_deref()).map(|p| p.display().to_string());
+    }
     let now = Local::now();
     let daily = now.format(&format!("{}/%Y/%m", daily::SUBDIR)).to_string();
     let dir = target_dir(args.path.as_deref(), &daily)?;
@@ -60,6 +71,36 @@ pub fn run(args: ShotArgs) -> Result<String, String> {
     result
         .map(|p| p.display().to_string())
         .map_err(|e| format!("shot: {e}"))
+}
+
+/// The shot taken last in the dir `-p` names, or in the whole daily tree.
+fn last(path: Option<&str>) -> Result<PathBuf, String> {
+    let found = match path {
+        Some(_) => fold::newest(&target_dir(path, "")?),
+        None => {
+            let root = Palace::resolve()?.root().to_path_buf();
+            newest_daily(&root.join(daily::SUBDIR))
+        }
+    };
+    let found = found.map_err(|e| format!("shot: {e}"))?;
+    found.ok_or_else(|| "shot: no shot yet".to_string())
+}
+
+/// The shot taken last in the `YYYY/MM` dirs of the daily `tree`.
+fn newest_daily(tree: &Path) -> std::io::Result<Option<PathBuf>> {
+    let mut years = daily::numbered(tree, 4)?;
+    years.sort_by_key(|(_, n)| Reverse(*n));
+    for (year, _) in years {
+        let mut months = daily::numbered(&tree.join(&year), 2)?;
+        months.sort_by_key(|(_, n)| Reverse(*n));
+        for (month, _) in months {
+            let dir = tree.join(&year).join(month);
+            if let Some(shot) = fold::newest(&dir)? {
+                return Ok(Some(shot));
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// Assemble the note body from a stamp, optional inline text, and whether to
