@@ -59,7 +59,8 @@ fn modified(path: &Path) -> Option<NaiveDate> {
 /// A note's bytes by the day of the stamp above them, in note order. The
 /// stamps and the header plc seeds (a stamp line, blank lines and lone
 /// `[[tag]]` lines, then the name the note's file `stem` was made from)
-/// count for nothing; text above every stamp is `undated`.
+/// count for nothing, as do the lone tags under any line that is only a
+/// stamp; text above every stamp is `undated`.
 pub fn note_bytes(
     text: &str,
     stem: &str,
@@ -83,9 +84,20 @@ pub fn note_bytes(
             _ => out.push((day, bytes)),
         }
     };
+    let mut header = false;
     for line in lines {
+        if header && seeded(line) {
+            continue;
+        }
+        let stamps = inline_stamps(line);
+        if let Some(at) = stamp_line(line, &stamps) {
+            day = Some(at.date_naive());
+            header = true;
+            continue;
+        }
+        header = false;
         let mut from = 0;
-        for (start, end, at) in inline_stamps(line) {
+        for (start, end, at) in stamps {
             add(day, &line[from..start]);
             day = Some(at.date_naive());
             from = end;
@@ -93,6 +105,20 @@ pub fn note_bytes(
         add(day, &line[from..]);
     }
     out
+}
+
+/// The time of `line` when its one stamp is all it holds, a `*` marker
+/// aside, as the line plc seeds a note with.
+fn stamp_line(
+    line: &str,
+    stamps: &[(usize, usize, DateTime<FixedOffset>)],
+) -> Option<DateTime<FixedOffset>> {
+    let [(start, end, at)] = stamps else {
+        return None;
+    };
+    let rest = line[*end..].trim();
+    let alone = line[..*start].trim().is_empty();
+    (alone && (rest.is_empty() || rest == "*")).then_some(*at)
 }
 
 fn seeded(line: &str) -> bool {
@@ -190,6 +216,26 @@ mod tests {
         let got = note_bytes(&text, "n", Some(day(1)));
         // "дар" is 6 bytes; "x y " stays with the day above it.
         assert_eq!(got, [(day(10), 3), (day(12), 6 + 4), (day(13), 3)]);
+    }
+
+    #[test]
+    fn tags_under_a_stamp_line_are_header() {
+        let text = format!(
+            "{HEAD}abc\n\nisg+r 2026-11-12 20:00:00 +0100\n[[pr]]\n\n\
+             [[x]]\nde\n[[y]]\n2026-11-13 08:00:00 +0100 *\n[[z]]\n"
+        );
+        let got = note_bytes(&text, "n", None);
+        assert_eq!(got, [(day(10), 3), (day(12), 2 + 5)]);
+    }
+
+    #[test]
+    fn a_stamp_in_prose_opens_no_header() {
+        let text = format!(
+            "{HEAD}isg 2026-11-12 20:00:00 +0100 ab\n[[pr]]\n\
+             so be 2026-11-13 08:00:00 +0100\n[[x]]\n"
+        );
+        let got = note_bytes(&text, "n", None);
+        assert_eq!(got, [(day(12), 3 + 6 + 6), (day(13), 5)]);
     }
 
     #[test]

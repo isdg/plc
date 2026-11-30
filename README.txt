@@ -348,8 +348,9 @@ belongs to the stamp above it, "<signature> YYYY-MM-DD HH:MM:SS +ZZZZ":
 the header plc seeds, or one written inline, so a note kept for weeks
 counts on each day it grew. Stamps, the signature that starts a stamp
 line, and the seeded header, the name plc add and murmur seed included,
-count for nothing, so a note only opened is an empty day. Text above
-every stamp is dated by the note's file name, else its mtime.
+count for nothing, so a note only opened is an empty day; so do the lone
+[[tag]] lines under a line that is only a stamp, wherever it stands. Text
+above every stamp is dated by the note's file name, else its mtime.
 
 The levels end at the quartiles of the year's written days, as GitHub
 scales contributions, or a range's own, and the legend shows them. Each day is a shade
