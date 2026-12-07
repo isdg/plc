@@ -138,7 +138,8 @@ enum LedgerCmd {
 
 #[derive(Args)]
 pub struct RmArgs {
-    /// The transaction's `^id` — a unique prefix is enough (git-style).
+    /// The transaction's `^id`, with or without the `^` — a unique prefix is
+    /// enough (git-style).
     #[arg(value_name = "ID")]
     id: String,
 }
@@ -319,7 +320,8 @@ pub struct AddArgs {
 /// entry to that day's ledger file.
 #[derive(Args)]
 pub struct EditArgs {
-    /// The transaction's `^id` — a unique prefix is enough (git-style).
+    /// The transaction's `^id`, with or without the `^` — a unique prefix is
+    /// enough (git-style).
     #[arg(value_name = "ID")]
     id: String,
     /// New amount in the major unit (arithmetic allowed); keeps the direction.
@@ -877,6 +879,7 @@ fn resolve_one(
     cur: &str,
     prefix: &str,
 ) -> Result<(String, Transaction), String> {
+    let prefix = prefix.strip_prefix('^').unwrap_or(prefix);
     let matches = ledger::find_by_id(root, cur, prefix)?;
     if matches.is_empty() {
         return Err(format!("ledger: no transaction with id ^{prefix}"));

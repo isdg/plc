@@ -81,3 +81,17 @@ fn undo_removes_the_last_added_not_the_newest_dated() {
     assert!(ok(&mut home.plc(&["ledger", "undo"])).contains("today"));
     assert!(fail(&mut home.plc(&["ledger", "undo"])).contains("nothing to undo"));
 }
+
+#[test]
+fn ids_are_accepted_with_their_caret() {
+    let home = Home::new("ledger-caret-id");
+    home.vault("palace");
+    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    let args = ["ledger", "add", "5", "-a", "cash", "-c", "food", "-n"];
+    let out = ok(&mut home.plc(&args));
+    let id = format!("^{}", out.rsplit('^').next().unwrap().trim());
+    ok(&mut home.plc(&["ledger", "edit", &id, "--memo", "lunch"]));
+    ok(&mut home.plc(&["ledger", "rm", &id[..7]]));
+    let err = fail(&mut home.plc(&["ledger", "rm", &id]));
+    assert!(err.contains(&format!("id {id}")) && !err.contains("^^"), "{err}");
+}
