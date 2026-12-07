@@ -216,6 +216,10 @@ pub struct CheckArgs {
     /// (`account NAME` / `category NAME` / `commodity CODE` directive lines).
     #[arg(long = "strict")]
     strict: bool,
+    /// Once everything passes, record each account's current balance as a
+    /// balance assertion (a checkpoint) in today's ledger.
+    #[arg(long = "mark")]
+    mark: bool,
 }
 
 #[derive(Args)]
@@ -399,13 +403,17 @@ pub fn run(palace: &Palace, args: LedgerArgs) -> Result<String, String> {
             let settings = Settings::load(palace.root());
             let cur = currency_from(&settings);
             let root = palace.root().join(DAILY);
-            ledger::check(
+            let out = ledger::check(
                 &root,
                 &cur,
                 check_args.strict,
                 &settings.accounts,
                 &settings.categories,
-            )
+            )?;
+            if !check_args.mark {
+                return Ok(out);
+            }
+            mark_balances(palace, &cur).map(|marked| format!("{out}\n{marked}"))
         }
         Some(LedgerCmd::Account(account_args)) => account_cmd(palace, account_args),
         Some(LedgerCmd::Last(last_args)) => last_log(palace, last_args),
@@ -878,6 +886,50 @@ fn rm(palace: &Palace, args: RmArgs) -> Result<String, String> {
     }
     let _ = sync_log(palace);
     Ok(format!("removed (from {DAILY}/{rel}):\n{removed}"))
+}
+
+/// `plc ledger check --mark`: append a checkpoint asserting every non-zero
+/// account balance as of now, recorded for `undo` like an add.
+fn mark_balances(palace: &Palace, cur: &str) -> Result<String, String> {
+    let root = palace.root().join(DAILY);
+    let now = Local::now().fixed_offset();
+    let mut taken = ledger::all_ids(&root, cur)?;
+    let mut added = read_added(palace)?;
+    let (subdir, filename) = ledger_location(now.date_naive());
+    let mut marked = Vec::new();
+    for ((currency, account), minor) in ledger::balances_at(&root, cur, now)? {
+        if minor == 0 {
+            continue;
+        }
+        let mut t = Transaction {
+            id: None,
+            amount: 0,
+            currency,
+            kind: Kind::Assertion,
+            account,
+            other: None,
+            assert: Some(minor),
+            date: Some(now),
+            state: State::Uncleared,
+            projects: Vec::new(),
+            split: Vec::new(),
+            memo: "checkpoint".to_string(),
+        };
+        let id = ledger::unique_txn_id(&t, &taken);
+        taken.insert(id.clone());
+        t.id = Some(id.clone());
+        let entry = ledger::format_entry(&t);
+        note::append_line(palace.root(), &subdir, &filename, "ledger", &entry)
+            .map_err(|e| format!("ledger check --mark: {e}"))?;
+        added.push(id);
+        marked.push(format!("  marked  {}", entry.lines().next().unwrap_or_default()));
+    }
+    write_added(palace, &added)?;
+    let _ = sync_log(palace);
+    if marked.is_empty() {
+        return Ok("  nothing to mark — every account is at zero".to_string());
+    }
+    Ok(marked.join("\n"))
 }
 
 /// Resolve an id prefix to exactly one `(relpath, transaction)`, erroring on no

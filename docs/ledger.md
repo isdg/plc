@@ -381,6 +381,15 @@ on it too, naming the file and line:
 
       2026/07/2026-07-19+ledger.md:7: unparsed $ line: $ -4,50 EUR @[[cash]]
 
+Once the books check out, `--mark` records where you stand: it appends one
+checkpoint per non-zero account (per currency) at its current balance, stamped
+now in today's ledger, so the next `check` catches any drift from here. It
+refuses while any check fails, and `undo` takes the checkpoints back one by one.
+
+    $ plc ledger check --mark
+      11 balance assertion(s) OK
+      marked  $ ^0c1d… 2026-12-07 16:40:00 +0100 @[[revolut]] = 5064.02 EUR
+
 ## 5.4 Arithmetic in the amount
 
 The `AMOUNT` argument (and each `--split` leg) may be an arithmetic expression
@@ -399,6 +408,7 @@ result must be positive (direction comes from the flags, never a sign):
     plc ledger reg     [DD MM YY]    chronological register + running total
     plc ledger balance [DD MM YY]    net worth, account balances, recent (alias bal)
     plc ledger check   [--strict]    verify balance assertions (and declarations)
+                       [--mark]      … then checkpoint every current balance
     plc ledger fmt     [--check]     reformat every ledger file in place
 
 `-g PATTERN` keeps transactions whose account, category, split leg, tag, or

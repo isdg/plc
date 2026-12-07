@@ -1511,7 +1511,7 @@ pub fn check(
     let (mut items, _) = collect(root, default_currency, &Filter::default())?;
     items.sort_by_key(chrono_key);
 
-    let mut bal: BTreeMap<(String, String), i64> = BTreeMap::new();
+    let mut bal = Balances::new();
     let mut checked = 0usize;
     let mut fails = unparsed_lines(root, default_currency);
     if strict {
@@ -1519,21 +1519,10 @@ pub fn check(
         fails.extend(undeclared(root, &items, declared, default_currency));
     }
     for (eff, t) in &items {
-        let key = |acct: &str| (t.currency.clone(), acct.to_string());
-        match t.kind {
-            Kind::Expense => *bal.entry(key(&t.account)).or_default() -= t.amount,
-            Kind::Income => *bal.entry(key(&t.account)).or_default() += t.amount,
-            Kind::Transfer => {
-                *bal.entry(key(&t.account)).or_default() -= t.amount;
-                if let Some(dest) = &t.other {
-                    *bal.entry(key(dest)).or_default() += t.amount;
-                }
-            }
-            Kind::Assertion => {} // no movement — just the check below
-        }
+        post(&mut bal, t);
         if let Some(expected) = t.assert {
             checked += 1;
-            let actual = *bal.get(&key(&t.account)).unwrap_or(&0);
+            let actual = *bal.get(&(t.currency.clone(), t.account.clone())).unwrap_or(&0);
             if actual != expected {
                 let date = eff.map_or_else(|| "----------".to_string(), |d| d.format("%Y-%m-%d").to_string());
                 fails.push(format!(
@@ -1552,6 +1541,40 @@ pub fn check(
         return Err(msg.join("\n"));
     }
     Ok(format!("  {checked} balance assertion(s) OK"))
+}
+
+/// Balances keyed by `(currency, account)`, as [`check`] tracks them.
+type Balances = BTreeMap<(String, String), i64>;
+
+/// Apply `t`'s movement to the running `@` account balances.
+fn post(bal: &mut Balances, t: &Transaction) {
+    let mut add = |acct: &str, delta: i64| {
+        *bal.entry((t.currency.clone(), acct.to_string())).or_default() += delta;
+    };
+    match t.kind {
+        Kind::Expense => add(&t.account, -t.amount),
+        Kind::Income => add(&t.account, t.amount),
+        Kind::Transfer => {
+            add(&t.account, -t.amount);
+            if let Some(dest) = &t.other {
+                add(dest, t.amount);
+            }
+        }
+        Kind::Assertion => {}
+    }
+}
+
+/// Every `@` account's balance per currency as [`check`] would replay it up
+/// to the instant `at`: what a balance assertion stamped `at` must assert.
+pub fn balances_at(root: &Path, default_currency: &str, at: DateTime<FixedOffset>) -> Result<Balances, String> {
+    let (mut items, _) = collect(root, default_currency, &Filter::default())?;
+    items.sort_by_key(chrono_key);
+    let cutoff = (Some(at.date_naive()), Some(at));
+    let mut bal = Balances::new();
+    for item in items.iter().take_while(|i| chrono_key(i) <= cutoff) {
+        post(&mut bal, &item.1);
+    }
+    Ok(bal)
 }
 
 /// Lines that open with the `$` sigil but do not parse as a transaction (a
@@ -2781,6 +2804,27 @@ mod tests {
         assert!(err.contains("2 check(s) failed"), "{err}");
         assert!(err.contains("2026/07/2026-07-19+ledger.md:5: unparsed"), "{err}");
         assert!(err.contains(":7: unparsed $ line: $ -1.00 eur @cash"), "{err}");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn balances_at_replays_up_to_the_instant() {
+        let dir = ledger_dir(
+            "finbalat",
+            "2026-07-19+ledger.md",
+            "$ 2026-07-19 10:00:00 +0200 +100.00 EUR  @[[cash]] #[[pay]]\n\
+             $ 2026-07-19 12:00:00 +0200 -10.00 EUR  @[[cash]] #[[food]]\n\
+             $ 2026-07-19 13:00:00 +0200 20.00 EUR  @[[cash]] > @[[bnp]]\n\
+             $ 2026-07-19 13:30:00 +0200 -5.00 USD  @[[cash]] #[[food]]\n\
+             $ 2026-07-19 18:00:00 +0200 -1.00 EUR  @[[cash]] #[[food]]\n",
+        );
+        let at = DateTime::parse_from_str("2026-07-19 15:00:00 +0200", TIMESTAMP_FMT).unwrap();
+        let bal = balances_at(&dir, EUR, at).unwrap();
+        let get = |cur: &str, acct: &str| bal.get(&(cur.to_string(), acct.to_string())).copied();
+        assert_eq!(get("EUR", "cash"), Some(7000));
+        assert_eq!(get("EUR", "bnp"), Some(2000));
+        assert_eq!(get("USD", "cash"), Some(-500));
+        assert_eq!(bal.len(), 3, "{bal:?}");
         fs::remove_dir_all(&dir).ok();
     }
 

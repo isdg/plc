@@ -140,3 +140,27 @@ fn a_declared_account_is_never_declared_as_a_category() {
     let listed = ok(&mut home.plc(&["ledger", "account"]));
     assert!(!listed.contains("bnp") && !listed.contains("tea"), "{listed}");
 }
+
+#[test]
+fn check_mark_records_current_balances_once_books_pass() {
+    let home = Home::new("ledger-check-mark");
+    home.vault("palace");
+    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    let add = |args: &[&str]| ok(home.plc(&["ledger", "add", "-n"]).args(args));
+    add(&["100", "pay", "-a", "cash", "-c", "salary", "-i", "-d", "2026-07-01"]);
+    add(&["10", "lunch", "-a", "cash", "-c", "food", "-d", "2026-07-02"]);
+    add(&["30", "atm", "-a", "cash", "--to", "bnp", "-d", "2026-07-03"]);
+    add(&["30", "back", "-a", "bnp", "--to", "cash", "-d", "2026-07-04"]);
+    let out = ok(&mut home.plc(&["ledger", "check", "--mark"]));
+    assert!(out.contains("@[[cash]] = 90.00 EUR"), "{out}");
+    assert!(!out.contains("bnp"), "a zero balance is not marked: {out}");
+    assert!(ok(&mut home.plc(&["ledger", "check"])).contains("1 balance assertion(s) OK"));
+
+    add(&["1", "-a", "cash", "--assert", "-d", "2026-07-05"]);
+    let before = ok(&mut home.plc(&["ledger", "reg"]));
+    let err = fail(&mut home.plc(&["ledger", "check", "--mark"]));
+    assert!(err.contains("expected +1.00 EUR"), "{err}");
+    assert_eq!(ok(&mut home.plc(&["ledger", "reg"])), before, "nothing marked");
+    ok(&mut home.plc(&["ledger", "undo"]));
+    assert!(ok(&mut home.plc(&["ledger", "undo"])).contains("checkpoint"));
+}
