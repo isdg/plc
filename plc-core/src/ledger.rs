@@ -551,6 +551,16 @@ fn take_project<'a>(s: &'a str, projects: &mut Vec<String>) -> Option<&'a str> {
 /// markdown formatter that strips leading whitespace or collapses runs of
 /// spaces. A blank line or the next `$` ends the entry.
 pub fn parse_entries(content: &str, default_currency: &str) -> Vec<Transaction> {
+    parse_spans(content, default_currency).into_iter().map(|s| s.txn).collect()
+}
+
+/// A parsed entry and the half-open range of `content.lines()` it occupies.
+struct Span {
+    lines: std::ops::Range<usize>,
+    txn: Transaction,
+}
+
+fn parse_spans(content: &str, default_currency: &str) -> Vec<Span> {
     let lines: Vec<&str> = content.lines().collect();
     let mut out = Vec::new();
     let mut i = 0;
@@ -559,6 +569,7 @@ pub fn parse_entries(content: &str, default_currency: &str) -> Vec<Transaction> 
             i += 1;
             continue;
         };
+        let start = i;
         i += 1;
         let mut memo_parts: Vec<String> = Vec::new();
         if !txn.memo.is_empty() {
@@ -614,9 +625,55 @@ pub fn parse_entries(content: &str, default_currency: &str) -> Vec<Transaction> 
         {
             txn.kind = Kind::Assertion;
         }
-        out.push(txn);
+        out.push(Span { lines: start..i, txn });
     }
     out
+}
+
+/// What [`rewrite_entries`] does with one entry.
+enum Rewrite {
+    Keep,
+    Replace(Box<Transaction>),
+    Drop,
+}
+
+/// Pass every entry of `content` through `f`, splicing in its verdict. Lines
+/// outside entries (header, prose, directives) and kept entries stay verbatim.
+fn rewrite_entries(
+    content: &str,
+    default_currency: &str,
+    mut f: impl FnMut(&Transaction) -> Rewrite,
+) -> String {
+    let lines: Vec<&str> = content.lines().collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut cursor = 0;
+    for span in parse_spans(content, default_currency) {
+        out.extend(lines[cursor..span.lines.start].iter().map(|l| l.to_string()));
+        match f(&span.txn) {
+            Rewrite::Keep => out.extend(lines[span.lines.clone()].iter().map(|l| l.to_string())),
+            Rewrite::Replace(t) => out.push(format_entry(&t)),
+            Rewrite::Drop => {}
+        }
+        cursor = span.lines.end;
+    }
+    out.extend(lines[cursor..].iter().map(|l| l.to_string()));
+    while out.last().is_some_and(|l| l.trim().is_empty()) {
+        out.pop();
+    }
+    format!("{}\n", out.join("\n"))
+}
+
+/// Replace `path` with `content` via a sibling temp file and a rename, so a
+/// crash mid-write never leaves a truncated ledger.
+fn write_atomic(path: &Path, content: &str) -> Result<(), String> {
+    let err = |e: std::io::Error| format!("ledger: {}: {e}", path.display());
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("ledger");
+    let tmp = path.with_file_name(format!(".{name}.tmp"));
+    fs::write(&tmp, content).map_err(err)?;
+    fs::rename(&tmp, path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        err(e)
+    })
 }
 
 /// A split-leg continuation `#[[cat]] amount`: return the raw category and the
@@ -1035,7 +1092,7 @@ pub fn balance(
 
 /// Reformat every `*+ledger.md` file under `root` in place: re-parse each
 /// transaction and re-render it via [`format_entry`] (canonical spacing, memo on
-/// its own line, [`MAX_LINE`]-col wrapping), preserving each file's header. With
+/// its own line, [`MAX_LINE`]-col wrapping); prose and directives stay. With
 /// `check`, report what *would* change without writing. Returns a summary.
 pub fn fmt(root: &Path, default_currency: &str, check: bool) -> Result<String, String> {
     if !root.is_dir() {
@@ -1062,7 +1119,7 @@ pub fn fmt(root: &Path, default_currency: &str, check: bool) -> Result<String, S
         if formatted != content {
             changed.push(path.display().to_string());
             if !check {
-                fs::write(path, &formatted).map_err(|e| format!("ledger fmt: {}: {e}", path.display()))?;
+                write_atomic(path, &formatted)?;
             }
         }
     }
@@ -1078,28 +1135,19 @@ pub fn fmt(root: &Path, default_currency: &str, check: bool) -> Result<String, S
     Ok(lines.join("\n"))
 }
 
-/// Rewrite one ledger file's text: keep the header (everything up to the first
-/// transaction line), then re-render every transaction canonically. A file with
-/// no transactions is returned unchanged.
+/// Rewrite one ledger file's text, re-rendering every transaction canonically
+/// and leaving every other line alone. A file with no transactions is returned
+/// unchanged.
 fn reformat_content(content: &str, default_currency: &str) -> String {
-    let lines: Vec<&str> = content.lines().collect();
-    let Some(first) = lines.iter().position(|l| parse_line(l, default_currency).is_some()) else {
+    if parse_spans(content, default_currency).is_empty() {
         return content.to_string();
-    };
-    // Header = lines before the first transaction, trailing blanks trimmed.
-    let mut end = first;
-    while end > 0 && lines[end - 1].trim().is_empty() {
-        end -= 1;
     }
-    let header = lines[..end].join("\n");
-    let body = lines[first..].join("\n");
-    let rendered: Vec<String> = parse_entries(&body, default_currency).iter().map(format_entry).collect();
-    format!("{header}\n\n{}\n", rendered.join("\n"))
+    rewrite_entries(content, default_currency, |t| Rewrite::Replace(Box::new(t.clone())))
 }
 
 /// Backfill a stable [`txn_id`] onto every transaction that lacks one across all
-/// `*+ledger.md` files under `root`, seeding it from content and re-rendering the
-/// file canonically (existing ids are preserved verbatim — never re-seeded). With
+/// `*+ledger.md` files under `root`, seeding it from content and rendering only
+/// those entries (existing ids are preserved verbatim — never re-seeded). With
 /// `apply`, write the changed files; otherwise this is a dry run. Returns the
 /// number of ids assigned. Mirrors [`fmt`]; backs `plc doctor`'s id repair.
 pub fn backfill_ids(root: &Path, default_currency: &str, apply: bool) -> Result<usize, String> {
@@ -1125,8 +1173,7 @@ pub fn backfill_ids(root: &Path, default_currency: &str, apply: bool) -> Result<
         if count > 0 {
             assigned += count;
             if apply && new_content != content {
-                fs::write(path, &new_content)
-                    .map_err(|e| format!("ledger backfill: {}: {e}", path.display()))?;
+                write_atomic(path, &new_content)?;
             }
         }
     }
@@ -1135,30 +1182,20 @@ pub fn backfill_ids(root: &Path, default_currency: &str, apply: bool) -> Result<
 
 /// Rewrite one ledger file's text with a fresh id on each id-less transaction,
 /// returning `(new_text, ids_assigned)`. Like [`reformat_content`] but stamps a
-/// [`txn_id`] onto every entry whose `id` is `None` before re-rendering.
+/// [`txn_id`] onto every entry whose `id` is `None`; other lines stay verbatim.
 fn seed_missing_ids(content: &str, default_currency: &str) -> (String, usize) {
-    let lines: Vec<&str> = content.lines().collect();
-    let Some(first) = lines.iter().position(|l| parse_line(l, default_currency).is_some()) else {
-        return (content.to_string(), 0);
-    };
-    let mut end = first;
-    while end > 0 && lines[end - 1].trim().is_empty() {
-        end -= 1;
-    }
-    let header = lines[..end].join("\n");
-    let body = lines[first..].join("\n");
     let mut assigned = 0usize;
-    let rendered: Vec<String> = parse_entries(&body, default_currency)
-        .into_iter()
-        .map(|mut t| {
-            if t.id.is_none() {
-                t.id = Some(txn_id(&t));
-                assigned += 1;
-            }
-            format_entry(&t)
-        })
-        .collect();
-    (format!("{header}\n\n{}\n", rendered.join("\n")), assigned)
+    let new = rewrite_entries(content, default_currency, |t| {
+        if t.id.is_some() {
+            return Rewrite::Keep;
+        }
+        assigned += 1;
+        Rewrite::Replace(Box::new(Transaction { id: Some(txn_id(t)), ..t.clone() }))
+    });
+    if assigned == 0 {
+        return (content.to_string(), 0);
+    }
+    (new, assigned)
 }
 
 /// Ids shared by more than one transaction across all ledgers (a handle should
@@ -1230,8 +1267,8 @@ impl Match<'_> {
 }
 
 /// Rewrite the ledger file at `path`, replacing the first transaction matching
-/// `target` with `replacement` (or dropping it when `None`), then re-rendering
-/// the file canonically (header preserved, entry order kept). Returns `true` if
+/// `target` with `replacement` (or dropping it when `None`); every other line
+/// is kept verbatim and the file is replaced atomically. Returns `true` if
 /// a match was found. Only the first match is touched, so a duplicate id/value
 /// leaves the rest intact. Re-parses first, so it is robust to non-canonical
 /// input like [`fmt`]. Backs `plc ledger edit`, `rm`, and `undo`.
@@ -1242,37 +1279,18 @@ pub fn rewrite_txn(
     replacement: Option<&Transaction>,
 ) -> Result<bool, String> {
     let content = fs::read_to_string(path).map_err(|e| format!("ledger: {}: {e}", path.display()))?;
-    let lines: Vec<&str> = content.lines().collect();
-    let Some(first) = lines.iter().position(|l| parse_line(l, default_currency).is_some()) else {
-        return Ok(false);
-    };
-    let mut end = first;
-    while end > 0 && lines[end - 1].trim().is_empty() {
-        end -= 1;
-    }
-    let header = lines[..end].join("\n");
-    let body = lines[first..].join("\n");
     let mut found = false;
-    let mut rendered: Vec<String> = Vec::new();
-    for t in parse_entries(&body, default_currency) {
-        if !found && target.hits(&t) {
-            found = true;
-            if let Some(new) = replacement {
-                rendered.push(format_entry(new));
-            }
-        } else {
-            rendered.push(format_entry(&t));
+    let new_content = rewrite_entries(&content, default_currency, |t| {
+        if found || !target.hits(t) {
+            return Rewrite::Keep;
         }
-    }
+        found = true;
+        replacement.map_or(Rewrite::Drop, |new| Rewrite::Replace(Box::new(new.clone())))
+    });
     if !found {
         return Ok(false);
     }
-    let new_content = if rendered.is_empty() {
-        format!("{header}\n")
-    } else {
-        format!("{header}\n\n{}\n", rendered.join("\n"))
-    };
-    fs::write(path, &new_content).map_err(|e| format!("ledger: {}: {e}", path.display()))?;
+    write_atomic(path, &new_content)?;
     Ok(true)
 }
 
@@ -1281,7 +1299,7 @@ pub fn rewrite_txn(
 /// id. `account` selects the role: `true` renames the account leg and any
 /// transfer destination; `false` renames the expense/income category and split
 /// legs. `old`/`new` are matched/emitted normalized. Only changed files are
-/// written (re-rendered canonically, like [`fmt`]). Returns the number of
+/// written, and only the renamed entries re-rendered. Returns the number of
 /// transactions changed. Backs `plc ledger account --rename`.
 pub fn rename_name(root: &Path, default_currency: &str, account: bool, old: &str, new: &str) -> Result<usize, String> {
     if !root.is_dir() {
@@ -1305,7 +1323,7 @@ pub fn rename_name(root: &Path, default_currency: &str, account: bool, old: &str
         let (new_content, n) = rename_in_content(&content, default_currency, account, old, new);
         if n > 0 {
             changed += n;
-            fs::write(path, &new_content).map_err(|e| format!("ledger rename: {}: {e}", path.display()))?;
+            write_atomic(path, &new_content)?;
         }
     }
     Ok(changed)
@@ -1314,27 +1332,16 @@ pub fn rename_name(root: &Path, default_currency: &str, account: bool, old: &str
 /// Rewrite one ledger file's text, renaming `old`→`new` in the account or category
 /// role, returning `(new_text, transactions_changed)`. Each id is preserved.
 fn rename_in_content(content: &str, default_currency: &str, account: bool, old: &str, new: &str) -> (String, usize) {
-    let lines: Vec<&str> = content.lines().collect();
-    let Some(first) = lines.iter().position(|l| parse_line(l, default_currency).is_some()) else {
-        return (content.to_string(), 0);
-    };
-    let mut end = first;
-    while end > 0 && lines[end - 1].trim().is_empty() {
-        end -= 1;
-    }
-    let header = lines[..end].join("\n");
-    let body = lines[first..].join("\n");
     let mut changed = 0usize;
-    let rendered: Vec<String> = parse_entries(&body, default_currency)
-        .into_iter()
-        .map(|mut t| {
-            if rename_txn(&mut t, account, old, new) {
-                changed += 1;
-            }
-            format_entry(&t)
-        })
-        .collect();
-    (format!("{header}\n\n{}\n", rendered.join("\n")), changed)
+    let text = rewrite_entries(content, default_currency, |t| {
+        let mut t = t.clone();
+        if !rename_txn(&mut t, account, old, new) {
+            return Rewrite::Keep;
+        }
+        changed += 1;
+        Rewrite::Replace(Box::new(t))
+    });
+    (text, changed)
 }
 
 /// Apply an account/category rename to one transaction in place; returns whether
@@ -2059,6 +2066,38 @@ mod tests {
         assert!(again.contains("already formatted"), "not idempotent: {again}");
         assert_eq!(fs::read_to_string(&file).unwrap(), after);
 
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn rewrites_keep_prose_directives_and_untouched_entries() {
+        let prose = "A paragraph of prose.\naccount bank";
+        let messy = "$ ^bbb000000000 -2.00 EUR   @[[cash]]  #[[coffee]]";
+        let body = format!(
+            "isg 2026-07-19 10:00:00 +0200\n\n[[ledger]]\n\n\
+             $ ^aaa000000000 -1.00 EUR  @[[cash]] #[[tea]]\n\n{prose}\n\n\
+             {messy}\n$ -3.00 EUR  @[[cash]] #[[lunch]]\n"
+        );
+        let dir = ledger_dir("finprose", "2026-07-19+ledger.md", &body);
+        let file = dir.join("2026/07/2026-07-19+ledger.md");
+        let read = || fs::read_to_string(&file).unwrap();
+
+        let mut tea = find_by_id(&dir, EUR, "aaa").unwrap().pop().unwrap().1;
+        tea.amount = 150;
+        assert!(rewrite_txn(&file, EUR, Match::Id("aaa000000000"), Some(&tea)).unwrap());
+        assert!(read().contains(prose) && read().contains(messy), "{}", read());
+
+        assert_eq!(rename_name(&dir, EUR, false, "lunch", "food").unwrap(), 1);
+        assert_eq!(backfill_ids(&dir, EUR, true).unwrap(), 1);
+        assert!(read().contains(prose) && read().contains(messy), "{}", read());
+
+        assert!(rewrite_txn(&file, EUR, Match::Id("bbb000000000"), None).unwrap());
+        fmt(&dir, EUR, false).unwrap();
+        let after = read();
+        assert!(after.contains(prose), "{after}");
+        assert!(after.contains("-1.50 EUR  @[[cash]] #[[tea]]"), "{after}");
+        assert!(after.contains("#[[food]]") && !after.contains("coffee"), "{after}");
+        assert_eq!(parse_entries(&after, EUR).len(), 2);
         fs::remove_dir_all(&dir).ok();
     }
 
