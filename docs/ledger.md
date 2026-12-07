@@ -394,8 +394,8 @@ result must be positive (direction comes from the flags, never a sign):
     plc ledger check   [--strict]    verify balance assertions (and declarations)
     plc ledger fmt     [--check]     reformat every ledger file in place
 
-`-g PATTERN` keeps transactions whose account, category, tag, or memo
-contains it (case-insensitive; repeated, a transaction matching any one is
+`-g PATTERN` keeps transactions whose account, category, split leg, tag, or
+memo contains it (case-insensitive; repeated, a transaction matching any one is
 kept). `report`, `reg`, and `balance` share these filters, and cover all
 time without them:
 

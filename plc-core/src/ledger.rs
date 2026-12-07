@@ -1025,7 +1025,7 @@ pub struct Filter {
     /// Restrict to this reconciliation state.
     pub state: Option<State>,
     /// Keep a transaction if any pattern (lowercase substring) matches its
-    /// account, category/dest, a tag, or its memo. Multiple patterns OR together.
+    /// account, category/dest, a split leg, a tag, or its memo; patterns OR.
     pub patterns: Vec<String>,
     /// Effective date on/after this day (inclusive).
     pub since: Option<NaiveDate>,
@@ -1054,6 +1054,7 @@ impl Filter {
             let hit = |p: &String| {
                 t.account.contains(p.as_str())
                     || t.other.as_deref().is_some_and(|o| o.contains(p.as_str()))
+                    || t.split.iter().any(|(c, _)| c.contains(p.as_str()))
                     || t.projects.iter().any(|pr| pr.contains(p.as_str()))
                     || t.memo.to_lowercase().contains(p.as_str())
             };
@@ -2701,6 +2702,17 @@ mod tests {
         assert!(!after.contains("0.00 EUR @[[edenred]]"), "zero amount dropped: {after}");
         assert!(after.contains("^b20919fe513b"), "id preserved: {after}");
         fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn pattern_matches_a_split_leg() {
+        let mut t = expense();
+        (t.other, t.amount) = (None, 9000);
+        t.split = vec![("food".into(), 6000), ("household".into(), 3000)];
+        let f = |p: &str| Filter { patterns: vec![p.into()], ..Filter::default() };
+        assert!(f("household").matches(&t, None));
+        assert!(f("food").matches(&t, None));
+        assert!(!f("tax").matches(&t, None));
     }
 
     #[test]
