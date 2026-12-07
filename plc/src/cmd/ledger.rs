@@ -705,9 +705,9 @@ fn date_range(args: &ReportArgs) -> Result<(Option<NaiveDate>, Option<NaiveDate>
         return Ok((Some(first), Some(last)));
     }
     let parse = |o: &Option<String>| match o {
-        Some(s) => NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d")
+        Some(s) => ymd(s)
             .map(Some)
-            .map_err(|_| format!("ledger: invalid date (want YYYY-MM-DD): {s}")),
+            .ok_or_else(|| format!("ledger: invalid date (want YYYY-MM-DD): {s}")),
         None => Ok(None),
     };
     Ok((parse(&args.since)?, parse(&args.until)?))
@@ -1097,8 +1097,8 @@ fn apply_edits(mut t: Transaction, a: &EditArgs) -> Result<Transaction, String> 
             .collect::<Result<Vec<_>, _>>()?;
     }
     if let Some(d) = &a.date {
-        t.date = Some(match (NaiveDate::parse_from_str(d.trim(), "%Y-%m-%d"), t.date) {
-            (Ok(day), Some(old)) => at_local(day.and_time(old.time())).unwrap_or(old),
+        t.date = Some(match (ymd(d), t.date) {
+            (Some(day), Some(old)) => at_local(day.and_time(old.time())).unwrap_or(old),
             _ => parse_when(d)?,
         });
     }
@@ -1876,10 +1876,11 @@ fn parse_balance(s: &str) -> Result<i64, String> {
 /// bare `YYYY-MM-DD` taken as that day at local midnight.
 fn parse_when(s: &str) -> Result<DateTime<FixedOffset>, String> {
     let s = s.trim();
-    if let Ok(dt) = DateTime::parse_from_str(s, ledger::TIMESTAMP_FMT) {
+    let dated = s.get(..10).and_then(ymd).is_some();
+    if let Some(dt) = DateTime::parse_from_str(s, ledger::TIMESTAMP_FMT).ok().filter(|_| dated) {
         return Ok(dt);
     }
-    if let Ok(d) = NaiveDate::parse_from_str(s, "%Y-%m-%d") {
+    if let Some(d) = ymd(s) {
         if let Some(dt) = d.and_hms_opt(0, 0, 0).and_then(at_local) {
             return Ok(dt);
         }
@@ -1887,6 +1888,14 @@ fn parse_when(s: &str) -> Result<DateTime<FixedOffset>, String> {
     Err(format!(
         "ledger: invalid date (want YYYY-MM-DD or full timestamp): {s}"
     ))
+}
+
+/// A strict `YYYY-MM-DD` (four-digit year, zero-padded); chrono's `%Y` alone
+/// would also take `26-07-05` as the year 26.
+fn ymd(s: &str) -> Option<NaiveDate> {
+    let s = s.trim();
+    let shape = s.len() == 10 && s.as_bytes()[4] == b'-' && s.as_bytes()[7] == b'-';
+    shape.then(|| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok()).flatten()
 }
 
 /// A local wall-clock time as an instant; `None` in a DST gap or overlap.
@@ -2277,9 +2286,13 @@ mod tests {
 
     #[test]
     fn rejects_invalid_date() {
-        let mut a = add_args();
-        a.date = Some("18/07/2026".into());
-        assert!(build_txn(a, now(), "EUR", &[]).is_err());
+        for d in ["18/07/2026", "26-07-05", "26-07-05 10:00:00 +0200", "2026-7-5"] {
+            let mut a = add_args();
+            a.date = Some(d.into());
+            assert!(build_txn(a, now(), "EUR", &[]).is_err(), "{d}");
+        }
+        assert_eq!(ymd("2026-07-05"), NaiveDate::from_ymd_opt(2026, 7, 5));
+        assert_eq!(ymd("26-07-05"), None);
     }
 
     #[test]
