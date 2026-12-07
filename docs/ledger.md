@@ -234,7 +234,7 @@ with a single `-T SPEC`, where the arrow shows which way the money flows:
     $ plc ledger add 5000 pay   -T "revolut <- salary"     # income  (from a category)
     $ plc ledger add 11   lunch -T "revolut -> food/out"   # expense (into a category)
     $ plc ledger add 200  atm   -T "revolut -> cash"       # transfer (to an account)
-    $ plc ledger add 0    check -T "revolut = 2300"        # balance assertion
+    $ plc ledger add check     -T "revolut = 2300"        # balance assertion (no AMOUNT)
 
 The kind is derived from which side is an **account** vs a **category**:
 account → category is an expense, category → account is income, account →
@@ -352,7 +352,7 @@ no amount, no category — just the account and the asserted balance. Use the
     #  → $ ^b20919fe513b 2026-08-01 21:15:24 +0200 @[[edenred]] = 212.94 EUR
     #        balance check
 
-The symbolic form works too: `plc ledger add 0 -T "edenred = 212.94"`. A checkpoint
+The symbolic form needs no AMOUNT: `plc ledger add -T "edenred = 212.94"`. A checkpoint
 is excluded from every report/register total (it's a marker, not a flow), but
 `check` still verifies it.
 

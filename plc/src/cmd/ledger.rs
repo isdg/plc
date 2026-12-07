@@ -258,9 +258,10 @@ pub struct BalanceArgs {
 #[derive(Args)]
 pub struct AddArgs {
     /// Amount in the major unit, positive (e.g. 4.50). The direction comes from
-    /// `--income`/`--to`, not a sign here.
+    /// `--income`/`--to`, not a sign here. With `--assert`, the balance; with
+    /// `-T "A = N"`, omitted (N is the balance).
     #[arg(value_name = "AMOUNT")]
-    amount: String,
+    amount: Option<String>,
     /// Free-text payee/memo (all trailing words).
     #[arg(value_name = "MEMO")]
     memo: Vec<String>,
@@ -1670,7 +1671,7 @@ fn build_txn(
             kind: Kind::Assertion,
             account,
             other: None,
-            assert: Some(parse_balance(&args.amount)?),
+            assert: Some(parse_balance(need_amount(&args.amount)?)?),
             date,
             state,
             projects,
@@ -1702,7 +1703,7 @@ fn build_txn(
         };
         // Split legs (if any) distribute `amount` across categories; they must
         // sum to it, and the single `other` category is dropped.
-        let amount = positive_amount("amount", &args.amount)?;
+        let amount = positive_amount("amount", need_amount(&args.amount)?)?;
         split = parse_splits(&args.split)?;
         if !split.is_empty() {
             let sum: i64 = split.iter().map(|(_, a)| a).sum();
@@ -1731,11 +1732,20 @@ fn build_txn(
         });
     }
 
-    // A `-T "acct = N"` assertion carries no transaction amount.
-    let amount = if matches!(kind, Kind::Assertion) {
-        0
-    } else {
-        positive_amount("amount", &args.amount)?
+    // A `-T "acct = N"` assertion carries no transaction amount, so a word
+    // clap put in AMOUNT belongs to the memo — unless it is a number.
+    let mut memo = args.memo;
+    let amount = match (kind, args.amount) {
+        (Kind::Assertion, Some(word)) if ledger::eval_amount(&word).is_some() => {
+            return Err(format!(
+                "ledger add: -T \"A = N\" carries the balance — drop the AMOUNT ({word})"
+            ));
+        }
+        (Kind::Assertion, word) => {
+            memo.splice(0..0, word);
+            0
+        }
+        (_, amount) => positive_amount("amount", need_amount(&amount)?)?,
     };
 
     let mut txn = Transaction {
@@ -1750,7 +1760,7 @@ fn build_txn(
         state,
         projects,
         split,
-        memo: args.memo.join(" "),
+        memo: memo.join(" "),
     };
     // Seed the frozen content-hash id now, so every added transaction is written
     // with a stable `^id` handle. `now` is injected, so this is deterministic.
@@ -1864,6 +1874,13 @@ fn valid_currency(s: &str) -> Result<String, String> {
         .ok_or_else(|| format!("ledger: invalid currency (want 2–5 letters, e.g. EUR): {s}"))
 }
 
+/// The AMOUNT positional, which every form but `-T "A = N"` requires.
+fn need_amount(amount: &Option<String>) -> Result<&str, String> {
+    amount
+        .as_deref()
+        .ok_or_else(|| "ledger add: need an AMOUNT".to_string())
+}
+
 /// Evaluate an amount expression that must come out above zero; the direction
 /// of a transaction comes from its kind, never from a sign.
 fn positive_amount(label: &str, s: &str) -> Result<i64, String> {
@@ -1946,7 +1963,7 @@ mod tests {
 
     fn add_args() -> AddArgs {
         AddArgs {
-            amount: "4.50".into(),
+            amount: Some("4.50".into()),
             memo: vec!["Blue".into(), "Bottle".into()],
             account: Some("cash".into()),
             txn: None,
@@ -1975,6 +1992,9 @@ mod tests {
         let build = |spec: &str| {
             let mut a = add_args();
             (a.account, a.category, a.txn) = (None, None, Some(spec.to_string()));
+            if spec.contains('=') {
+                a.amount = None;
+            }
             build_txn(a, now(), "EUR", &accts).unwrap()
         };
         // income: revolut <- salary
@@ -2062,7 +2082,7 @@ mod tests {
         (a.account, a.category, a.amount, a.split) = (
             Some("cash".into()),
             None,
-            "10".into(),
+            Some("10".into()),
             vec!["cash=10".into()],
         );
         assert!(build_txn(a, now(), "EUR", &[]).is_err());
@@ -2086,7 +2106,7 @@ mod tests {
         // Split: account + each leg category.
         let mut a = add_args();
         (a.amount, a.category, a.split) =
-            ("90".into(), None, vec!["food=60".into(), "tax=30".into()]);
+            (Some("90".into()), None, vec!["food=60".into(), "tax=30".into()]);
         let t = build_txn(a, now(), "EUR", &[]).unwrap();
         assert_eq!(
             used_names(&t),
@@ -2157,7 +2177,7 @@ mod tests {
         let mut a = add_args();
         a.income = true;
         a.category = Some("salary".into());
-        a.amount = "2400".into();
+        a.amount = Some("2400".into());
         let t = build_txn(a, now(), "EUR", &[]).unwrap();
         assert_eq!(t.kind, Kind::Income);
         assert_eq!(t.amount, 240000);
@@ -2169,7 +2189,7 @@ mod tests {
         let mut a = add_args();
         a.category = None;
         a.to = Some("checking".into());
-        a.amount = "200".into();
+        a.amount = Some("200".into());
         let t = build_txn(a, now(), "EUR", &[]).unwrap();
         assert_eq!(t.kind, Kind::Transfer);
         assert_eq!(
@@ -2209,7 +2229,7 @@ mod tests {
     #[test]
     fn split_legs_distribute_and_must_sum() {
         let mut a = add_args();
-        a.amount = "90".into();
+        a.amount = Some("90".into());
         a.category = None;
         a.memo = vec!["Costco".into()];
         a.split = vec!["food=60".into(), "household=25".into(), "tax=5".into()];
@@ -2227,7 +2247,7 @@ mod tests {
 
         // Legs that don't sum to the total are rejected.
         let mut bad = add_args();
-        bad.amount = "90".into();
+        bad.amount = Some("90".into());
         bad.category = None;
         bad.split = vec!["food=60".into(), "tax=5".into()];
         assert!(build_txn(bad, now(), "EUR", &[]).is_err());
@@ -2239,7 +2259,7 @@ mod tests {
         // category-less checkpoint on the account.
         let mut a = add_args();
         a.assert = true;
-        a.amount = "-12.00".into();
+        a.amount = Some("-12.00".into());
         a.category = None;
         let t = build_txn(a, now(), "EUR", &[]).unwrap();
         assert_eq!(t.kind, Kind::Assertion);
@@ -2253,7 +2273,7 @@ mod tests {
     fn txn_spec_assertion_is_a_checkpoint() {
         let mut a = add_args();
         (a.account, a.category, a.txn) = (None, None, Some("revolut = 2300".into()));
-        a.amount = "0".into();
+        a.amount = None;
         let t = build_txn(a, now(), "EUR", &["revolut".to_string()]).unwrap();
         assert_eq!(t.kind, Kind::Assertion);
         assert_eq!((t.amount, t.assert), (0, Some(230000)));
@@ -2280,15 +2300,40 @@ mod tests {
     }
 
     #[test]
+    fn txn_spec_assertion_takes_no_amount() {
+        let spec = |amount: Option<&str>, memo: &[&str]| {
+            let mut a = add_args();
+            (a.account, a.category) = (None, None);
+            a.txn = Some("revolut = 2300".into());
+            a.amount = amount.map(str::to_string);
+            a.memo = memo.iter().map(|w| w.to_string()).collect();
+            build_txn(a, now(), "EUR", &["revolut".to_string()])
+        };
+        let t = spec(None, &[]).unwrap();
+        assert_eq!((t.kind, t.assert, t.memo.as_str()), (Kind::Assertion, Some(230000), ""));
+        // clap hands the first word to AMOUNT; it is memo here.
+        assert_eq!(spec(Some("balance"), &["check"]).unwrap().memo, "balance check");
+        let err = spec(Some("0"), &["check"]).unwrap_err();
+        assert!(err.contains("drop the AMOUNT"), "{err}");
+
+        let mut a = add_args();
+        a.amount = None;
+        assert!(build_txn(a, now(), "EUR", &[]).unwrap_err().contains("need an AMOUNT"));
+        let mut a = add_args();
+        (a.amount, a.assert, a.category) = (None, true, None);
+        assert!(build_txn(a, now(), "EUR", &[]).unwrap_err().contains("need an AMOUNT"));
+    }
+
+    #[test]
     fn rejects_amounts_that_are_not_positive() {
         for amount in ["0", "-5", "2-5", "0.004"] {
             let mut a = add_args();
-            a.amount = amount.into();
+            a.amount = Some(amount.into());
             let err = build_txn(a, now(), "EUR", &[]).unwrap_err();
             assert!(err.contains("must be positive"), "{amount}: {err}");
         }
         let mut a = add_args();
-        a.amount = "100".into();
+        a.amount = Some("100".into());
         a.category = None;
         a.split = vec!["a=110".into(), "b=-10".into()];
         assert!(build_txn(a, now(), "EUR", &[]).unwrap_err().contains("positive"));
@@ -2409,7 +2454,7 @@ mod tests {
         assert_eq!((t.kind, t.other.as_deref()), (Kind::Income, Some("salary")));
 
         let mut aa = add_args();
-        (aa.assert, aa.category, aa.amount) = (true, None, "50".into());
+        (aa.assert, aa.category, aa.amount) = (true, None, Some("50".into()));
         let check = build_txn(aa, now(), "EUR", &[]).unwrap();
         let edits: [fn(&mut EditArgs); 5] = [
             |a| a.amount = Some("20".into()),
@@ -2462,7 +2507,7 @@ mod tests {
         // Changing a split's total would unbalance the legs.
         let mut aa = add_args();
         (aa.amount, aa.category, aa.split) =
-            ("90".into(), None, vec!["food=60".into(), "tax=30".into()]);
+            (Some("90".into()), None, vec!["food=60".into(), "tax=30".into()]);
         let split = build_txn(aa, now(), "EUR", &[]).unwrap();
         let mut a = edit_args("x");
         a.amount = Some("100".into());
