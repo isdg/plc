@@ -11,6 +11,13 @@ use plc_core::graph::layout;
 
 fn git(dir: &Path) -> Command {
     let mut cmd = Command::new("git");
+    // Under a hook or `rebase -x`, inherited GIT_DIR & co. would point these
+    // commands at the caller's repository instead of the scratch one.
+    for (key, _) in std::env::vars_os() {
+        if key.to_string_lossy().starts_with("GIT_") {
+            cmd.env_remove(key);
+        }
+    }
     cmd.current_dir(dir)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1");
