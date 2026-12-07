@@ -460,7 +460,8 @@ clash.
 
 `plc ledger check --strict` reports the same undeclared names across the whole
 journal at once (reading `.plc/config` plus any in-file `account NAME` /
-`category NAME` / `commodity CODE` directive lines):
+`category NAME` / `commodity CODE` directive lines; the default currency
+counts as declared):
 
     $ plc ledger check --strict
     ledger: 2 check(s) failed:

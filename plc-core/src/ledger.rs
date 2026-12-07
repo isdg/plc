@@ -1514,7 +1514,8 @@ pub fn check(
     let mut checked = 0usize;
     let mut fails: Vec<String> = Vec::new();
     if strict {
-        fails.extend(undeclared(root, &items, declared_accounts, declared_categories));
+        let declared = (declared_accounts, declared_categories);
+        fails.extend(undeclared(root, &items, declared, default_currency));
     }
     for (eff, t) in &items {
         let key = |acct: &str| (t.currency.clone(), acct.to_string());
@@ -1585,11 +1586,18 @@ fn scan_declarations(root: &Path) -> Declarations {
 
 /// Under `--strict`: names used by transactions but never declared (likely
 /// typos), as sorted diagnostic lines. Declarations come from in-file directive
-/// lines plus the caller's `.plc/config` sets. Empty when everything checks out.
-fn undeclared(root: &Path, items: &[Dated], extra_accounts: &[String], extra_categories: &[String]) -> Vec<String> {
+/// lines plus the caller's `.plc/config` sets and default currency. Empty when
+/// everything checks out.
+fn undeclared(
+    root: &Path,
+    items: &[Dated],
+    (extra_accounts, extra_categories): (&[String], &[String]),
+    default_currency: &str,
+) -> Vec<String> {
     let mut d = scan_declarations(root);
     d.accounts.extend(extra_accounts.iter().cloned());
     d.categories.extend(extra_categories.iter().cloned());
+    d.commodities.insert(default_currency.to_string());
     let (mut accts, mut cats, mut curs) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
     for (_, t) in items {
         accts.insert(t.account.clone());
@@ -2795,6 +2803,20 @@ mod tests {
         let err = check(&dir, EUR, true, &[], &[]).unwrap_err();
         assert!(err.contains("undeclared category: #coffee"), "{err}");
         assert!(!err.contains("undeclared account"), "cash was declared: {err}");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn strict_counts_the_default_currency_as_declared() {
+        let dir = ledger_dir(
+            "finstrictcur",
+            "2026-07-19+ledger.md",
+            "$ -4.50 EUR @[[cash]] #[[coffee]]\n$ -1.00 USD @[[cash]] #[[coffee]]\n",
+        );
+        let names = (["cash".to_string()], ["coffee".to_string()]);
+        let err = check(&dir, EUR, true, &names.0, &names.1).unwrap_err();
+        assert!(err.contains("undeclared commodity: USD"), "{err}");
+        assert!(!err.contains("EUR"), "the default is declared: {err}");
         fs::remove_dir_all(&dir).ok();
     }
 
