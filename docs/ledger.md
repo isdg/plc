@@ -364,8 +364,8 @@ An assertion may also ride on a real transaction as a trailing `= <balance>`
 > (`$ 0 EUR @[[acct]] = X`). `plc ledger fmt` (and `plc doctor --fix`) rewrite
 > those to the clean amount-less checkpoint line, keeping each `^id`.
 
-`plc ledger check` replays every transaction in date order and verifies each
-assertion:
+`plc ledger check` replays every transaction in time order (by day, then by
+timestamp within the day) and verifies each assertion:
 
     $ plc ledger check
       1 balance assertion(s) OK

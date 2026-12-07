@@ -1081,8 +1081,8 @@ pub fn report(root: &Path, default_currency: &str, filter: &Filter) -> Result<St
 /// in the style of ledger's `reg`.
 pub fn register(root: &Path, default_currency: &str, filter: &Filter) -> Result<String, String> {
     let (mut items, _) = collect(root, default_currency, filter)?;
-    // Sort by effective date; ties keep file/line order (sort is stable).
-    items.sort_by(|a, b| a.0.cmp(&b.0));
+    // Chronological: day, then instant; exact ties keep file/line order.
+    items.sort_by_key(chrono_key);
 
     let mut lines = vec![String::new(), format!("  Register — {} transaction(s)", items.len())];
     if items.is_empty() {
@@ -1123,7 +1123,7 @@ pub fn recent_entries(root: &Path, default_currency: &str, cap: usize) -> Result
         return Err(format!("ledger: cannot read {}", root.display()));
     }
     let mut rows: Vec<(Option<DateTime<FixedOffset>>, String, Transaction)> = Vec::new();
-    for entry in WalkDir::new(root).into_iter().flatten() {
+    for entry in WalkDir::new(root).sort_by_file_name().into_iter().flatten() {
         if !entry.file_type().is_file() {
             continue;
         }
@@ -1143,7 +1143,7 @@ pub fn recent_entries(root: &Path, default_currency: &str, cap: usize) -> Result
         }
     }
     // Stable sort by instant keeps file/parse order within the same timestamp.
-    rows.sort_by(|a, b| a.0.cmp(&b.0));
+    rows.sort_by_key(|r| r.0);
     let start = rows.len().saturating_sub(cap);
     Ok(rows[start..].iter().map(|(_, p, t)| (p.clone(), t.clone())).collect())
 }
@@ -1159,7 +1159,7 @@ pub fn balance(
     recent: usize,
 ) -> Result<String, String> {
     let (mut items, _) = collect(root, default_currency, filter)?;
-    items.sort_by(|a, b| a.0.cmp(&b.0));
+    items.sort_by_key(chrono_key);
 
     let mut lines = vec![String::new(), format!("  Balance — {} transaction(s)", items.len())];
     if items.is_empty() {
@@ -1210,7 +1210,7 @@ pub fn fmt(root: &Path, default_currency: &str, check: bool) -> Result<String, S
     }
     let mut seen = 0usize;
     let mut changed: Vec<String> = Vec::new();
-    for entry in WalkDir::new(root).into_iter().flatten() {
+    for entry in WalkDir::new(root).sort_by_file_name().into_iter().flatten() {
         if !entry.file_type().is_file() {
             continue;
         }
@@ -1266,7 +1266,7 @@ pub fn backfill_ids(root: &Path, default_currency: &str, apply: bool) -> Result<
     }
     let mut taken = all_ids(root, default_currency)?;
     let mut assigned = 0usize;
-    for entry in WalkDir::new(root).into_iter().flatten() {
+    for entry in WalkDir::new(root).sort_by_file_name().into_iter().flatten() {
         if !entry.file_type().is_file() {
             continue;
         }
@@ -1336,7 +1336,7 @@ pub fn find_by_id(root: &Path, default_currency: &str, prefix: &str) -> Result<V
     }
     let needle = ascii_lower(prefix);
     let mut out = Vec::new();
-    for entry in WalkDir::new(root).into_iter().flatten() {
+    for entry in WalkDir::new(root).sort_by_file_name().into_iter().flatten() {
         if !entry.file_type().is_file() {
             continue;
         }
@@ -1419,7 +1419,7 @@ pub fn rename_name(root: &Path, default_currency: &str, account: bool, old: &str
         return Err(format!("ledger: cannot read {}", root.display()));
     }
     let mut changed = 0usize;
-    for entry in WalkDir::new(root).into_iter().flatten() {
+    for entry in WalkDir::new(root).sort_by_file_name().into_iter().flatten() {
         if !entry.file_type().is_file() {
             continue;
         }
@@ -1489,8 +1489,14 @@ fn rename_txn(t: &mut Transaction, account: bool, old: &str, new: &str) -> bool 
 /// ledger file's day when it carries none).
 type Dated = (Option<NaiveDate>, Transaction);
 
+/// Chronological order: by day, then by instant within it, an entry without
+/// a timestamp first. A stable sort keeps file order for exact ties.
+fn chrono_key(item: &Dated) -> (Option<NaiveDate>, Option<DateTime<FixedOffset>>) {
+    (item.0, item.1.date)
+}
+
 /// Verify every balance assertion (`… @[[acct]] = X`) across all ledgers: replay
-/// transactions in date order, tracking each `@` account's running balance per
+/// transactions in time order, tracking each `@` account's running balance per
 /// currency, and check that the asserted balance matches after the asserting
 /// transaction. `Ok` with a count when all pass; `Err` listing the mismatches.
 pub fn check(
@@ -1501,7 +1507,7 @@ pub fn check(
     declared_categories: &[String],
 ) -> Result<String, String> {
     let (mut items, _) = collect(root, default_currency, &Filter::default())?;
-    items.sort_by(|a, b| a.0.cmp(&b.0));
+    items.sort_by_key(chrono_key);
 
     let mut bal: BTreeMap<(String, String), i64> = BTreeMap::new();
     let mut checked = 0usize;
@@ -1557,7 +1563,7 @@ struct Declarations {
 /// Scan every ledger file for declaration directives.
 fn scan_declarations(root: &Path) -> Declarations {
     let mut d = Declarations::default();
-    for entry in WalkDir::new(root).into_iter().flatten() {
+    for entry in WalkDir::new(root).sort_by_file_name().into_iter().flatten() {
         let path = entry.path();
         if !path.file_name().and_then(|s| s.to_str()).is_some_and(|n| n.ends_with("+ledger.md")) {
             continue;
@@ -1638,7 +1644,7 @@ fn collect(root: &Path, default_currency: &str, filter: &Filter) -> Result<(Vec<
     }
     let mut items: Vec<Dated> = Vec::new();
     let mut ledger_files = 0usize;
-    for entry in WalkDir::new(root).into_iter().flatten() {
+    for entry in WalkDir::new(root).sort_by_file_name().into_iter().flatten() {
         if !entry.file_type().is_file() {
             continue;
         }
@@ -2694,6 +2700,25 @@ mod tests {
         assert!(after.contains("@[[edenred]] = 212.94 EUR\n    balance check"), "{after}");
         assert!(!after.contains("0.00 EUR @[[edenred]]"), "zero amount dropped: {after}");
         assert!(after.contains("^b20919fe513b"), "id preserved: {after}");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn same_day_entries_replay_in_time_order() {
+        let dir = ledger_dir(
+            "finorder",
+            "2026-07-05+ledger.md",
+            "isg 2026-07-05 10:00:00 +0200\n\n[[ledger]]\n\n\
+             $ 2026-07-05 18:00:00 +0200 -20.00 EUR  @[[cash]] #[[food]]\n\
+             $ 2026-07-05 10:00:00 +0200 +100.00 EUR  @[[cash]] #[[pay]]\n\
+             $ 2026-07-05 12:00:00 +0200 -10.00 EUR  @[[cash]] #[[food]]\n\
+             $ 2026-07-05 12:30:00 +0200 @[[cash]] = 90.00 EUR\n\
+             $ 2026-07-05 09:00:00 +0200 @[[cash]] = 0.00 EUR\n",
+        );
+        assert!(check(&dir, EUR, false, &[], &[]).is_ok(), "{:?}", check(&dir, EUR, false, &[], &[]));
+        let reg = register(&dir, EUR, &Filter::default()).unwrap();
+        let first = reg.lines().find(|l| l.contains("EUR") && !l.contains('=')).unwrap();
+        assert!(first.contains("+100.00"), "{reg}");
         fs::remove_dir_all(&dir).ok();
     }
 
