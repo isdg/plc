@@ -1499,7 +1499,8 @@ fn chrono_key(item: &Dated) -> (Option<NaiveDate>, Option<DateTime<FixedOffset>>
 /// Verify every balance assertion (`… @[[acct]] = X`) across all ledgers: replay
 /// transactions in time order, tracking each `@` account's running balance per
 /// currency, and check that the asserted balance matches after the asserting
-/// transaction. `Ok` with a count when all pass; `Err` listing the mismatches.
+/// transaction. Lines opening with `$` that do not parse also fail. `Ok` with a
+/// count when all pass; `Err` listing the problems.
 pub fn check(
     root: &Path,
     default_currency: &str,
@@ -1512,7 +1513,7 @@ pub fn check(
 
     let mut bal: BTreeMap<(String, String), i64> = BTreeMap::new();
     let mut checked = 0usize;
-    let mut fails: Vec<String> = Vec::new();
+    let mut fails = unparsed_lines(root, default_currency);
     if strict {
         let declared = (declared_accounts, declared_categories);
         fails.extend(undeclared(root, &items, declared, default_currency));
@@ -1551,6 +1552,28 @@ pub fn check(
         return Err(msg.join("\n"));
     }
     Ok(format!("  {checked} balance assertion(s) OK"))
+}
+
+/// Lines that open with the `$` sigil but do not parse as a transaction (a
+/// typo'd amount or currency, a missing `[[ ]]`): read as prose, their money
+/// would silently drop out of every total.
+fn unparsed_lines(root: &Path, default_currency: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for entry in WalkDir::new(root).sort_by_file_name().into_iter().flatten() {
+        let path = entry.path();
+        if !path.file_name().and_then(|s| s.to_str()).is_some_and(|n| n.ends_with("+ledger.md")) {
+            continue;
+        }
+        let Ok(content) = fs::read_to_string(path) else { continue };
+        let rel = path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/");
+        for (n, line) in content.lines().enumerate() {
+            let sigil = line.trim_start().strip_prefix('$').is_some_and(|r| r.is_empty() || r.starts_with(char::is_whitespace));
+            if sigil && parse_line(line, default_currency).is_none() {
+                out.push(format!("  {rel}:{}: unparsed $ line: {}", n + 1, line.trim()));
+            }
+        }
+    }
+    out
 }
 
 /// Declared ledger names, gathered from `account`/`category`/`commodity`
@@ -2739,6 +2762,25 @@ mod tests {
         let reg = register(&dir, EUR, &Filter::default()).unwrap();
         let first = reg.lines().find(|l| l.contains("EUR") && !l.contains('=')).unwrap();
         assert!(first.contains("+100.00"), "{reg}");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn check_flags_dollar_lines_that_do_not_parse() {
+        let dir = ledger_dir(
+            "finunparsed",
+            "2026-07-19+ledger.md",
+            "isg 2026-07-19 10:00:00 +0200\n\n[[ledger]]\n\n\
+             $ -4,50 EUR  @[[cash]] #[[coffee]]\n\
+             $ -2.00 EUR  @[[cash]] #[[tea]]\n\
+             $ -1.00 eur @cash\n\
+             \\$ 5 escaped memo text\n\
+             $5 is prose, not a sigil\n",
+        );
+        let err = check(&dir, EUR, false, &[], &[]).unwrap_err();
+        assert!(err.contains("2 check(s) failed"), "{err}");
+        assert!(err.contains("2026/07/2026-07-19+ledger.md:5: unparsed"), "{err}");
+        assert!(err.contains(":7: unparsed $ line: $ -1.00 eur @cash"), "{err}");
         fs::remove_dir_all(&dir).ok();
     }
 

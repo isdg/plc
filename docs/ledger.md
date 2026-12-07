@@ -375,6 +375,12 @@ timestamp within the day) and verifies each assertion:
     ledger: 1 check(s) failed:
       2026-07-19  @cash: expected +999.00 EUR, got +185.50
 
+A line that opens with `$` but does not parse (a typo such as `4,50` or `eur`)
+would otherwise be read as prose and drop out of every total, so `check` fails
+on it too, naming the file and line:
+
+      2026/07/2026-07-19+ledger.md:7: unparsed $ line: $ -4,50 EUR @[[cash]]
+
 ## 5.4 Arithmetic in the amount
 
 The `AMOUNT` argument (and each `--split` leg) may be an arithmetic expression
