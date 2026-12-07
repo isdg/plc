@@ -125,7 +125,8 @@ enum LedgerCmd {
     /// Reformat every ledger file in place (canonical spacing / wrapping).
     Fmt(FmtArgs),
     /// Manage/list the known accounts (`--physical`) and categories
-    /// (`--ephemeral`). Bare = list both; `-a` add NAME(s); `-r` remove; `--import`.
+    /// (`--ephemeral`). Bare = list both; `-a` add NAME(s); `-d` delete;
+    /// `-r` rename; `--import`.
     #[command(alias = "acc")]
     Account(AccountArgs),
     /// Show the latest transactions by date (recent-activity log).
@@ -293,8 +294,9 @@ pub struct AddArgs {
     /// Project/event tag, nested with `/` (e.g. `japan-trip/work`). Repeatable.
     #[arg(short = 'p', long = "project", value_name = "PROJECT")]
     project: Vec<String>,
-    /// Explicit date YYYY-MM-DD (default: today, the ledger's day).
-    #[arg(short = 'd', long = "date", value_name = "YYYY-MM-DD")]
+    /// Date: YYYY-MM-DD (local midnight) or a full `YYYY-MM-DD HH:MM:SS ±ZZZZ`
+    /// timestamp (default: now).
+    #[arg(short = 'd', long = "date", value_name = "DATE")]
     date: Option<String>,
     /// Mark the transaction cleared (`*`).
     #[arg(long = "cleared", conflicts_with = "pending")]
@@ -1241,7 +1243,7 @@ fn declare_kind(args: &AccountArgs) -> Option<Decl> {
 
 /// `plc ledger account` (alias `acc`): one command for both accounts
 /// (`--physical`) and categories (`--ephemeral`). Bare lists everything; `-a`
-/// adds NAME(s), `-r` removes them; `--import` seeds from used names.
+/// adds NAME(s), `-d` deletes, `-r` renames; `--import` seeds from used names.
 fn account_cmd(palace: &Palace, args: AccountArgs) -> Result<String, String> {
     let mut settings = Settings::load(palace.root());
     let kind = declare_kind(&args);
