@@ -1009,11 +1009,8 @@ fn apply_edits(mut t: Transaction, a: &EditArgs) -> Result<Transaction, String> 
     if let Some(acc) = &a.account {
         t.account = ledger::normalize_name(&clean_link("account", acc)?);
     }
-    if let Some(c) = &a.currency {
-        let c = c.trim().to_uppercase();
-        if !c.is_empty() {
-            t.currency = c;
-        }
+    if let Some(c) = a.currency.as_deref().filter(|c| !c.trim().is_empty()) {
+        t.currency = valid_currency(c)?;
     }
     // Kind / counterpart: --to makes a transfer, --category an expense/income.
     if let Some(dest) = &a.to {
@@ -1547,11 +1544,11 @@ fn build_txn(
     default_currency: &str,
     declared_accounts: &[String],
 ) -> Result<Transaction, String> {
-    let currency = args
+    let raw = args
         .currency
-        .map(|c| c.trim().to_uppercase())
-        .filter(|c| !c.is_empty())
+        .filter(|c| !c.trim().is_empty())
         .unwrap_or_else(|| default_currency.to_string());
+    let currency = valid_currency(&raw)?;
 
     let date = Some(match args.date.as_deref() {
         Some(s) => parse_when(s)?,
@@ -1771,6 +1768,12 @@ fn parse_splits(args: &[String]) -> Result<Vec<(String, i64)>, String> {
             Ok((cat, amount))
         })
         .collect()
+}
+
+/// A currency code the ledger parser reads back (2–5 letters, uppercased).
+fn valid_currency(s: &str) -> Result<String, String> {
+    ledger::currency_code(s)
+        .ok_or_else(|| format!("ledger: invalid currency (want 2–5 letters, e.g. EUR): {s}"))
 }
 
 /// Evaluate an amount expression that must come out above zero; the direction
@@ -2130,6 +2133,26 @@ mod tests {
         let t = build_txn(a, now(), "EUR", &["revolut".to_string()]).unwrap();
         assert_eq!(t.kind, Kind::Assertion);
         assert_eq!((t.amount, t.assert), (0, Some(230000)));
+    }
+
+    #[test]
+    fn currency_must_be_a_code_the_parser_reads_back() {
+        for cur in ["e", "eur1", "e u", "EURODOLLAR"] {
+            let mut a = add_args();
+            a.currency = Some(cur.into());
+            let err = build_txn(a, now(), "EUR", &[]).unwrap_err();
+            assert!(err.contains("invalid currency"), "{cur}: {err}");
+        }
+        let mut a = add_args();
+        a.currency = None;
+        assert!(build_txn(a, now(), "e1", &[]).is_err(), "bad default");
+        let mut a = add_args();
+        a.currency = Some(" usd ".into());
+        assert_eq!(build_txn(a, now(), "EUR", &[]).unwrap().currency, "USD");
+        let mut e = edit_args("x");
+        e.currency = Some("e1".into());
+        let base = build_txn(add_args(), now(), "EUR", &[]).unwrap();
+        assert!(apply_edits(base, &e).unwrap_err().contains("invalid currency"));
     }
 
     #[test]

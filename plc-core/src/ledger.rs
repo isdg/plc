@@ -807,6 +807,13 @@ fn next_token(s: &str) -> Option<(&str, &str)> {
     }
 }
 
+/// Normalize a currency as given on the command line or in config: trim and
+/// uppercase, then `None` unless the parser would read it back as a code.
+pub fn currency_code(s: &str) -> Option<String> {
+    let code = s.trim().to_ascii_uppercase();
+    is_currency_code(&code).then_some(code)
+}
+
 /// Whether `tok` looks like a currency code: 2–5 uppercase ASCII letters. This
 /// never collides with the `@`/`#`/`>`/`[` that start the account section.
 fn is_currency_code(tok: &str) -> bool {
