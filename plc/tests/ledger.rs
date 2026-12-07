@@ -95,3 +95,32 @@ fn ids_are_accepted_with_their_caret() {
     let err = fail(&mut home.plc(&["ledger", "rm", &id]));
     assert!(err.contains(&format!("id {id}")) && !err.contains("^^"), "{err}");
 }
+
+#[test]
+fn fmt_check_fails_when_files_would_change() {
+    let home = Home::new("ledger-fmt-check");
+    home.vault("palace");
+    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    let args = ["ledger", "add", "5", "-a", "cash", "-c", "food", "-n"];
+    let path = ok(&mut home.plc(&args)).split_whitespace().next().unwrap().to_string();
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, text.replace("  @[[cash]]", "   @[[cash]]")).unwrap();
+    let err = fail(&mut home.plc(&["ledger", "fmt", "--check"]));
+    assert!(err.contains("would reformat"), "{err}");
+    ok(&mut home.plc(&["ledger", "fmt"]));
+    ok(&mut home.plc(&["ledger", "fmt", "--check"]));
+}
+
+#[test]
+fn doctor_reports_unformatted_ledgers() {
+    let home = Home::new("ledger-doctor-fmt");
+    home.vault("palace");
+    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    let args = ["ledger", "add", "5", "-a", "cash", "-c", "food", "-n"];
+    let path = ok(&mut home.plc(&args)).split_whitespace().next().unwrap().to_string();
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, text.replace("  @[[cash]]", "   @[[cash]]")).unwrap();
+    let out = home.plc(&["doctor"]).output().unwrap();
+    let text = format!("{}{}", common::stdout(&out), common::stderr(&out));
+    assert!(text.contains("aren't canonically formatted"), "{text}");
+}

@@ -178,7 +178,7 @@ pub struct LastArgs {
 
 #[derive(Args)]
 pub struct FmtArgs {
-    /// Report which files would change, without writing them.
+    /// Report which files would change, without writing them; exit 1 if any.
     #[arg(long = "check")]
     check: bool,
 }
@@ -412,7 +412,12 @@ pub fn run(palace: &Palace, args: LedgerArgs) -> Result<String, String> {
         Some(LedgerCmd::Fmt(fmt_args)) => {
             let cur = resolved_currency(palace);
             let root = palace.root().join(DAILY);
-            ledger::fmt(&root, &cur, fmt_args.check)
+            let out = ledger::fmt(&root, &cur, fmt_args.check)?;
+            // Like `rustfmt --check`: pending changes are a failure.
+            if fmt_args.check && !out.contains("already formatted") {
+                return Err(out);
+            }
+            Ok(out)
         }
     }
 }

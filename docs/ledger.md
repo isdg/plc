@@ -322,7 +322,8 @@ is never read back as accounting.
 
 `plc ledger fmt` re-renders every ledger file into this canonical layout — handy
 after bulk edits or an import. It rewrites only files that change; `--check`
-reports what would change without touching anything.
+reports what would change without touching anything, and exits 1 if anything
+would.
 
 ## 5.2 Splitting one payment across categories
 
