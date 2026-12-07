@@ -904,6 +904,9 @@ fn add(palace: &Palace, args: AddArgs) -> Result<String, String> {
     // Typo guard: reject an account/category not in a non-empty declared set,
     // unless `-n` declares it now. Empty sets → no check (fresh-vault default).
     guard_declared(palace, &mut settings, &txn, declare_new)?;
+    let mut txn = txn;
+    let taken = ledger::all_ids(&palace.root().join(DAILY), &default_cur)?;
+    txn.id = Some(ledger::unique_txn_id(&txn, &taken));
 
     let day = txn
         .date

@@ -406,6 +406,28 @@ pub fn txn_id(t: &Transaction) -> String {
     to_hex(&digest[..6]) // 6 bytes → 12 hex chars
 }
 
+/// A [`txn_id`] for `t` that `taken` does not hold. Identical transactions
+/// hash alike, so a taken id is re-seeded with a counter appended to the block.
+pub fn unique_txn_id(t: &Transaction, taken: &HashSet<String>) -> String {
+    let block = format_entry(&Transaction { id: None, ..t.clone() });
+    (0u64..)
+        .map(|n| match n {
+            0 => to_hex(&Sha256::digest(block.as_bytes())[..6]),
+            n => to_hex(&Sha256::digest(format!("{block}\n{n}").as_bytes())[..6]),
+        })
+        .find(|id| !taken.contains(id))
+        .expect("the counter is unbounded")
+}
+
+/// Every `^id` stored across the ledgers under `root` (none if it is absent).
+pub fn all_ids(root: &Path, default_currency: &str) -> Result<HashSet<String>, String> {
+    if !root.exists() {
+        return Ok(HashSet::new());
+    }
+    let (items, _) = collect(root, default_currency, &Filter::default())?;
+    Ok(items.into_iter().filter_map(|(_, t)| t.id).collect())
+}
+
 /// Lowercase-hex encoding of `bytes` (avoids pulling in the `hex` crate).
 fn to_hex(bytes: &[u8]) -> String {
     let mut s = String::with_capacity(bytes.len() * 2);
@@ -1242,6 +1264,7 @@ pub fn backfill_ids(root: &Path, default_currency: &str, apply: bool) -> Result<
     if !root.is_dir() {
         return Err(format!("ledger: cannot read {}", root.display()));
     }
+    let mut taken = all_ids(root, default_currency)?;
     let mut assigned = 0usize;
     for entry in WalkDir::new(root).into_iter().flatten() {
         if !entry.file_type().is_file() {
@@ -1257,7 +1280,7 @@ pub fn backfill_ids(root: &Path, default_currency: &str, apply: bool) -> Result<
         let Ok(content) = fs::read_to_string(path) else {
             continue;
         };
-        let (new_content, count) = seed_missing_ids(&content, default_currency);
+        let (new_content, count) = seed_missing_ids(&content, default_currency, &mut taken);
         if count > 0 {
             assigned += count;
             if apply && new_content != content {
@@ -1270,15 +1293,17 @@ pub fn backfill_ids(root: &Path, default_currency: &str, apply: bool) -> Result<
 
 /// Rewrite one ledger file's text with a fresh id on each id-less transaction,
 /// returning `(new_text, ids_assigned)`. Like [`reformat_content`] but stamps a
-/// [`txn_id`] onto every entry whose `id` is `None`; other lines stay verbatim.
-fn seed_missing_ids(content: &str, default_currency: &str) -> (String, usize) {
+/// fresh id, unique against `taken`, onto every entry whose `id` is `None`.
+fn seed_missing_ids(content: &str, default_currency: &str, taken: &mut HashSet<String>) -> (String, usize) {
     let mut assigned = 0usize;
     let new = rewrite_entries(content, default_currency, |t| {
         if t.id.is_some() {
             return Rewrite::Keep;
         }
         assigned += 1;
-        Rewrite::Replace(Box::new(Transaction { id: Some(txn_id(t)), ..t.clone() }))
+        let id = unique_txn_id(t, taken);
+        taken.insert(id.clone());
+        Rewrite::Replace(Box::new(Transaction { id: Some(id), ..t.clone() }))
     });
     if assigned == 0 {
         return (content.to_string(), 0);
@@ -2275,6 +2300,27 @@ mod tests {
 
         // Second apply is a no-op (nothing left missing).
         assert_eq!(backfill_ids(&dir, EUR, true).unwrap(), 0);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn unique_txn_id_salts_a_taken_id() {
+        let t = expense();
+        let first = txn_id(&t);
+        let taken = HashSet::from([first.clone()]);
+        let second = unique_txn_id(&t, &taken);
+        assert_ne!(first, second);
+        assert_eq!(second, unique_txn_id(&t, &taken), "deterministic");
+        assert_eq!(unique_txn_id(&t, &HashSet::new()), first);
+
+        let line = "$ -4.50 EUR  @[[cash]] #[[coffee]]\n";
+        let dir = ledger_dir(
+            "finbackfilldup",
+            "2026-07-19+ledger.md",
+            &format!("isg 2026-07-19 10:00:00 +0200\n\n[[ledger]]\n\n{line}{line}"),
+        );
+        assert_eq!(backfill_ids(&dir, EUR, true).unwrap(), 2);
+        assert!(duplicate_ids(&dir, EUR).unwrap().is_empty());
         fs::remove_dir_all(&dir).ok();
     }
 

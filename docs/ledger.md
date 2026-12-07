@@ -162,7 +162,8 @@ Every field except the amount and one account is optional. In order:
   other line is prose and is ignored.
 - **`^id`** — a stable 12-hex short hash (git-commit style), a durable handle for
   a single transaction. `plc ledger add` seeds it from the transaction's content
-  and then **freezes** it: editing the line later does not change the id. Legacy
+  (re-seeded when an identical transaction already holds that id) and then
+  **freezes** it: editing the line later does not change the id. Legacy
   lines have none until `plc doctor` backfills them. See §7.1.
 - **timestamp** — `YYYY-MM-DD HH:MM:SS ±ZZZZ`, the same format as the note
   stamp line. `plc ledger add` stamps _now_ by default; omit it and the

@@ -46,3 +46,17 @@ fn reports_take_the_stat_date() {
     let both = ["ledger", "reg", "-", "11", "26", "--since", "2026-01-01"];
     assert!(fail(&mut home.plc(&both)).contains("cannot be used with"));
 }
+
+#[test]
+fn identical_transactions_get_distinct_ids() {
+    let home = Home::new("ledger-dup-ids");
+    home.vault("palace");
+    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    let args = ["ledger", "add", "5", "-a", "cash", "-c", "food", "-n"];
+    let id = |out: String| out.rsplit('^').next().unwrap().trim().to_string();
+    let a = id(ok(home.plc(&args).args(["-d", "2026-07-05"])));
+    let b = id(ok(home.plc(&args).args(["-d", "2026-07-05"])));
+    assert_ne!(a, b);
+    ok(&mut home.plc(&["ledger", "rm", &b]));
+    ok(&mut home.plc(&["ledger", "rm", &a]));
+}
