@@ -382,18 +382,31 @@ fn wrap_into(lines: &mut Vec<String>, tokens: impl Iterator<Item = String>) {
     let mut cur = String::new();
     for tok in tokens {
         let candidate = if cur.is_empty() {
-            format!("{INDENT}{tok}")
+            format!("{INDENT}{}", escape_memo_start(&tok))
         } else {
             format!("{cur} {tok}")
         };
         if candidate.chars().count() > MAX_LINE && !cur.is_empty() {
-            lines.push(std::mem::replace(&mut cur, format!("{INDENT}{tok}")));
+            let fresh = format!("{INDENT}{}", escape_memo_start(&tok));
+            lines.push(std::mem::replace(&mut cur, fresh));
         } else {
             cur = candidate;
         }
     }
     if !cur.is_empty() {
         lines.push(cur);
+    }
+}
+
+/// A memo line opening with a token the parser reads as structure (a `$` head,
+/// `=` assertion, `#[[` leg, `~[[` tag) or with the escape itself gets a `\`,
+/// which [`parse_spans`] strips again.
+fn escape_memo_start(tok: &str) -> String {
+    let structural = ["$", "=", "#[[", "~[[", "\\"];
+    if structural.iter().any(|p| tok.starts_with(p)) {
+        format!("\\{tok}")
+    } else {
+        tok.to_string()
     }
 }
 
@@ -582,6 +595,11 @@ fn parse_spans(content: &str, default_currency: &str) -> Vec<Span> {
             && parse_line(lines[i], default_currency).is_none()
         {
             let line = lines[i].trim();
+            if let Some(escaped) = line.strip_prefix('\\') {
+                memo_parts.push(escaped.trim().to_string());
+                i += 1;
+                continue;
+            }
             // Balance-assertion continuation: `= <±amount> [cur]`.
             if let Some(rest) = line.strip_prefix('=') {
                 if let Some((tok, _)) = next_token(rest) {
@@ -2067,6 +2085,30 @@ mod tests {
         assert_eq!(fs::read_to_string(&file).unwrap(), after);
 
         fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn memo_that_looks_like_syntax_round_trips() {
+        let filler = "word ".repeat(14);
+        let memos = [
+            "$ 500 @[[cash]] #[[x]] fake".to_string(),
+            "= 5 guests".to_string(),
+            "#[[rent]] was split".to_string(),
+            "~[[trip]] souvenirs".to_string(),
+            r"\ leading backslash".to_string(),
+            format!("{filler}= 5 guests {filler}#[[rent]] and $ 9 @[[cash]]"),
+        ];
+        for memo in memos {
+            let mut t = expense();
+            t.memo = memo.split_whitespace().collect::<Vec<_>>().join(" ");
+            let text = format_entry(&t);
+            assert_eq!(parse_entries(&text, EUR), vec![t.clone()], "{text}");
+            let mut split = t.clone();
+            split.other = None;
+            split.split = vec![("food".into(), 300), ("tea".into(), t.amount - 300)];
+            let text = format_entry(&split);
+            assert_eq!(parse_entries(&text, EUR), vec![split], "{text}");
+        }
     }
 
     #[test]

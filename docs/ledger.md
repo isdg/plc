@@ -315,6 +315,10 @@ Tags stay up on the head with the rest of the accounting:
     $ 2026-07-19 18:20:00 +0200 -4.50 EUR  @[[cash]] #[[coffee]] ~[[japan-trip]]
         airport latte before the long flight home
 
+A memo line that would open with ledger syntax (`$`, `=`, `#[[`, `~[[`) or
+with `\` is written with a leading `\`, which the parser drops, so memo text
+is never read back as accounting.
+
 `plc ledger fmt` re-renders every ledger file into this canonical layout — handy
 after bulk edits or an import. It rewrites only files that change; `--check`
 reports what would change without touching anything.
