@@ -1055,7 +1055,7 @@ fn apply_edits(mut t: Transaction, a: &EditArgs) -> Result<Transaction, String> 
         t.memo = m.trim().to_string();
     }
     if let Some(acc) = &a.account {
-        t.account = ledger::normalize_name(&clean_link("account", acc)?);
+        t.account = link_name("account", acc)?;
     }
     if let Some(c) = a.currency.as_deref().filter(|c| !c.trim().is_empty()) {
         t.currency = valid_currency(c)?;
@@ -1063,13 +1063,13 @@ fn apply_edits(mut t: Transaction, a: &EditArgs) -> Result<Transaction, String> 
     // Kind / counterpart: --to makes a transfer, --category an expense/income.
     if let Some(dest) = &a.to {
         t.kind = Kind::Transfer;
-        t.other = Some(ledger::normalize_name(&clean_link("account", dest)?));
+        t.other = Some(link_name("account", dest)?);
         t.split.clear();
     } else if let Some(cat) = &a.category {
         if matches!(t.kind, Kind::Transfer) {
             t.kind = Kind::Expense; // a category can't hang off a transfer
         }
-        t.other = Some(ledger::normalize_name(&clean_link("category", cat)?));
+        t.other = Some(link_name("category", cat)?);
         t.split.clear();
     }
     if a.income {
@@ -1083,7 +1083,7 @@ fn apply_edits(mut t: Transaction, a: &EditArgs) -> Result<Transaction, String> 
         t.projects = a
             .project
             .iter()
-            .map(|p| clean_link("project", p).map(|p| ledger::normalize_name(&p)))
+            .map(|p| link_name("project", p))
             .collect::<Result<Vec<_>, _>>()?;
     }
     if let Some(d) = &a.date {
@@ -1273,7 +1273,7 @@ fn account_cmd(palace: &Palace, args: AccountArgs) -> Result<String, String> {
         let names: Vec<String> = args
             .names
             .iter()
-            .map(|n| clean_link(kind.label(), n).map(|n| ledger::normalize_name(&n)))
+            .map(|n| link_name(kind.label(), n))
             .collect::<Result<_, _>>()?;
         // A name can't be both an account and a category (checked when adding).
         if args.add {
@@ -1352,7 +1352,7 @@ fn apply_rename(
     new: &str,
 ) -> Result<String, String> {
     let old = ledger::normalize_name(old);
-    let new = ledger::normalize_name(&clean_link(kind.label(), new)?);
+    let new = link_name(kind.label(), new)?;
     let sigil = kind.sigil();
     if old == new {
         return Err(format!(
@@ -1628,7 +1628,7 @@ fn build_txn(
     let projects = args
         .project
         .iter()
-        .map(|p| clean_link("project", p).map(|p| ledger::normalize_name(&p)))
+        .map(|p| link_name("project", p))
         .collect::<Result<Vec<_>, _>>()?;
 
     // A balance assertion (`--assert`): the AMOUNT is the asserted balance, and
@@ -1638,7 +1638,7 @@ fn build_txn(
             .account
             .as_deref()
             .ok_or("ledger add: --assert needs an account — pass -a ACCOUNT")?;
-        let account = ledger::normalize_name(&clean_link("account", account)?);
+        let account = link_name("account", account)?;
         let mut txn = Transaction {
             id: None,
             amount: 0,
@@ -1668,12 +1668,12 @@ fn build_txn(
             .account
             .as_deref()
             .ok_or("ledger add: need an account — pass -a ACCOUNT or -T SPEC")?;
-        let account = clean_link("account", account)?;
+        let account = link_name("account", account)?;
         let (kind, other) = match (args.to, args.category, args.income) {
-            (Some(dest), _, _) => (Kind::Transfer, Some(clean_link("account", &dest)?)),
+            (Some(dest), _, _) => (Kind::Transfer, Some(link_name("account", &dest)?)),
             (None, cat, income) => {
                 let kind = if income { Kind::Income } else { Kind::Expense };
-                (kind, cat.map(|c| clean_link("category", &c)).transpose()?)
+                (kind, cat.map(|c| link_name("category", &c)).transpose()?)
             }
         };
         // Split legs (if any) distribute `amount` across categories; they must
@@ -1802,7 +1802,7 @@ fn parse_txn_spec(spec: &str, accounts: &[String]) -> Result<TxnShape, String> {
 fn spec_account(s: &str) -> Result<String, String> {
     let t = s.trim();
     let t = t.strip_prefix('@').unwrap_or(t).trim();
-    Ok(ledger::normalize_name(&clean_link("account", t)?))
+    link_name("account", t)
 }
 
 /// Classify a `-T` target as `(is_account, normalized_name)`: `@name` forces an
@@ -1810,12 +1810,12 @@ fn spec_account(s: &str) -> Result<String, String> {
 fn classify_target(s: &str, accounts: &[String]) -> Result<(bool, String), String> {
     let t = s.trim();
     if let Some(x) = t.strip_prefix('@') {
-        return Ok((true, ledger::normalize_name(&clean_link("account", x)?)));
+        return Ok((true, link_name("account", x)?));
     }
     if let Some(x) = t.strip_prefix('#') {
-        return Ok((false, ledger::normalize_name(&clean_link("category", x)?)));
+        return Ok((false, link_name("category", x)?));
     }
-    let name = ledger::normalize_name(&clean_link("name", t)?);
+    let name = link_name("name", t)?;
     let is_acct = accounts.contains(&name);
     Ok((is_acct, name))
 }
@@ -1827,7 +1827,7 @@ fn parse_splits(args: &[String]) -> Result<Vec<(String, i64)>, String> {
             let (cat, amt) = s
                 .split_once('=')
                 .ok_or_else(|| format!("ledger: --split wants CAT=AMOUNT, got: {s}"))?;
-            let cat = ledger::normalize_name(&clean_link("split category", cat)?);
+            let cat = link_name("split category", cat)?;
             let amount = positive_amount("split amount", amt)?;
             Ok((cat, amount))
         })
@@ -1885,6 +1885,11 @@ fn at_local(naive: chrono::NaiveDateTime) -> Option<DateTime<FixedOffset>> {
         LocalResult::Single(dt) => Some(dt.fixed_offset()),
         _ => None,
     }
+}
+
+/// A validated `[[wikilink]]` value in the normalized form the file stores.
+fn link_name(label: &str, raw: &str) -> Result<String, String> {
+    clean_link(label, raw).map(|n| ledger::normalize_name(&n))
 }
 
 /// Validate a value destined for a `[[wikilink]]`: non-blank and free of the
@@ -1990,6 +1995,22 @@ mod tests {
         // via flags
         let mut a = add_args();
         (a.account, a.category, a.to) = (Some("cash".into()), None, Some("cash".into()));
+        assert!(build_txn(a, now(), "EUR", &[]).is_err());
+    }
+
+    #[test]
+    fn flag_names_are_normalized_before_checks() {
+        let mut a = add_args();
+        (a.account, a.category) = (Some("Cash|wallet".into()), Some("Food/Out".into()));
+        let t = build_txn(a, now(), "EUR", &[]).unwrap();
+        assert_eq!((t.account.as_str(), t.other.as_deref()), ("cash", Some("food/out")));
+        for (acct, cat) in [("Cash", "cash"), ("x|y", "x")] {
+            let mut a = add_args();
+            (a.account, a.category) = (Some(acct.into()), Some(cat.into()));
+            assert!(build_txn(a, now(), "EUR", &[]).is_err(), "{acct} vs {cat}");
+        }
+        let mut a = add_args();
+        (a.account, a.category, a.to) = (Some("Bnp".into()), None, Some("bnp".into()));
         assert!(build_txn(a, now(), "EUR", &[]).is_err());
     }
 
