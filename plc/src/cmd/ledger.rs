@@ -1184,6 +1184,20 @@ fn guard_declared(
     cats: &[String],
     declare_new: bool,
 ) -> Result<(), String> {
+    let crossed: Vec<String> = accts
+        .iter()
+        .filter(|a| settings.categories.contains(a))
+        .map(|a| format!("  @{a} is a declared category"))
+        .chain(
+            cats.iter()
+                .filter(|c| settings.accounts.contains(c))
+                .map(|c| format!("  #{c} is a declared account")),
+        )
+        .collect();
+    if !crossed.is_empty() {
+        let head = "ledger: a name can't be both an account and a category:".to_string();
+        return Err(std::iter::once(head).chain(crossed).collect::<Vec<_>>().join("\n"));
+    }
     let missing = |used: &[String], declared: &[String]| -> Vec<String> {
         if declared.is_empty() {
             return Vec::new(); // no declarations yet → nothing to enforce

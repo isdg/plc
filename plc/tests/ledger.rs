@@ -124,3 +124,19 @@ fn doctor_reports_unformatted_ledgers() {
     let text = format!("{}{}", common::stdout(&out), common::stderr(&out));
     assert!(text.contains("aren't canonically formatted"), "{text}");
 }
+
+#[test]
+fn a_declared_account_is_never_declared_as_a_category() {
+    let home = Home::new("ledger-both-sides");
+    home.vault("palace");
+    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    ok(&mut home.plc(&["ledger", "account", "-a", "cash", "--physical"]));
+    ok(&mut home.plc(&["ledger", "account", "-a", "food", "--ephemeral"]));
+    for flags in [["-a", "bnp", "-c", "cash"], ["-a", "food", "-c", "tea"]] {
+        let args = ["ledger", "add", "1", "x", "-n"];
+        let err = fail(home.plc(&args).args(flags));
+        assert!(err.contains("both an account and a category"), "{err}");
+    }
+    let listed = ok(&mut home.plc(&["ledger", "account"]));
+    assert!(!listed.contains("bnp") && !listed.contains("tea"), "{listed}");
+}
