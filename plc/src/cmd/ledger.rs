@@ -927,7 +927,8 @@ fn add(palace: &Palace, args: AddArgs) -> Result<String, String> {
 
     // Typo guard: reject an account/category not in a non-empty declared set,
     // unless `-n` declares it now. Empty sets → no check (fresh-vault default).
-    guard_declared(palace, &mut settings, &txn, declare_new)?;
+    let (accts, cats) = used_names(&txn);
+    guard_declared(palace, &mut settings, &accts, &cats, declare_new)?;
     let mut txn = txn;
     let taken = ledger::all_ids(&palace.root().join(DAILY), &default_cur)?;
     txn.id = Some(ledger::unique_txn_id(&txn, &taken));
@@ -973,7 +974,9 @@ fn edit(palace: &Palace, args: EditArgs) -> Result<String, String> {
         return Ok(format!("{}:{}", oldpath.display(), line));
     }
 
-    let edited = apply_edits(old, &args)?;
+    let edited = apply_edits(old.clone(), &args)?;
+    let (accts, cats) = introduced_names(&old, &edited);
+    guard_declared(palace, &mut Settings::load(palace.root()), &accts, &cats, false)?;
 
     // A `--date` onto a different day moves the entry to that day's ledger file.
     let old_day = rel_file_day(&relpath);
@@ -1027,6 +1030,17 @@ fn has_edits(a: &EditArgs) -> bool {
 /// Apply the requested field edits to `t`, returning the edited transaction. The
 /// `^id` is left untouched (a frozen handle survives an edit).
 fn apply_edits(mut t: Transaction, a: &EditArgs) -> Result<Transaction, String> {
+    let moves_money = a.amount.is_some() || a.category.is_some() || a.to.is_some();
+    if matches!(t.kind, Kind::Assertion) && (moves_money || a.income || a.expense) {
+        return Err("ledger edit: a balance assertion has no amount, category or \
+                    direction — change its balance with --assert"
+            .to_string());
+    }
+    if matches!(t.kind, Kind::Transfer) && (a.income || a.expense) && a.category.is_none() {
+        return Err("ledger edit: a transfer has no direction — give -c CATEGORY \
+                    to make it an expense or income"
+            .to_string());
+    }
     // A split's amount is the sum of its legs; changing it here would unbalance
     // the book, so refuse (edit the legs in the file, or undo and re-add).
     if !t.split.is_empty() && a.amount.is_some() {
@@ -1123,6 +1137,17 @@ fn rel_file_day(rel: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(base.get(..10)?, "%Y-%m-%d").ok()
 }
 
+/// The names `new` uses that `old` did not, as `(accounts, categories)`: what
+/// an edit brings in, so legacy names already on the entry pass unchecked.
+fn introduced_names(old: &Transaction, new: &Transaction) -> (Vec<String>, Vec<String>) {
+    let (old_accts, old_cats) = used_names(old);
+    let (accts, cats) = used_names(new);
+    let fresh = |names: Vec<String>, had: &[String]| -> Vec<String> {
+        names.into_iter().filter(|n| !had.contains(n)).collect()
+    };
+    (fresh(accts, &old_accts), fresh(cats, &old_cats))
+}
+
 /// The account(s) and category(ies) a transaction actually uses.
 fn used_names(txn: &Transaction) -> (Vec<String>, Vec<String>) {
     let mut accts = vec![txn.account.clone()];
@@ -1140,10 +1165,10 @@ fn used_names(txn: &Transaction) -> (Vec<String>, Vec<String>) {
 fn guard_declared(
     palace: &Palace,
     settings: &mut Settings,
-    txn: &Transaction,
+    accts: &[String],
+    cats: &[String],
     declare_new: bool,
 ) -> Result<(), String> {
-    let (accts, cats) = used_names(txn);
     let missing = |used: &[String], declared: &[String]| -> Vec<String> {
         if declared.is_empty() {
             return Vec::new(); // no declarations yet → nothing to enforce
@@ -1153,8 +1178,8 @@ fn guard_declared(
             .cloned()
             .collect()
     };
-    let bad_accts = missing(&accts, &settings.accounts);
-    let bad_cats = missing(&cats, &settings.categories);
+    let bad_accts = missing(accts, &settings.accounts);
+    let bad_cats = missing(cats, &settings.categories);
     if bad_accts.is_empty() && bad_cats.is_empty() {
         return Ok(());
     }
@@ -1167,8 +1192,10 @@ fn guard_declared(
         }
         return settings.save(palace.root());
     }
-    let mut lines =
-        vec!["ledger: undeclared name(s) — declare them or pass -n to add now:".to_string()];
+    let mut lines = vec![
+        "ledger: undeclared name(s) — declare them (or `add -n` declares on the fly):"
+            .to_string(),
+    ];
     lines.extend(
         bad_accts
             .iter()
@@ -2294,6 +2321,57 @@ mod tests {
         let mut a = edit_args("x");
         a.income = true;
         assert_eq!(apply_edits(base, &a).unwrap().kind, Kind::Income);
+    }
+
+    #[test]
+    fn edit_refuses_fields_the_kind_cannot_carry() {
+        let mut aa = add_args();
+        (aa.category, aa.to) = (None, Some("savings".into()));
+        let transfer = build_txn(aa, now(), "EUR", &[]).unwrap();
+        for flip in [(true, false), (false, true)] {
+            let mut a = edit_args("x");
+            (a.income, a.expense) = flip;
+            let err = apply_edits(transfer.clone(), &a).unwrap_err();
+            assert!(err.contains("transfer has no direction"), "{err}");
+        }
+        let mut a = edit_args("x");
+        (a.category, a.income) = (Some("salary".into()), true);
+        let t = apply_edits(transfer, &a).unwrap();
+        assert_eq!((t.kind, t.other.as_deref()), (Kind::Income, Some("salary")));
+
+        let mut aa = add_args();
+        (aa.assert, aa.category, aa.amount) = (true, None, "50".into());
+        let check = build_txn(aa, now(), "EUR", &[]).unwrap();
+        let edits: [fn(&mut EditArgs); 5] = [
+            |a| a.amount = Some("20".into()),
+            |a| a.category = Some("food".into()),
+            |a| a.to = Some("bnp".into()),
+            |a| a.income = true,
+            |a| a.expense = true,
+        ];
+        for set in edits {
+            let mut a = edit_args("x");
+            set(&mut a);
+            let err = apply_edits(check.clone(), &a).unwrap_err();
+            assert!(err.contains("balance assertion"), "{err}");
+        }
+        let mut a = edit_args("x");
+        a.assert = Some("60".into());
+        assert_eq!(apply_edits(check, &a).unwrap().assert, Some(6000));
+    }
+
+    #[test]
+    fn edit_guards_only_the_names_it_introduces() {
+        let old = build_txn(add_args(), now(), "EUR", &[]).unwrap();
+        let mut a = edit_args("x");
+        a.memo = Some("renamed memo".into());
+        let same = apply_edits(old.clone(), &a).unwrap();
+        assert_eq!(introduced_names(&old, &same), (vec![], vec![]));
+        let mut a = edit_args("x");
+        (a.account, a.category) = (Some("bnp".into()), Some("tea".into()));
+        let moved = apply_edits(old.clone(), &a).unwrap();
+        let names = (vec!["bnp".to_string()], vec!["tea".to_string()]);
+        assert_eq!(introduced_names(&old, &moved), names);
     }
 
     #[test]
