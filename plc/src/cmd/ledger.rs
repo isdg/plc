@@ -983,15 +983,17 @@ fn edit(palace: &Palace, args: EditArgs) -> Result<String, String> {
     let new_day = edited.date.map(|d| d.date_naive());
     if let (Some(o), Some(n)) = (old_day, new_day) {
         if o != n {
+            // Write the moved copy first: a failure then leaves a duplicate to
+            // remove, never a lost entry.
+            let (subdir, filename) = ledger_location(n);
+            let entry = ledger::format_entry(&edited);
+            let path = note::append_line(palace.root(), &subdir, &filename, "ledger", &entry)
+                .map_err(|e| format!("ledger edit: {e}"))?;
             if !ledger::rewrite_txn(&oldpath, &cur, ledger::Match::Id(&full_id), None)? {
                 return Err(format!(
                     "ledger edit: id ^{full_id} vanished from {relpath}"
                 ));
             }
-            let (subdir, filename) = ledger_location(n);
-            let entry = ledger::format_entry(&edited);
-            let path = note::append_line(palace.root(), &subdir, &filename, "ledger", &entry)
-                .map_err(|e| format!("ledger edit: {e}"))?;
             let _ = sync_log(palace);
             return Ok(path.display().to_string());
         }
@@ -1085,7 +1087,10 @@ fn apply_edits(mut t: Transaction, a: &EditArgs) -> Result<Transaction, String> 
             .collect::<Result<Vec<_>, _>>()?;
     }
     if let Some(d) = &a.date {
-        t.date = Some(parse_when(d)?);
+        t.date = Some(match (NaiveDate::parse_from_str(d.trim(), "%Y-%m-%d"), t.date) {
+            (Ok(day), Some(old)) => at_local(day.and_time(old.time())).unwrap_or(old),
+            _ => parse_when(d)?,
+        });
     }
     if a.cleared {
         t.state = State::Cleared;
@@ -1865,15 +1870,21 @@ fn parse_when(s: &str) -> Result<DateTime<FixedOffset>, String> {
         return Ok(dt);
     }
     if let Ok(d) = NaiveDate::parse_from_str(s, "%Y-%m-%d") {
-        if let Some(naive) = d.and_hms_opt(0, 0, 0) {
-            if let LocalResult::Single(dt) = Local.from_local_datetime(&naive) {
-                return Ok(dt.fixed_offset());
-            }
+        if let Some(dt) = d.and_hms_opt(0, 0, 0).and_then(at_local) {
+            return Ok(dt);
         }
     }
     Err(format!(
         "ledger: invalid date (want YYYY-MM-DD or full timestamp): {s}"
     ))
+}
+
+/// A local wall-clock time as an instant; `None` in a DST gap or overlap.
+fn at_local(naive: chrono::NaiveDateTime) -> Option<DateTime<FixedOffset>> {
+    match Local.from_local_datetime(&naive) {
+        LocalResult::Single(dt) => Some(dt.fixed_offset()),
+        _ => None,
+    }
 }
 
 /// Validate a value destined for a `[[wikilink]]`: non-blank and free of the
@@ -2358,6 +2369,20 @@ mod tests {
         let mut a = edit_args("x");
         a.assert = Some("60".into());
         assert_eq!(apply_edits(check, &a).unwrap().assert, Some(6000));
+    }
+
+    #[test]
+    fn edit_to_a_bare_date_keeps_the_time_of_day() {
+        let base = build_txn(add_args(), now(), "EUR", &[]).unwrap();
+        let mut a = edit_args("x");
+        a.date = Some("2026-08-03".into());
+        let moved = apply_edits(base.clone(), &a).unwrap().date.unwrap();
+        let old = base.date.unwrap();
+        assert_eq!(moved.date_naive().to_string(), "2026-08-03");
+        assert_eq!(moved.time(), old.time());
+        a.date = Some("2026-08-03 09:00:00 +0200".into());
+        let exact = apply_edits(base, &a).unwrap().date.unwrap();
+        assert_eq!(exact.to_rfc3339(), "2026-08-03T09:00:00+02:00");
     }
 
     #[test]

@@ -527,7 +527,7 @@ the file path:
     $ plc ledger edit 85b4d8 --to savings                 # turn it into a transfer
 
 A `--date` that lands on a different day moves the entry into that day's ledger
-file. An ambiguous prefix (or an unknown id) is reported rather than guessed; a
+file; a bare `YYYY-MM-DD` keeps the entry's time of day. An ambiguous prefix (or an unknown id) is reported rather than guessed; a
 split's total can't be changed this way (edit its legs in the file instead).
 
 ## 8.2 Deleting a transaction
