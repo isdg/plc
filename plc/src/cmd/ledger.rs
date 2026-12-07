@@ -128,9 +128,9 @@ enum LedgerCmd {
     /// (`--ephemeral`). Bare = list both; `-a` add NAME(s); `-r` remove; `--import`.
     #[command(alias = "acc")]
     Account(AccountArgs),
-    /// Show the most recently added transactions (recent-activity log).
+    /// Show the latest transactions by date (recent-activity log).
     Last(LastArgs),
-    /// Remove the last added transaction from its ledger and the log.
+    /// Remove the transaction most recently written by `add`.
     Undo,
     /// Remove a transaction by its ^id (a unique prefix; the general form of undo).
     Rm(RmArgs),
@@ -805,24 +805,48 @@ fn last_log(palace: &Palace, args: LastArgs) -> Result<String, String> {
     Ok(out.join("\n").trim_end().to_string())
 }
 
-/// `plc ledger undo`: remove the most recent transaction from its ledger and
-/// refresh the cache. Targets the newest entry by value via [`ledger::rewrite_txn`],
-/// so it survives a reformat (unlike a literal block match) and needs no id.
+/// Ids in the order `add` wrote them, newest last: the history `undo` pops.
+/// Kept apart from the `last` cache, which is ordered by transaction date.
+const ADDED: &str = "added";
+
+fn read_added(palace: &Palace) -> Result<Vec<String>, String> {
+    let path = palace.state_dir()?.join(ADDED);
+    match std::fs::read_to_string(&path) {
+        Ok(text) => Ok(text.lines().map(str::to_string).collect()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(format!("ledger: {}: {e}", path.display())),
+    }
+}
+
+fn write_added(palace: &Palace, ids: &[String]) -> Result<(), String> {
+    let dir = palace.state_dir()?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("ledger: {e}"))?;
+    let keep = &ids[ids.len().saturating_sub(LOG_CAP)..];
+    let text: String = keep.iter().map(|id| format!("{id}\n")).collect();
+    std::fs::write(dir.join(ADDED), text).map_err(|e| format!("ledger: {e}"))
+}
+
+/// `plc ledger undo`: remove the transaction most recently written by `add`,
+/// skipping ids that `rm`/`undo` have already removed.
 fn undo(palace: &Palace) -> Result<String, String> {
     let root = palace.root().join(DAILY);
     let cur = resolved_currency(palace);
-    let newest = ledger::recent_entries(&root, &cur, 1)?
-        .pop()
-        .ok_or_else(|| "ledger undo: nothing to undo".to_string())?;
-    let (rel, txn) = newest;
-    let removed = ledger::format_entry(&txn);
-    if !ledger::rewrite_txn(&root.join(&rel), &cur, ledger::Match::Value(&txn), None)? {
-        return Err(format!(
-            "ledger undo: could not find the entry in {DAILY}/{rel}"
-        ));
+    let mut added = read_added(palace)?;
+    while let Some(id) = added.pop() {
+        let found = ledger::find_by_id(&root, &cur, &id)?
+            .into_iter()
+            .find(|(_, t)| t.id.as_deref() == Some(id.as_str()));
+        let Some((rel, txn)) = found else { continue };
+        let removed = ledger::format_entry(&txn);
+        if !ledger::rewrite_txn(&root.join(&rel), &cur, ledger::Match::Id(&id), None)? {
+            return Err(format!("ledger undo: id ^{id} vanished from {DAILY}/{rel}"));
+        }
+        write_added(palace, &added)?;
+        let _ = sync_log(palace);
+        return Ok(format!("undid (removed from {DAILY}/{rel}):\n{removed}"));
     }
-    let _ = sync_log(palace); // refresh after the removal
-    Ok(format!("undid (removed from {DAILY}/{rel}):\n{removed}"))
+    write_added(palace, &added)?;
+    Err("ledger undo: nothing to undo — no transaction from `ledger add` remains".to_string())
 }
 
 /// `plc ledger rm <ID>`: delete the transaction with that `^id` (a unique prefix,
@@ -915,6 +939,11 @@ fn add(palace: &Palace, args: AddArgs) -> Result<String, String> {
     let (subdir, filename) = ledger_location(day);
     let path = note::append_line(palace.root(), &subdir, &filename, "ledger", &entry)
         .map_err(|e| format!("ledger: {e}"))?;
+    if let Some(id) = &txn.id {
+        let mut added = read_added(palace)?;
+        added.push(id.clone());
+        write_added(palace, &added)?;
+    }
     let _ = sync_log(palace); // keep the recent cache current (best-effort)
                               // The path (first token, for the shell) plus the new transaction's ^id, so
                               // it can be fed straight to `plc ledger edit`/`rm` without a lookup.

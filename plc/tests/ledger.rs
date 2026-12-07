@@ -60,3 +60,24 @@ fn identical_transactions_get_distinct_ids() {
     ok(&mut home.plc(&["ledger", "rm", &b]));
     ok(&mut home.plc(&["ledger", "rm", &a]));
 }
+
+#[test]
+fn undo_removes_the_last_added_not_the_newest_dated() {
+    let home = Home::new("ledger-undo-order");
+    home.vault("palace");
+    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    let add = |memo: &str, date: &[&str]| {
+        let args = ["ledger", "add", "5", memo, "-a", "cash", "-c", "food", "-n"];
+        let out = ok(home.plc(&args).args(date));
+        out.rsplit('^').next().unwrap().trim().to_string()
+    };
+    add("today", &[]);
+    let gone = add("gone", &["-d", "2020-02-02"]);
+    add("old", &["-d", "2020-01-01"]);
+    ok(&mut home.plc(&["ledger", "rm", &gone]));
+    let memos = || ok(&mut home.plc(&["ledger", "reg"]));
+    assert!(ok(&mut home.plc(&["ledger", "undo"])).contains("old"));
+    assert!(memos().contains("today") && !memos().contains("old"));
+    assert!(ok(&mut home.plc(&["ledger", "undo"])).contains("today"));
+    assert!(fail(&mut home.plc(&["ledger", "undo"])).contains("nothing to undo"));
+}

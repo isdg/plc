@@ -503,9 +503,9 @@ transactions, rebuilt from the ledgers on every `add` / `edit` / `last` /
 `undo` (self-creating, so it covers all history — imports and hand-edits
 included — and never goes stale). It is per machine, outside the vault.
 
-`plc ledger last` shows the most recent transactions, newest first:
+`plc ledger last` shows the latest transactions by date, newest first:
 
-    $ plc ledger last -n 3         # the 3 most recent
+    $ plc ledger last -n 3         # the 3 latest-dated
 
 ## 8.1 Editing a transaction by its id
 
@@ -533,14 +533,15 @@ split's total can't be changed this way (edit its legs in the file instead).
 ## 8.2 Deleting a transaction
 
 `plc ledger rm <ID>` deletes a transaction by its id (a unique prefix, git-style)
-— the general form of undo, for any transaction rather than only the newest:
+— the general form of undo, for any transaction rather than only the last added:
 
     $ plc ledger rm 85b4d8
 
-`plc ledger undo` removes the *most recent* transaction from its ledger and
-refreshes the cache. Both locate the entry by re-parsing the file (matching the
-id, or the newest transaction's value), so they still work after a `fmt` reflow
-or a hand-edit — no fragile exact-text match.
+`plc ledger undo` removes the transaction most recently written by `add` —
+not the latest-dated one, so undoing a back-dated entry works — and repeated
+calls step further back. The order is kept in `~/.plc/<vault>/added`; ids that
+`rm` already removed are skipped. Both locate the entry by its id after
+re-parsing the file, so they still work after a `fmt` reflow or a hand-edit.
 
 ---
 
@@ -603,8 +604,8 @@ precedence is `--cur` > `$PLC_CURRENCY` > `.plc/config` > `EUR`. The
       --physical                  operate on accounts (@)
       --ephemeral                 operate on categories (#)
           --import                seed from names already used in ledgers
-    plc ledger last  [-n N]          the most recent transactions
-    plc ledger undo                  remove the most recent transaction
+    plc ledger last  [-n N]          the latest transactions by date
+    plc ledger undo                  remove the transaction last added
     plc ledger rm ID                 remove a transaction by its ^id (§8.2)
 
     plc doctor        [--fix]        vault health check (top-level; §7.1)
