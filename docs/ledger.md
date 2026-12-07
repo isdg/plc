@@ -376,8 +376,9 @@ assertion:
 ## 5.4 Arithmetic in the amount
 
 The `AMOUNT` argument (and each `--split` leg) may be an arithmetic expression
-— `+ - * / ( )` over decimals, rounded to the nearest cent — so you can total a
-receipt or split a bill inline:
+— `+ - * / ( )` over decimals, computed exactly and rounded half away from
+zero to the cent — so you can total a receipt or split a bill inline. The
+result must be positive (direction comes from the flags, never a sign):
 
     $ plc ledger add '3*4.50+1' lunch -a cash -c food       # → 14.50
     $ plc ledger add 90 shop -a card --split food=60 --split 'house=90-60'

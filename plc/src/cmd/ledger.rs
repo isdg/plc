@@ -1001,8 +1001,7 @@ fn apply_edits(mut t: Transaction, a: &EditArgs) -> Result<Transaction, String> 
         return Err("ledger edit: cannot change a split's amount — edit its legs in the file, or undo + re-add".to_string());
     }
     if let Some(s) = &a.amount {
-        t.amount =
-            ledger::eval_amount(s).ok_or_else(|| format!("ledger edit: invalid amount: {s}"))?;
+        t.amount = positive_amount("amount", s)?;
     }
     if let Some(m) = &a.memo {
         t.memo = m.trim().to_string();
@@ -1548,8 +1547,6 @@ fn build_txn(
     default_currency: &str,
     declared_accounts: &[String],
 ) -> Result<Transaction, String> {
-    let amount = ledger::eval_amount(&args.amount)
-        .ok_or_else(|| format!("ledger: invalid amount: {}", args.amount))?;
     let currency = args
         .currency
         .map(|c| c.trim().to_uppercase())
@@ -1620,6 +1617,7 @@ fn build_txn(
         };
         // Split legs (if any) distribute `amount` across categories; they must
         // sum to it, and the single `other` category is dropped.
+        let amount = positive_amount("amount", &args.amount)?;
         split = parse_splits(&args.split)?;
         if !split.is_empty() {
             let sum: i64 = split.iter().map(|(_, a)| a).sum();
@@ -1652,7 +1650,7 @@ fn build_txn(
     let amount = if matches!(kind, Kind::Assertion) {
         0
     } else {
-        amount
+        positive_amount("amount", &args.amount)?
     };
 
     let mut txn = Transaction {
@@ -1769,11 +1767,20 @@ fn parse_splits(args: &[String]) -> Result<Vec<(String, i64)>, String> {
                 .split_once('=')
                 .ok_or_else(|| format!("ledger: --split wants CAT=AMOUNT, got: {s}"))?;
             let cat = ledger::normalize_name(&clean_link("split category", cat)?);
-            let amount = ledger::eval_amount(amt)
-                .ok_or_else(|| format!("ledger: invalid split amount: {amt}"))?;
+            let amount = positive_amount("split amount", amt)?;
             Ok((cat, amount))
         })
         .collect()
+}
+
+/// Evaluate an amount expression that must come out above zero; the direction
+/// of a transaction comes from its kind, never from a sign.
+fn positive_amount(label: &str, s: &str) -> Result<i64, String> {
+    match ledger::eval_amount(s) {
+        Some(minor) if minor > 0 => Ok(minor),
+        Some(_) => Err(format!("ledger: {label} must be positive: {s}")),
+        None => Err(format!("ledger: invalid {label}: {s}")),
+    }
 }
 
 /// Parse a signed balance for `--assert` into minor units.
@@ -2119,9 +2126,29 @@ mod tests {
     fn txn_spec_assertion_is_a_checkpoint() {
         let mut a = add_args();
         (a.account, a.category, a.txn) = (None, None, Some("revolut = 2300".into()));
+        a.amount = "0".into();
         let t = build_txn(a, now(), "EUR", &["revolut".to_string()]).unwrap();
         assert_eq!(t.kind, Kind::Assertion);
         assert_eq!((t.amount, t.assert), (0, Some(230000)));
+    }
+
+    #[test]
+    fn rejects_amounts_that_are_not_positive() {
+        for amount in ["0", "-5", "2-5", "0.004"] {
+            let mut a = add_args();
+            a.amount = amount.into();
+            let err = build_txn(a, now(), "EUR", &[]).unwrap_err();
+            assert!(err.contains("must be positive"), "{amount}: {err}");
+        }
+        let mut a = add_args();
+        a.amount = "100".into();
+        a.category = None;
+        a.split = vec!["a=110".into(), "b=-10".into()];
+        assert!(build_txn(a, now(), "EUR", &[]).unwrap_err().contains("positive"));
+        let mut e = edit_args("x");
+        e.amount = Some("-40".into());
+        let base = build_txn(add_args(), now(), "EUR", &[]).unwrap();
+        assert!(apply_edits(base, &e).unwrap_err().contains("positive"));
     }
 
     #[test]

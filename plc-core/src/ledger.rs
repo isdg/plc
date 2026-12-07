@@ -77,23 +77,89 @@ pub fn amount_to_minor(s: &str) -> Option<i64> {
     parse_amount(s.trim()).map(|(_neg, minor)| minor)
 }
 
+/// The largest magnitude accepted, in minor units: far beyond any real
+/// amount, and small enough that summing a lifetime of them fits an `i64`.
+const MAX_MINOR: i64 = 10_000_000_000_000;
+
 /// Evaluate an amount *expression* — `+ - * / ( )` over decimal numbers — to
-/// minor units, rounded to the nearest cent (magnitude only, like
-/// [`amount_to_minor`], which it supersedes for `plc ledger add`). So
-/// `"3*4.50+1"` → `1450`. `None` on malformed input or division by zero.
+/// signed minor units, computed exactly and rounded half away from zero to the
+/// cent. So `"3*4.50+1"` → `1450` and `"2-5"` → `-300`. `None` on malformed
+/// input, division by zero, or a magnitude above [`MAX_MINOR`].
 pub fn eval_amount(s: &str) -> Option<i64> {
     let toks = tokenize(s)?;
     let mut ev = Eval { toks: &toks, i: 0 };
     let v = ev.expr()?;
-    if ev.i != toks.len() || !v.is_finite() {
-        return None; // trailing junk or NaN/inf
+    if ev.i != toks.len() {
+        return None;
     }
-    Some((v * 100.0).round().abs() as i64)
+    v.to_minor().filter(|m| m.abs() <= MAX_MINOR)
+}
+
+/// An exact rational `n / d` with `d > 0`; every operation is checked.
+#[derive(Clone, Copy, PartialEq)]
+struct Ratio {
+    n: i128,
+    d: i128,
+}
+
+impl Ratio {
+    fn new(n: i128, d: i128) -> Option<Ratio> {
+        if d == 0 {
+            return None;
+        }
+        let g = gcd(n, d).max(1);
+        let sign = if d < 0 { -1 } else { 1 };
+        Some(Ratio { n: sign * n / g, d: sign * d / g })
+    }
+
+    /// A non-negative decimal literal such as `12.345`.
+    fn parse(lit: &str) -> Option<Ratio> {
+        let (int, frac) = lit.split_once('.').unwrap_or((lit, ""));
+        if (int.is_empty() && frac.is_empty()) || frac.contains('.') {
+            return None;
+        }
+        let digits = format!("{int}{frac}");
+        let n: i128 = digits.parse().ok()?;
+        let d = 10i128.checked_pow(u32::try_from(frac.len()).ok()?)?;
+        Ratio::new(n, d)
+    }
+
+    fn add(self, o: Ratio) -> Option<Ratio> {
+        let n = self.n.checked_mul(o.d)?.checked_add(o.n.checked_mul(self.d)?)?;
+        Ratio::new(n, self.d.checked_mul(o.d)?)
+    }
+
+    fn mul(self, o: Ratio) -> Option<Ratio> {
+        Ratio::new(self.n.checked_mul(o.n)?, self.d.checked_mul(o.d)?)
+    }
+
+    fn div(self, o: Ratio) -> Option<Ratio> {
+        Ratio::new(self.n.checked_mul(o.d)?, self.d.checked_mul(o.n)?)
+    }
+
+    fn neg(self) -> Ratio {
+        Ratio { n: -self.n, ..self }
+    }
+
+    fn to_minor(self) -> Option<i64> {
+        let scaled = self.n.checked_mul(100)?;
+        let (q, r) = (scaled / self.d, scaled % self.d);
+        let rounded = if 2 * r.abs() >= self.d { q + scaled.signum() } else { q };
+        i64::try_from(rounded).ok()
+    }
+}
+
+fn gcd(a: i128, b: i128) -> i128 {
+    let (mut a, mut b) = (a.unsigned_abs(), b.unsigned_abs());
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    i128::try_from(a).unwrap_or(1)
 }
 
 #[derive(PartialEq)]
 enum Tok {
-    Num(f64),
+    Num(Ratio),
     Plus,
     Minus,
     Star,
@@ -127,7 +193,7 @@ fn tokenize(s: &str) -> Option<Vec<Tok>> {
                         break;
                     }
                 }
-                toks.push(Tok::Num(num.parse().ok()?));
+                toks.push(Tok::Num(Ratio::parse(&num)?));
             }
             _ => return None,
         }
@@ -149,17 +215,17 @@ struct Eval<'a> {
 }
 
 impl Eval<'_> {
-    fn expr(&mut self) -> Option<f64> {
+    fn expr(&mut self) -> Option<Ratio> {
         let mut v = self.term()?;
         while let Some(t) = self.toks.get(self.i) {
             match t {
                 Tok::Plus => {
                     self.i += 1;
-                    v += self.term()?;
+                    v = v.add(self.term()?)?;
                 }
                 Tok::Minus => {
                     self.i += 1;
-                    v -= self.term()?;
+                    v = v.add(self.term()?.neg())?;
                 }
                 _ => break,
             }
@@ -167,21 +233,17 @@ impl Eval<'_> {
         Some(v)
     }
 
-    fn term(&mut self) -> Option<f64> {
+    fn term(&mut self) -> Option<Ratio> {
         let mut v = self.factor()?;
         while let Some(t) = self.toks.get(self.i) {
             match t {
                 Tok::Star => {
                     self.i += 1;
-                    v *= self.factor()?;
+                    v = v.mul(self.factor()?)?;
                 }
                 Tok::Slash => {
                     self.i += 1;
-                    let d = self.factor()?;
-                    if d == 0.0 {
-                        return None;
-                    }
-                    v /= d;
+                    v = v.div(self.factor()?)?;
                 }
                 _ => break,
             }
@@ -189,11 +251,11 @@ impl Eval<'_> {
         Some(v)
     }
 
-    fn factor(&mut self) -> Option<f64> {
+    fn factor(&mut self) -> Option<Ratio> {
         match self.toks.get(self.i)? {
             Tok::Minus => {
                 self.i += 1;
-                Some(-self.factor()?)
+                Some(self.factor()?.neg())
             }
             Tok::Plus => {
                 self.i += 1;
@@ -753,7 +815,7 @@ fn is_currency_code(tok: &str) -> bool {
 
 /// Parse a decimal magnitude (with an optional leading `+`/`-`) into
 /// `(is_negative, minor_units)`. Accepts 0–2 fractional digits. `None` if
-/// malformed (empty, non-digit, or more than two decimals).
+/// malformed (empty, non-digit, more than two decimals, or above [`MAX_MINOR`]).
 fn parse_amount(tok: &str) -> Option<(bool, i64)> {
     let (neg, digits) = match tok.strip_prefix('-') {
         Some(r) => (true, r),
@@ -775,7 +837,8 @@ fn parse_amount(tok: &str) -> Option<(bool, i64)> {
         1 => frac_part.parse::<i64>().ok()? * 10,
         _ => frac_part.parse().ok()?,
     };
-    Some((neg, int.checked_mul(100)?.checked_add(frac)?))
+    let minor = int.checked_mul(100)?.checked_add(frac)?;
+    (minor <= MAX_MINOR).then_some((neg, minor))
 }
 
 /// Render minor units as a `<whole>.<cc>` decimal (always two places).
@@ -1875,6 +1938,22 @@ mod tests {
         assert_eq!(eval_amount("abc"), None);
         assert_eq!(eval_amount("1/0"), None);
         assert_eq!(eval_amount("(1+2"), None); // unbalanced
+        assert_eq!(eval_amount("1.2.3"), None);
+        assert_eq!(eval_amount("."), None);
+    }
+
+    #[test]
+    fn eval_amount_is_exact_signed_and_bounded() {
+        assert_eq!(eval_amount("1.005"), Some(101)); // half away from zero
+        assert_eq!(eval_amount("0.1+0.2"), Some(30));
+        assert_eq!(eval_amount("2-5"), Some(-300));
+        assert_eq!(eval_amount("-1.005"), Some(-101));
+        assert_eq!(eval_amount("2/3*3"), Some(200));
+        assert_eq!(eval_amount("0"), Some(0));
+        assert_eq!(eval_amount("99999999999999999999"), None);
+        assert_eq!(eval_amount("9999999999999999999999999999999999999999"), None);
+        assert_eq!(eval_amount(&"9".repeat(12)), None);
+        assert_eq!(amount_to_minor(&"9".repeat(12)), None);
     }
 
     #[test]
