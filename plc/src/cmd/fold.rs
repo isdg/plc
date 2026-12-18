@@ -57,8 +57,8 @@ pub fn run(root: &Path, targets: &[Target]) -> io::Result<Vec<PathBuf>> {
         let span = target.first..=target.last;
         let shots: Vec<&Shot> =
             dir.iter().filter(|s| span.contains(&s.day)).collect();
-        let name = note::apply_postfix(&target.filename);
-        let name = name.strip_suffix(".md").unwrap_or(&name);
+        let name = &target.filename;
+        let name = name.strip_suffix(".md").unwrap_or(name);
         for shot in &shots {
             names.insert(fold_name(&shot.stem), name.to_string());
         }

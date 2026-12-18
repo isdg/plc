@@ -215,8 +215,8 @@ the daily note, across the vault: [[2026-07-19T14.03|idea]] →
 With --fold, the date can also be a month, a year or a range FROM .. TO,
 as plc stat takes it: each day's shots fold into that day's note. --fold
 prints the notes that took a block, one per line, or nothing at all, and
-makes no note it has no block for. Without --fold, a daily note is one
-day.
+makes no note it has no block for. It folds into the plain note, so
+it takes no -x. Without --fold, a daily note is one day.
 
 A block the note holds already is not appended again, so a second --fold
 changes nothing. A shot written again after its fold, from an editor that
@@ -240,7 +240,7 @@ next ISO week. A note for any week but this one is marked with a *.
     --fold    fold the shots written beside the weekly notes instead,
               each into the note of its week, and print the notes that
               took one; with no offset, every week's up to this one, with
-              +N/-N, that week's
+              +N/-N, that week's; no -x, as for plc daily --fold
 
 A weekly shot is a plc shot written into the weekly dir; the blocks, the
 deleted shots and the rewritten links are as for plc daily --fold, with

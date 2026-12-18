@@ -33,7 +33,7 @@ pub struct DailyArgs {
     /// that took one: each moves in under its stamp, and links to it then
     /// name the note. With no date, every day's up to today; a month, year
     /// or `FROM .. TO`, as `plc stat` takes it, each day's.
-    #[arg(long = "fold", conflicts_with = "check")]
+    #[arg(long = "fold", conflicts_with_all = ["check", "postfix"])]
     fold: bool,
     #[command(flatten)]
     pub note: note::NoteArgs,

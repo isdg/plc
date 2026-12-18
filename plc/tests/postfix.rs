@@ -7,7 +7,7 @@ use std::fs;
 
 use plc_core::notes;
 
-use common::{display, ok, Home};
+use common::{display, fail, ok, Home};
 
 const DIR: &str = "palace/notes/management/daily/2026/11";
 const DAILY: &str = "isg 2026-11-10 08:55:02 +0100\n\n[[daily]]\nplan\n";
@@ -139,4 +139,20 @@ fn stat_dates_the_block_by_its_stamp() {
     fs::write(&path, text).unwrap();
     let today = ok(&mut home.plc(&["stat", "-f", "tsv"]));
     assert_eq!(today, format!("{}/2026-11-10.md\t3", &DIR[7..]));
+}
+
+#[test]
+fn fold_takes_no_postfix() {
+    let home = with_daily("postfix-no-fold");
+    for args in [
+        &["daily", "--fold", "-x", "r"][..],
+        &["daily", "10", "11", "26", "--fold", "--postfix", "r"],
+        &["weekly", "--fold", "-x", "r"],
+        &["weekly", "-1", "--fold", "-x", "r"],
+    ] {
+        let err = fail(&mut home.plc(args));
+        assert!(err.contains("'--fold' cannot be used with"), "{err}");
+    }
+    assert_eq!(added(&home), "");
+    assert_eq!(files(&home), ["2026-11-10.md"]);
 }

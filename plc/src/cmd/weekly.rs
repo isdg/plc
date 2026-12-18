@@ -32,7 +32,7 @@ pub struct WeeklyArgs {
     /// Fold the shots written beside the weekly notes into the note of
     /// their week instead, and print the notes that took one: with no
     /// offset, every week's up to this one.
-    #[arg(long = "fold")]
+    #[arg(long = "fold", conflicts_with = "postfix")]
     fold: bool,
     #[command(flatten)]
     pub note: note::NoteArgs,
