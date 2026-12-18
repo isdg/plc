@@ -116,6 +116,19 @@ isg) take:
     -t, --tag TAG       seed an extra [[TAG]] wikilink line into the new
                          note's body (header-seeded notes only)
 
+daily and weekly fold a postfix into the day's or week's note when it
+holds something and no …+TEXT.md exists: rather than a note of its own,
+the note takes a block, as --fold leaves a shot, and its path is printed:
+
+    isg+TEXT 2026-07-14 20:28:00 +0200
+
+    [[TAG]]                    # with -t only
+
+Each run appends a fresh block, so plc stat dates its text, but one that
+would repeat the empty block the note ends in. A …+TEXT.md already there
+is kept, and a +ledger one is never folded; daily --check prints
+old<TAB> and the note's path.
+
 -------------------------------------------------------------------------------
 THE VAULT
 -------------------------------------------------------------------------------

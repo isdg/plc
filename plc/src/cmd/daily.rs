@@ -48,19 +48,21 @@ pub fn run(palace: &Palace, args: DailyArgs) -> Result<String, String> {
     let daily = note_of(date, today);
 
     if args.check {
-        let (new, path) =
-            note::would_create(palace.root(), &daily.subdir, &daily.filename);
+        let (root, subdir) = (palace.root(), &daily.subdir);
+        if let Some(plain) = note::fold_target(root, subdir, &daily.filename) {
+            return Ok(format!("old\t{}", plain.display()));
+        }
+        let (new, path) = note::would_create(root, subdir, &daily.filename);
         let status = if new { "new" } else { "old" };
         return Ok(format!("{status}\t{}", path.display()));
     }
 
-    note::ensure_note(
+    note::ensure_dated(
         palace.root(),
         &daily.subdir,
         &daily.filename,
         "daily",
         daily.marker,
-        note::SIGNATURE,
     )
     .map(|p| p.display().to_string())
     .map_err(|e| format!("daily: {e}"))

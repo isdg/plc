@@ -144,6 +144,74 @@ pub fn ensure_named_note(
     ensure_file(root, subdir, filename, &body)
 }
 
+/// The plain note a postfixed day's or week's note folds into instead:
+/// `<root>/<subdir>/<filename>` when it holds something and the run's
+/// postfixed note does not exist. A `+ledger` note is a ledger, never folded.
+pub fn fold_target(
+    root: &Path,
+    subdir: &str,
+    filename: &str,
+) -> Option<PathBuf> {
+    let dir = root.join(subdir);
+    let own = dir.join(postfixed(filename, run_postfix()?));
+    let plain = dir.join(filename);
+    let ledger = notes::stem(&own).is_some_and(|s| s.ends_with("+ledger"));
+    let held = fs::metadata(&plain).is_ok_and(|m| m.len() > 0);
+    (!ledger && held && !own.exists()).then_some(plain)
+}
+
+/// [`ensure_note`] for a day's or week's note, but one [`fold_target`]
+/// sends to the plain note takes a block there, as `--fold` leaves a shot:
+/// a fresh stamp, a blank line and the `--tag` link. Returns the note's path.
+pub fn ensure_dated(
+    root: &Path,
+    subdir: &str,
+    filename: &str,
+    tag: &str,
+    marker: Option<&str>,
+) -> std::io::Result<PathBuf> {
+    let Some(plain) = fold_target(root, subdir, filename) else {
+        return ensure_note(root, subdir, filename, tag, marker, SIGNATURE);
+    };
+    let text = fs::read_to_string(&plain)?;
+    let stamp = marked(stamp_line(SIGNATURE), marker);
+    let tags: Vec<String> =
+        run_tag().into_iter().map(|t| format!("[[{t}]]")).collect();
+    if !ends_open(&text, &stamp, &tags) {
+        let lead = if text.ends_with("\n\n") {
+            ""
+        } else if text.ends_with('\n') {
+            "\n"
+        } else {
+            "\n\n"
+        };
+        let mut add = format!("{lead}{stamp}\n\n");
+        tags.iter().for_each(|t| add.push_str(&format!("{t}\n")));
+        let mut file = OpenOptions::new().append(true).open(&plain)?;
+        file.write_all(add.as_bytes())?;
+    }
+    Ok(plain)
+}
+
+/// Whether `text` ends in a block `stamp` would open that is still empty:
+/// a stamp line of its signature, day and marker, then only `tags`.
+fn ends_open(text: &str, stamp: &str, tags: &[String]) -> bool {
+    let lines: Vec<&str> = text.lines().collect();
+    let Some(at) = lines.iter().rposition(|l| notes::stamp(l).is_some())
+    else {
+        return false;
+    };
+    let rest = lines[at + 1..].iter().map(|l| l.trim());
+    let rest: Vec<&str> = rest.filter(|l| !l.is_empty()).collect();
+    stamp_key(lines[at]) == stamp_key(stamp) && rest == tags
+}
+
+/// A stamp line less its time: signature, date and what follows the zone.
+fn stamp_key(line: &str) -> (&str, &str, Vec<&str>) {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    (words[0], words[1], words[4..].to_vec())
+}
+
 /// Ensure a file exists at `<root>/<subdir>/<filename>`, writing `body` (making
 /// parent dirs as needed) only when the file is absent or empty. Returns its
 /// path. The body-agnostic core of [`ensure_note`]; used by commands that seed
@@ -192,12 +260,20 @@ pub fn stamp_line(prefix: &str) -> String {
 /// The seeded file contents: `<prefix> <date>[ <marker>]`, blank line, `[[tag]]`,
 /// plus a trailing `[[<tag postfix>]]` line when the run set one.
 fn seed_body(stamp_prefix: &str, tag: &str, marker: Option<&str>) -> String {
-    let stamp = stamp_line(stamp_prefix);
-    let stamp = match marker {
+    let stamp = marked(stamp_line(stamp_prefix), marker);
+    body_with_tags(&stamp, tag, run_tag())
+}
+
+fn run_tag() -> Option<&'static str> {
+    TAG_POSTFIX.get().and_then(|t| t.as_deref())
+}
+
+/// `stamp` with `marker` after it, as a back-dated note is flagged.
+fn marked(stamp: String, marker: Option<&str>) -> String {
+    match marker {
         Some(m) if !m.is_empty() => format!("{stamp} {m}"),
         _ => stamp,
-    };
-    body_with_tags(&stamp, tag, TAG_POSTFIX.get().and_then(|t| t.as_deref()))
+    }
 }
 
 /// Assemble a seeded body: the stamp line, a blank line, the `[[tag]]`, and an

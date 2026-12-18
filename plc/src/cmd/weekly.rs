@@ -54,13 +54,12 @@ pub fn run(palace: &Palace, args: WeeklyArgs) -> Result<String, String> {
             .map(|into| fold::lines(&into))
             .map_err(|e| format!("weekly: {e}"));
     }
-    note::ensure_note(
+    note::ensure_dated(
         palace.root(),
         &target.subdir,
         &target.filename,
         target.tag,
         target.marker,
-        note::SIGNATURE,
     )
     .map(|p| p.display().to_string())
     .map_err(|e| format!("weekly: {e}"))
