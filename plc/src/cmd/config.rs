@@ -9,9 +9,10 @@
 use std::path::PathBuf;
 
 use clap::{Args, ValueEnum};
+use plc_core::dated;
 use plc_core::rc::{self, Rc};
 
-use crate::cmd::{daily, isg, murmur, todo, weekly};
+use crate::cmd::{isg, murmur, todo};
 use crate::config;
 
 #[derive(Args)]
@@ -55,8 +56,8 @@ pub fn run(args: ConfigArgs) -> Result<String, String> {
             .map(|d| vec![d]),
         Key::Cats => config::palace_dir()
             .and_then(|root| config::categories(&root)),
-        Key::Daily => in_vault(daily::SUBDIR),
-        Key::Weekly => in_vault(weekly::SUBDIR),
+        Key::Daily => in_vault(dated::DAILY),
+        Key::Weekly => in_vault(dated::WEEKLY),
         Key::Todo => in_vault(todo::SUBDIR),
         Key::Isg => in_vault(isg::SUBDIR),
         Key::Murmur => in_vault(murmur::SUBDIR),

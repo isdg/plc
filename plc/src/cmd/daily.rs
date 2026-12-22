@@ -8,16 +8,14 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use chrono::{Datelike, Local, NaiveDate};
+use chrono::{Local, NaiveDate};
 use clap::Args;
+use plc_core::dated::{self, Target, DAILY};
 
-use crate::cmd::fold::{self, Target};
+use crate::cmd::fold;
 use crate::cmd::when::{self, Scope, Span};
 use crate::config::Palace;
 use crate::note::{self, NoteOpts};
-
-/// The daily tree; each note goes in its `<YYYY>/<MM>` subdir.
-pub(crate) const SUBDIR: &str = "notes/management/daily";
 
 #[derive(Args)]
 pub struct DailyArgs {
@@ -53,7 +51,7 @@ pub fn run(
         return fold_days(palace.root(), &args.positional, today, opts);
     }
     let date = resolve(&args.positional, today)?;
-    let daily = note_of(date, today);
+    let daily = dated::daily(date, today);
 
     if args.check {
         let (new, path) = note::would_create_dated(
@@ -94,37 +92,23 @@ fn fold_days(
     } else if let Some((first, last)) = span(positional, today)? {
         days_of(first, last, today)
     } else {
-        vec![note_of(resolve(positional, today)?, today)]
+        vec![dated::daily(resolve(positional, today)?, today)]
     };
     fold::run(root, &targets, opts)
         .map(|into| fold::lines(&into))
         .map_err(err)
 }
 
-/// The daily note of `day`, marked with `*` unless it is `today`.
-pub(crate) fn note_of(day: NaiveDate, today: NaiveDate) -> Target {
-    let subdir = format!("{SUBDIR}/{:04}/{:02}", day.year(), day.month());
-    Target {
-        first: day,
-        last: day,
-        shots: subdir.clone(),
-        subdir,
-        filename: format!("{day}.md"),
-        tag: "daily",
-        marker: (day != today).then_some("*"),
-    }
-}
-
 /// The daily notes from `first` to `last`, both included.
 fn days_of(first: NaiveDate, last: NaiveDate, today: NaiveDate) -> Vec<Target> {
     let days = first.iter_days().take_while(|day| *day <= last);
-    days.map(|day| note_of(day, today)).collect()
+    days.map(|day| dated::daily(day, today)).collect()
 }
 
 /// The daily notes up to `today` of every month the daily tree of the
 /// vault at `root` has a `YYYY/MM` dir for.
 fn backlog(root: &Path, today: NaiveDate) -> io::Result<Vec<Target>> {
-    let tree = root.join(SUBDIR);
+    let tree = root.join(DAILY);
     let mut days = Vec::new();
     for (year, y) in numbered(&tree, 4)? {
         for (_, m) in numbered(&tree.join(year), 2)? {

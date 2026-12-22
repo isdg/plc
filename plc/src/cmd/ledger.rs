@@ -25,11 +25,11 @@ use std::path::Path;
 use chrono::{DateTime, Datelike, FixedOffset, Local, LocalResult, NaiveDate, TimeZone};
 use clap::{Args, Subcommand, ValueEnum};
 use plc_core::calendar::{self, MonthStats, YearStats};
+use plc_core::dated::DAILY;
 use plc_core::ledger::{self, Filter, Kind, Measure, State, Transaction};
 use plc_core::notes::TIMESTAMP_FMT;
 
 use crate::cmd::calview::{self, Cells, ColorArgs, Format, Heat, Layout};
-use crate::cmd::daily::SUBDIR as DAILY;
 use crate::cmd::when::{self, Scope};
 use crate::config::Palace;
 use crate::note::{self, NoteOpts};

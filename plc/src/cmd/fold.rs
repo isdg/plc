@@ -11,6 +11,7 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
 use chrono::{Local, NaiveDate, NaiveTime, TimeZone};
+use plc_core::dated::Target;
 use plc_core::notes::TIMESTAMP_FMT;
 use plc_core::{
     activity, fold_name, normalize_target, notes, rename_links,
@@ -20,17 +21,6 @@ use crate::note::{self, NoteOpts};
 
 /// The tag `plc shot` seeds, which a block leaves out.
 const SHOTS: &str = "shots";
-
-/// The note the shots in `shots` dated `first` to `last` fold into.
-pub struct Target {
-    pub first: NaiveDate,
-    pub last: NaiveDate,
-    pub shots: String,
-    pub subdir: String,
-    pub filename: String,
-    pub tag: &'static str,
-    pub marker: Option<&'static str>,
-}
 
 struct Shot {
     path: PathBuf,

@@ -21,9 +21,9 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Local};
 use clap::Args;
-use plc_core::rc;
+use plc_core::{dated, rc};
 
-use crate::cmd::{daily, fold, weekly};
+use crate::cmd::{daily, fold};
 use crate::config::Palace;
 use crate::note::{self, NoteOpts};
 
@@ -91,9 +91,9 @@ fn take(
     let today = now.date_naive();
     let target = if args.weekly {
         let start = rc::week_start().map_err(|e| format!("shot: {e}"))?;
-        weekly::week_of(today, today, start)
+        dated::weekly(today, today, start)
     } else {
-        daily::note_of(today, today)
+        dated::daily(today, today)
     };
     let dir = Path::new(&target.subdir);
     let path = if args.new || args.no_header || opts.is_ledger() {
@@ -166,9 +166,9 @@ fn last(palace: &Palace, weekly: bool) -> Result<PathBuf, String> {
         return Ok(path);
     }
     let found = if weekly {
-        fold::newest(&root.join(weekly::SUBDIR))
+        fold::newest(&root.join(dated::WEEKLY))
     } else {
-        newest_daily(&root.join(daily::SUBDIR))
+        newest_daily(&root.join(dated::DAILY))
     };
     found.map_err(|e| format!("shot: {e}"))?.ok_or_else(none_yet)
 }

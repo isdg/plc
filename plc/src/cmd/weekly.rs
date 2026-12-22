@@ -9,16 +9,15 @@
 use std::io;
 use std::path::Path;
 
-use chrono::{Days, Local, NaiveDate, Weekday};
+use chrono::{Local, NaiveDate, Weekday};
 use clap::Args;
+use plc_core::dated::{self, Target, WEEKLY};
 use plc_core::{rc, week};
 
-use crate::cmd::fold::{self, Target};
+use crate::cmd::fold;
 use crate::cmd::when;
 use crate::config::Palace;
 use crate::note::{self, NoteOpts};
-
-pub(crate) const SUBDIR: &str = "notes/management/weekly";
 
 #[derive(Args)]
 pub struct WeeklyArgs {
@@ -51,7 +50,7 @@ pub fn run(
     let today = Local::now().date_naive();
     let day = resolve(args.offset.unwrap_or(0), today)
         .map_err(|e| format!("weekly: {e}"))?;
-    let target = week_of(day, today, start);
+    let target = dated::weekly(day, today, start);
     if args.fold {
         let targets = match args.offset {
             Some(_) => Ok(vec![target]),
@@ -75,28 +74,6 @@ pub fn run(
     .map_err(|e| format!("weekly: {e}"))
 }
 
-/// The note of the week holding `day`, marked with `*` unless it is the
-/// week of `today`.
-pub(crate) fn week_of(
-    day: NaiveDate,
-    today: NaiveDate,
-    start: Weekday,
-) -> Target {
-    let first = week::first_day(day, start);
-    let last = first.checked_add_days(Days::new(6)).unwrap_or(NaiveDate::MAX);
-    let label = week::label(day, start);
-    let marker = (label != week::label(today, start)).then_some("*");
-    Target {
-        first,
-        last,
-        shots: SUBDIR.to_string(),
-        subdir: SUBDIR.to_string(),
-        filename: format!("{label}.md"),
-        tag: "weekly",
-        marker,
-    }
-}
-
 /// The notes of the weeks up to the one of `today` that have a shot
 /// beside the weekly notes of the vault at `root`.
 fn backlog(
@@ -105,13 +82,13 @@ fn backlog(
     start: Weekday,
 ) -> io::Result<Vec<Target>> {
     let this = week::first_day(today, start);
-    let mut firsts: Vec<NaiveDate> = fold::shot_days(&root.join(SUBDIR))?
+    let mut firsts: Vec<NaiveDate> = fold::shot_days(&root.join(WEEKLY))?
         .into_iter()
         .map(|day| week::first_day(day, start))
         .filter(|first| *first <= this)
         .collect();
     firsts.dedup();
-    Ok(firsts.into_iter().map(|f| week_of(f, today, start)).collect())
+    Ok(firsts.into_iter().map(|f| dated::weekly(f, today, start)).collect())
 }
 
 /// A day of the week `weeks` after the one holding `today`.
