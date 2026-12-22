@@ -20,4 +20,3 @@ pub mod stat;
 pub mod todo;
 pub mod top;
 pub mod weekly;
-pub mod when;

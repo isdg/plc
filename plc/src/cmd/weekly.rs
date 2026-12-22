@@ -12,10 +12,9 @@ use std::path::Path;
 use chrono::{Local, NaiveDate, Weekday};
 use clap::Args;
 use plc_core::dated::{self, Target, WEEKLY};
-use plc_core::{rc, week};
+use plc_core::{rc, week, when};
 
 use crate::cmd::fold;
-use crate::cmd::when;
 use crate::config::Palace;
 use crate::note::{self, NoteOpts};
 

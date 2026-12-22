@@ -11,9 +11,9 @@ use std::path::Path;
 use chrono::{Local, NaiveDate};
 use clap::Args;
 use plc_core::dated::{self, Target, DAILY};
+use plc_core::when::{self, Scope, Span};
 
 use crate::cmd::fold;
-use crate::cmd::when::{self, Scope, Span};
 use crate::config::Palace;
 use crate::note::{self, NoteOpts};
 

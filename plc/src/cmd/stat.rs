@@ -15,9 +15,9 @@ use chrono::{Datelike, Local, NaiveDate};
 use clap::{Args, ValueEnum};
 use plc_core::activity;
 use plc_core::calendar::{self, MonthStats, RangeStats, YearStats};
+use plc_core::when::{self, Scope, Span};
 
 use crate::cmd::calview::{self, Cells, ColorArgs, Format, Heat, Layout};
-use crate::cmd::when::{self, Scope, Span};
 use crate::config::Palace;
 
 /// Bytes written per day.

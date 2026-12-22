@@ -6,7 +6,7 @@
 //! `plc stat` also takes a range, `FROM .. TO` (see [`parse_span`]).
 
 use chrono::{Datelike, Days, Months, NaiveDate};
-use plc_core::calendar;
+use crate::calendar;
 
 /// What a date names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

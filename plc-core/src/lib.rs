@@ -16,6 +16,7 @@ pub mod settings;
 pub mod shot;
 pub mod vault;
 pub mod week;
+pub mod when;
 
 use std::collections::HashSet;
 use std::ops::Range;
