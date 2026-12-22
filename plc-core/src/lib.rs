@@ -12,6 +12,7 @@ pub mod notes;
 pub mod orphans;
 pub mod rc;
 pub mod settings;
+pub mod shot;
 pub mod vault;
 pub mod week;
 

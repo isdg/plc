@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Local};
 use clap::Args;
-use plc_core::{dated, rc};
+use plc_core::{dated, shot};
 
 use crate::cmd::{daily, fold};
 use crate::config::Palace;
@@ -86,35 +86,21 @@ fn take(
     args: &ShotArgs,
     opts: &NoteOpts,
 ) -> Result<PathBuf, String> {
-    let err = |e: std::io::Error| format!("shot: {e}");
-    let now = Local::now();
-    let today = now.date_naive();
-    let target = if args.weekly {
-        let start = rc::week_start().map_err(|e| format!("shot: {e}"))?;
-        dated::weekly(today, today, start)
-    } else {
-        dated::daily(today, today)
-    };
-    let dir = Path::new(&target.subdir);
-    let path = if args.new || args.no_header || opts.is_ledger() {
-        file(&palace.root().join(dir), args, now, opts).map_err(err)?
-    } else {
-        let path = palace.root().join(dir).join(&target.filename);
+    let err = |e: String| format!("shot: {e}");
+    if !(args.new || args.no_header || opts.is_ledger()) {
         let text = args.inline.as_deref();
-        note::leave_block(&path, target.tag, target.marker, text, opts)
-            .map_err(err)?;
-        path
-    };
-    if !opts.is_ledger() {
-        let name = path.file_name().expect("a note").to_string_lossy();
-        let name = dir.join(&*name).display().to_string();
-        let weekly = args.weekly.then_some(note::LAST_WEEKLY_SHOT);
-        for pointer in [note::LAST_SHOT].into_iter().chain(weekly) {
-            let pointer = note::pointer(palace, pointer).map_err(err)?;
-            note::write_pointer(&pointer, &name).map_err(err)?;
-        }
+        return shot::leave(palace, args.weekly, text, opts).map_err(err);
     }
-    Ok(path)
+    let target = shot::target(args.weekly).map_err(err)?;
+    let dir = palace.root().join(&target.subdir);
+    file(&dir, args, Local::now(), opts)
+        .and_then(|path| {
+            if !opts.is_ledger() {
+                shot::record(palace, args.weekly, &path)?;
+            }
+            Ok(path)
+        })
+        .map_err(|e| err(e.to_string()))
 }
 
 /// Write the shot taken `now` as a file in `dir`. A file is named by the
@@ -153,24 +139,17 @@ fn file(
 /// The note the last shot went to, the last weekly one if `weekly`: the one
 /// recorded while it exists, else the newest shot file.
 fn last(palace: &Palace, weekly: bool) -> Result<PathBuf, String> {
-    let root = palace.root();
-    let pointer = match weekly {
-        true => note::LAST_WEEKLY_SHOT,
-        false => note::LAST_SHOT,
-    };
-    let pointer =
-        note::pointer(palace, pointer).map_err(|e| format!("shot: {e}"))?;
-    let noted = note::read_pointer(&pointer);
-    let noted = noted.map(|name| root.join(name)).filter(|p| p.is_file());
-    if let Some(path) = noted {
+    let err = |e: std::io::Error| format!("shot: {e}");
+    if let Some(path) = shot::recorded(palace, weekly).map_err(err)? {
         return Ok(path);
     }
+    let root = palace.root();
     let found = if weekly {
         fold::newest(&root.join(dated::WEEKLY))
     } else {
         newest_daily(&root.join(dated::DAILY))
     };
-    found.map_err(|e| format!("shot: {e}"))?.ok_or_else(none_yet)
+    found.map_err(err)?.ok_or_else(none_yet)
 }
 
 fn none_yet() -> String {
