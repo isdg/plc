@@ -101,7 +101,7 @@ fn a_shot_is_a_block_in_the_daily_or_weekly_note() {
         let tag = format!("[[{cmd}]]");
         let want = [
             "isg <now>", "", &tag, "", "isg <now>", "", "one", "",
-            "call <now>", "", "[[pr]]", "two", "", "isg <now>", "",
+            "call <now>", "", "[[pr]]", "two", "", "isg <now>", "", "",
         ];
         assert_eq!(shape(&note), want);
     }

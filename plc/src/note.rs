@@ -200,6 +200,9 @@ pub fn leave_block(
     tags.iter().for_each(|t| block.push_str(&format!("{t}\n")));
     if let Some(text) = text {
         block.push_str(&format!("{text}\n"));
+    } else if tags.is_empty() {
+        // Typing starts on the last line, which is past a blank one.
+        block.push('\n');
     }
 
     if is_blank(note) {

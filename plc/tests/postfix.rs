@@ -184,7 +184,7 @@ fn a_postfix_folds_into_the_weekly_note() {
     let text = fs::read_to_string(&plain).unwrap();
     let block = text.strip_prefix(&seeded).unwrap();
     assert!(block.starts_with("\nplan 20"), "{block}");
-    assert!(block.ends_with(" *\n\n"), "{block}");
+    assert!(block.ends_with(" *\n\n\n"), "{block}");
     let dir = home.path("palace/notes/management/weekly");
     assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
 }
