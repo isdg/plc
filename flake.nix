@@ -22,6 +22,9 @@
           cargoLock.lockFile = ./Cargo.lock;
           cargoBuildFlags = crates;
           cargoTestFlags = crates;
+          # plc-voice builds its speech engine with cmake; plc is cargo's.
+          nativeBuildInputs = [ pkgs.cmake ];
+          dontUseCmakeConfigure = true;
         };
       });
 

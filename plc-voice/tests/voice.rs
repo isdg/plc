@@ -62,3 +62,67 @@ fn help_needs_no_vault() {
     let help = ok(home.voice(&["--help"]).output().unwrap());
     assert!(help.contains("Usage: plc voice"), "{help}");
 }
+
+#[test]
+fn a_recording_is_refused_before_it_starts() {
+    let home = Home::new("before");
+    let run = |args: &[&str]| fail(home.voice(args).output().unwrap());
+    let memo = home.write("memo.m4a", "sound");
+    let memo = memo.to_str().unwrap();
+    let mac = cfg!(target_os = "macos");
+    let rec = mac.then_some(&["rec"][..]);
+    for cmd in rec.into_iter().chain([&["file", memo][..]]) {
+        let with = |more: &[&str]| run(&[cmd, more].concat());
+        let err = with(&["-x", "ledger"]);
+        assert!(err.contains("+ledger postfix makes a file"), "{err}");
+        home.write(".plc/.plcrc", "vault = ~/palace\n");
+        let err = with(&[]);
+        assert!(err.starts_with("voice: no speech model is set"), "{err}");
+        assert!(err.contains("\n    curl -L --fail "), "{err}");
+        let rc = "vault = ~/palace\nvoice.model = ~/none.gguf\n";
+        home.write(".plc/.plcrc", rc);
+        let err = with(&[]);
+        assert!(err.starts_with("voice: voice.model: no ~/none"), "{err}");
+    }
+    let rc = "vault = ~/palace\nvoice.model = ~/model.gguf\n";
+    home.write(".plc/.plcrc", rc);
+    home.write("model.gguf", "no model\n");
+    let want = match mac {
+        true => "voice: rec needs a terminal: Enter stops it",
+        false => "voice: rec is for macOS only; plc voice file is not",
+    };
+    assert_eq!(run(&["rec"]), want);
+    assert_eq!(run(&["file", "none"]), "voice: none: no such file");
+}
+
+/// With `PLC_VOICE_MODEL` and `PLC_VOICE_CLIP`, a model and some speech.
+#[test]
+fn a_real_model_hears_a_clip_but_not_silence() {
+    let var = |name: &str| std::env::var(name).ok();
+    let (Some(model), Some(clip)) =
+        (var("PLC_VOICE_MODEL"), var("PLC_VOICE_CLIP"))
+    else {
+        return;
+    };
+    let home = Home::new("real");
+    let rc = format!("vault = ~/palace\nvoice.model = {model}\n");
+    home.write(".plc/.plcrc", &rc);
+    let before = fs::read(&clip).unwrap();
+    let note = ok(home.voice(&["file", &clip]).output().unwrap());
+    let said = shape(&note);
+    assert_eq!(said[4], "voice <now>");
+    assert!(!said[6].trim().is_empty(), "{said:?}");
+    assert_eq!(fs::read(&clip).unwrap(), before);
+
+    // One second of 16-bit silence at 16 kHz.
+    let mut wav = b"RIFF\x24\x7d\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+    wav.extend(b"\x80\x3e\0\0\0\x7d\0\0\x02\0\x10\0data\0\x7d\0\0");
+    wav.extend([0; 32_000]);
+    let silent = home.0.join("silent.wav");
+    fs::write(&silent, wav).unwrap();
+    let silent = silent.to_str().unwrap();
+    let err = fail(home.voice(&["file", silent]).output().unwrap());
+    assert_eq!(err, "voice: no text");
+    let left = fs::read_dir(home.0.join(".plc/palace/voice")).unwrap();
+    assert_eq!(left.count(), 0);
+}

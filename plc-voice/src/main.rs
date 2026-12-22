@@ -1,36 +1,65 @@
-//! `plc voice` — a plugin that leaves dictated text in the daily note.
+//! `plc voice` — a plugin that leaves what you say in the daily note.
+//!
+//!   `plc voice rec`         record until Enter, then transcribe
+//!   `plc voice file PATH`   transcribe a recording
+//!   `… | plc voice`         take the text on stdin
 //!
 //! The text is a block of its own, signed `voice` where `plc shot` signs
 //! `isg`, so what was spoken can be told from what was typed.
 
+mod audio;
+mod engine;
+
+use std::fs;
 use std::io::{self, IsTerminal as _, Read as _};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::{Args, CommandFactory as _, Parser};
+use chrono::Local;
+use clap::{Args, CommandFactory as _, Parser, Subcommand};
 use plc_plugin::{Context, Shot};
+
+use audio::{Ffmpeg, Temp};
+use engine::Engine;
 
 /// What signs a dictated block.
 const SIGN: &str = "voice";
 
-/// Leave the text on stdin in today's note, signed `voice`.
+/// Leave what you say in today's note, signed `voice`: recorded, from a
+/// file, or with no command the text on stdin.
 #[derive(Parser)]
 #[command(name = "plc-voice", bin_name = "plc voice", version)]
 struct Cli {
+    #[command(subcommand)]
+    cmd: Option<Cmd>,
     #[command(flatten)]
     into: Into,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Record from the microphone until Enter, then transcribe it.
+    Rec,
+    /// Transcribe a recording, in any format ffmpeg reads.
+    File { path: PathBuf },
 }
 
 /// Where the text goes, and under what.
 #[derive(Args)]
 struct Into {
     /// Go to this week's note rather than today's.
-    #[arg(short = 'w', long = "weekly")]
+    #[arg(short = 'w', long = "weekly", global = true)]
     weekly: bool,
     /// Add to the signature: `-x call` signs the text `voice+call`.
-    #[arg(short = 'x', long = "postfix", value_name = "TEXT")]
+    #[arg(
+        short = 'x',
+        long = "postfix",
+        value_name = "TEXT",
+        global = true
+    )]
     postfix: Option<String>,
     /// Put a `[[TAG]]` line above the text.
-    #[arg(short = 't', long = "tag", value_name = "TAG")]
+    #[arg(short = 't', long = "tag", value_name = "TAG", global = true)]
     tag: Option<String>,
 }
 
@@ -53,8 +82,71 @@ fn main() -> ExitCode {
     plc_plugin::run("voice", |ctx| {
         let cli = Cli::parse();
         let shot = cli.into.shot()?;
-        leave(ctx, shot, &piped()?)
+        match cli.cmd {
+            None => leave(ctx, shot, &piped()?),
+            Some(Cmd::Rec) => record(ctx, shot),
+            Some(Cmd::File { path }) => transcribe(ctx, shot, &path),
+        }
     })
+}
+
+/// Record, and leave what was said as `shot`. All that can be wrong with
+/// the shot or the model is found before a word is spoken.
+fn record(ctx: &Context, shot: Shot) -> Result<String, String> {
+    if !cfg!(target_os = "macos") {
+        return Err("rec is for macOS only; plc voice file is not".into());
+    }
+    ctx.check(&shot)?;
+    let engine = Engine::of(ctx)?;
+    if !io::stdin().is_terminal() {
+        return Err("rec needs a terminal: Enter stops it".into());
+    }
+    let input = ctx.setting("input")?.unwrap_or(":0".to_string());
+    let name = Local::now().format("%Y-%m-%dT%H.%M.%S.wav").to_string();
+    let wav = state_dir(ctx)?.join(name);
+    eprintln!("Opening the microphone…");
+    let ready = || eprintln!("Recording. Enter stops.");
+    keep(&wav, || {
+        Ffmpeg::default().record(&input, &wav, io::stdin(), ready)?;
+        leave(ctx, shot, &engine.hear(&wav)?)
+    })
+}
+
+/// Leave the speech in the file at `path`, which stays as it is, as `shot`.
+fn transcribe(
+    ctx: &Context,
+    shot: Shot,
+    path: &Path,
+) -> Result<String, String> {
+    ctx.check(&shot)?;
+    let engine = Engine::of(ctx)?;
+    let name = format!("file-{}.wav", std::process::id());
+    let wav = Temp(state_dir(ctx)?.join(name));
+    Ffmpeg::default().convert(path, &wav.0)?;
+    leave(ctx, shot, &engine.hear(&wav.0)?)
+}
+
+fn state_dir(ctx: &Context) -> Result<PathBuf, String> {
+    let dir = ctx.state_dir()?;
+    fs::create_dir_all(&dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?;
+    Ok(dir)
+}
+
+/// Delete the recording `wav` once `f` has made its note; when it fails,
+/// keep what was said, and say how to try again.
+fn keep<F>(wav: &Path, f: F) -> Result<String, String>
+where
+    F: FnOnce() -> Result<String, String>,
+{
+    let result = f();
+    if result.is_ok() {
+        let _ = fs::remove_file(wav);
+    } else if wav.exists() {
+        let again = format!("plc voice file '{}'", wav.display());
+        return result.map_err(|e| format!("{e}\nIt is kept: {again}"));
+    }
+    result
 }
 
 /// Leave `text` as `shot`, and return the path of the note it went to.
@@ -75,4 +167,26 @@ fn piped() -> Result<String, String> {
     let mut bytes = Vec::new();
     io::stdin().read_to_end(&mut bytes).map_err(|e| format!("stdin: {e}"))?;
     String::from_utf8(bytes).map_err(|_| "stdin is not UTF-8 text".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_recording_is_kept_until_it_is_a_note() {
+        let name = format!("plc-voice-keep-{}.wav", std::process::id());
+        let wav = Temp(std::env::temp_dir().join(name));
+        let fail = || Err("no text".to_string());
+        assert_eq!(keep(&wav.0, fail), Err("no text".into()));
+
+        fs::write(&wav.0, "sound").unwrap();
+        let err = keep(&wav.0, fail).unwrap_err();
+        let again = format!("plc voice file '{}'", wav.0.display());
+        assert_eq!(err, format!("no text\nIt is kept: {again}"));
+        assert!(wav.0.exists());
+
+        assert_eq!(keep(&wav.0, || Ok("note".into())), Ok("note".into()));
+        assert!(!wav.0.exists());
+    }
 }

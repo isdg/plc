@@ -582,25 +582,48 @@ adds a command by itself:
 PLC VOICE
 -------------------------------------------------------------------------------
 
-Usage: plc voice [-w] [-x TEXT] [-t TAG]
+Usage: plc voice [rec | file PATH] [-w] [-x TEXT] [-t TAG]
 
-A plugin, in this repo: it leaves the text on stdin in today's note, such as
-a transcript. The text is a block as plc shot makes one, signed voice rather
+A plugin, in this repo: it leaves what you say in today's note and prints the
+note's path. The text is a block as plc shot makes one, signed voice rather
 than isg, so what you said can be told from what you typed:
 
-    > cargo install --path plc-voice && plc plugin enable voice
-    > transcribe memo.wav | plc voice -x call
+    > plc voice rec -x call
+    Opening the microphone…
+    Recording. Enter stops.
 
     voice+call 2026-12-22 14:03:05 +0100
 
-    ring Anna about the lease
+    Позвонить Анне насчёт договора.
+
+    rec                 record until Enter, then transcribe it (macOS)
+    file PATH           transcribe a recording, which stays as it is
+    (no command)        take the text on stdin, from a transcriber say
 
     -w, --weekly        go to this week's note rather than today's
     -x, --postfix TEXT  add +TEXT to the signature; ledger is refused, as a
                         +ledger note is a file of its own
     -t, --tag TAG       put a [[TAG]] line above the text
 
-It prints the note's path. With no text it fails and writes nothing.
+It listens on this machine alone, with a model for Russian and English. To
+set it up (building it takes CMake and a C++ compiler):
+
+    > cargo install --path plc-voice && plc plugin enable voice
+    > brew install ffmpeg
+    > curl -L --fail --create-dirs \
+        -o ~/.local/share/plc/gigaam-v4-e2e-rnnt-Q8_0.gguf \
+        https://huggingface.co/handy-computer/gigaam-v4-e2e-rnnt-gguf/resolve/main/gigaam-v4-e2e-rnnt-Q8_0.gguf
+
+and in .plcrc:
+
+    voice.model = ~/.local/share/plc/gigaam-v4-e2e-rnnt-Q8_0.gguf
+    voice.input = :0          # the microphone, as ffmpeg numbers them
+
+  - The model is GigaAM v4, 255 MB. Any speech model transcribe.cpp runs
+    will do: https://github.com/handy-computer/transcribe.cpp
+  - A recording is deleted once its note is written. If anything fails, or
+    you press Ctrl-C, it stays in ~/.plc/<vault>/voice.
+  - With no speech, or no text, it fails and writes nothing.
 
 -------------------------------------------------------------------------------
 WRITING A PLUGIN
