@@ -6,6 +6,7 @@
 //! `$EDITOR` (and pipe list output through fzf where a picker is wanted).
 
 mod cmd;
+mod help;
 mod note;
 
 use std::env;
@@ -84,14 +85,14 @@ fn builtins() -> Vec<String> {
 /// that help and typo suggestions name them.
 fn parse() -> Cli {
     let builtins = builtins();
-    let plugins = cmd::plugin::enabled()
+    let plugins: Vec<(String, String)> = cmd::plugin::enabled()
         .into_iter()
         .filter(|plugin| !builtins.contains(&plugin.name))
-        .map(|plugin| {
-            let about = format!("Plugin {}", rc::tilde(&plugin.path));
-            clap::Command::new(plugin.name).about(about)
-        });
-    let matches = Cli::command().subcommands(plugins).try_get_matches();
+        .map(|plugin| (plugin.name, rc::tilde(&plugin.path)))
+        .collect();
+    let names = plugins.iter().map(|(name, _)| clap::Command::new(name));
+    let plc = Cli::command().subcommands(names);
+    let matches = help::with_pages(plc, &plugins).try_get_matches();
     match matches.and_then(|m| Cli::from_arg_matches(&m)) {
         Ok(cli) => cli,
         Err(e) => {

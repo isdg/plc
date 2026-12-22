@@ -1,0 +1,38 @@
+PLC
+===
+
+Create the notes of a palace vault and print their paths.
+
+    > plc COMMAND [flags]
+    > vim "$(plc daily)"        # plc prints the path, you open it
+
+NOTES BY DATE
+
+    daily [DATE]      Today's note, or another day's.
+    weekly [+N|-N]    This week's note, or one N weeks away.
+    shot              A timestamped block in today's note, or a file.
+    todo              The last todo note; -n for this week's.
+
+NOTES BY NAME
+
+    add NAME          A note in the notes dir; note and no for short.
+    murmur NAME       A free-form murmur note.
+    isg [NAME]        The last isg note; -n for the next: isg0, isg1, ...
+    top               TOP.md, the vault's landing page.
+
+LOOKING BACK
+
+    stat [DATE]       What you wrote: a day's notes, or a heatmap.
+    graph             Notes and their links, drawn as git log --graph.
+    orphans           Notes with no links in or out.
+    ledger            Money in plain text, double-entry; lr for short.
+
+THE VAULT
+
+    config [KEY]      Print where the vault, or a kind of note, lives.
+    doctor            Check the vault's health; --fix repairs it.
+    init [DIR]        Create the vault's directories.
+    plugin            List plugins, and turn them on and off.
+
+    -h, --help        This page; plc COMMAND -h explains a command.
+    -V, --version     Print the version.
