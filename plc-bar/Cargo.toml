@@ -1,0 +1,8 @@
+[package]
+name = "plc-bar"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+crossterm = "0.29"
+unicode-width.workspace = true

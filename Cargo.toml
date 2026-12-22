@@ -8,6 +8,7 @@ members = [
     "plc-ledger",
     "plc-lsp",
     "plc-plugin",
+    "plc-bar",
     "plc-voice",
     "plc",
 ]
@@ -20,6 +21,7 @@ default-members = [
     "plc-ledger",
     "plc-lsp",
     "plc-plugin",
+    "plc-bar",
     "plc",
 ]
 
@@ -31,6 +33,7 @@ edition = "2021"
 plc-core = { path = "plc-core" }
 plc-cli = { path = "plc-cli" }
 plc-plugin = { path = "plc-plugin" }
+plc-bar = { path = "plc-bar" }
 walkdir = "2"
 sha2 = "0.10"
 clap = { version = "4", features = ["derive", "string"] }
