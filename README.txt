@@ -128,7 +128,7 @@ Each run appends a fresh block, so plc stat dates its text; the same
 block left empty at the note's end is replaced. To keep the text in a
 note of its own, add -n:
 
-    -n, --new            with -x, make …+TEXT.md (daily and weekly only)
+    -n, --new            with -x, make …+TEXT.md
 
 A …+TEXT.md that exists is reopened, with -n or without, and -x ledger
 always names a note of its own.
@@ -142,7 +142,7 @@ alone):
 
     <PALACE_DIR>/
       .plc/                   # travels with the vault: config, last-todo,
-                              # last-isg
+                              # last-isg, last-shot
       TOP.md                  # plc top
       notes/
         archive/
@@ -209,7 +209,7 @@ A note for any day but today, past or ahead, is marked with a *.
     > plc daily --fold - 11     # every day of November
     > plc daily --fold 3m ..    # the last 3 months, up to today
 
---fold takes the shots plc shot left in each day's dir,
+--fold takes the shots plc shot -n left in each day's dir,
 YYYY-MM-DDTHH.MM[+postfix].md, in the order they were taken, and appends
 each to the daily note as a block: the shot's stamp line, a blank line,
 the tags under it but [[shots]], then its text, blocks set off by a blank
@@ -249,11 +249,11 @@ next ISO week. A note for any week but this one is marked with a *.
               took one; with no offset, every week's up to this one, with
               +N/-N, that week's; no -x, as for plc daily --fold
 
-A weekly shot is a plc shot written into the weekly dir; the blocks, the
+A weekly shot file is a plc shot -w -n; the blocks, the
 deleted shots and the rewritten links are as for plc daily --fold, with
 [[GGGG-Www]] in place of the day:
 
-    > plc shot -p "$(plc config weekly)" -i "plan the trip"
+    > plc shot -w -n -i "plan the trip"
     > plc weekly --fold         # every weekly shot into its week's note
     > plc weekly --fold -1      # last week's only
 
@@ -261,25 +261,45 @@ deleted shots and the rewritten links are as for plc daily --fold, with
 PLC SHOT
 -------------------------------------------------------------------------------
 
-Usage: plc shot [-p PATH] [-i TEXT] [-H] | [-p PATH] --last
+Usage: plc shot [-w] [-n] [-i TEXT] [-H] | -p PATH [-i TEXT] [-H]
+       plc shot [-w | -p PATH] --last
 
-Create a timestamped snapshot note YYYY-MM-DDTHH.MM.md (tag [[shots]]), by
-default in the current month's daily dir.
+Take a timestamped snapshot: a block in today's daily note, or in this
+week's with -w. The note's path is printed:
 
-    -p, --path PATH    target dir (created if absent). A leading @ resolves
-                       against the vault root (@notes/inbox); otherwise the
-                       path is relative to the cwd (or absolute). Default:
-                       the vault daily dir.
-    -i, --inline TEXT  write TEXT as the body under the stamp (no [[shots]]
-                       tag)
-    -H, --no-header    omit the stamp header (with -i, writes just the text;
-                       alone, an empty note)
-    --last             write nothing: print the shot taken last, by its
-                       name, in the daily tree, or in PATH with -p
+    isg 2026-07-14 20:28:00 +0200    # TEXT <now> with -x TEXT
 
-plc daily --fold moves a day's shots into its daily note. A shot written
-beside the weekly notes (-p "$(plc config weekly)") folds into its week's
-with plc weekly --fold instead.
+    [[TAG]]                          # with -t only
+    the text                         # with -i only
+
+With no such note yet, the shot just creates it, as plc daily does: its
+header is stamped now, so the text goes right under it, and only -x adds
+a block of its own.
+
+    -w, --weekly       go to this week's note rather than today's
+    -n, --new          make a file, YYYY-MM-DDTHH.MM.md (tag [[shots]]),
+                       beside the note instead
+    -p, --path PATH    make the file in PATH (created if absent). A leading
+                       @ resolves against the vault root (@notes/inbox);
+                       otherwise PATH is relative to the cwd (or absolute)
+    -i, --inline TEXT  write TEXT under the stamp (in a file, in place of
+                       the [[shots]] tag)
+    -H, --no-header    make a file with no stamp header (with -i, just the
+                       text; alone, an empty note)
+    --last             write nothing: print the note the last shot went to,
+                       with -w the last weekly one, or with -p the last
+                       file in PATH, by its name
+
+    > plc shot -i "call back"     # into today's note
+    > plc shot -w -i "plan trip"  # into this week's
+    > plc shot -n                 # a file of its own
+
+The last note is recorded in <PALACE_DIR>/.plc/last-shot, a weekly one in
+last-weekly-shot too; when it is gone, --last is the newest shot file. A
++ledger postfix always makes a file, and neither it nor -p is recorded.
+
+plc daily --fold moves a day's shot files into its daily note, and plc
+weekly --fold those beside the weekly notes into their week's.
 
 -------------------------------------------------------------------------------
 PLC ADD

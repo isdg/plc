@@ -72,7 +72,11 @@ pub fn run(palace: &Palace, args: WeeklyArgs) -> Result<String, String> {
 
 /// The note of the week holding `day`, marked with `*` unless it is the
 /// week of `today`.
-fn week_of(day: NaiveDate, today: NaiveDate, start: Weekday) -> Target {
+pub(crate) fn week_of(
+    day: NaiveDate,
+    today: NaiveDate,
+    start: Weekday,
+) -> Target {
     let first = week::first_day(day, start);
     let last = first.checked_add_days(Days::new(6)).unwrap_or(NaiveDate::MAX);
     let label = week::label(day, start);

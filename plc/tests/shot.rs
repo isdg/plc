@@ -1,6 +1,12 @@
-//! End to end: `plc shot --last` resolves the shot taken last.
+//! End to end: `plc shot` leaves a block in the daily or weekly note, or a
+//! file with `-n`, and `--last` resolves where the last one went.
 
 mod common;
+
+use std::fs;
+use std::path::Path;
+
+use plc_core::notes;
 
 use common::{display, fail, ok, Home};
 
@@ -53,6 +59,109 @@ fn the_last_shot_writes_nothing() {
         let err = fail(&mut home.plc(&["shot", "--last", flag[0], flag[1]]));
         assert!(err.contains("cannot be used with"), "{err}");
     }
-    let err = fail(&mut home.plc(&["shot", "--last", "-H"]));
+    for flag in ["-H", "-n"] {
+        let err = fail(&mut home.plc(&["shot", "--last", flag]));
+        assert!(err.contains("cannot be used with"), "{err}");
+    }
+}
+
+fn shot(home: &Home, args: &[&str]) -> String {
+    ok(&mut home.plc(&[&["shot"], args].concat()))
+}
+
+/// The note's lines, each stamp line cut to its signature.
+fn shape(path: &str) -> Vec<String> {
+    let text = fs::read_to_string(path).unwrap();
+    let cut = |l: &str| match notes::stamp(l) {
+        Some(_) => format!("{} <now>", l.split(' ').next().unwrap()),
+        None => l.to_string(),
+    };
+    text.lines().map(cut).collect()
+}
+
+fn is_shot_file(path: &str) -> bool {
+    let stem = Path::new(path).file_stem().unwrap().to_str().unwrap();
+    stem.as_bytes().get(10) == Some(&b'T')
+}
+
+#[test]
+fn a_shot_is_a_block_in_the_daily_or_weekly_note() {
+    for (cmd, flag) in [("daily", None), ("weekly", Some("-w"))] {
+        let home = with_rc(&format!("shot-block-{cmd}"));
+        let note = ok(&mut home.plc(&[cmd]));
+        let take = |args: &[&str]| {
+            let args: Vec<&str> =
+                flag.into_iter().chain(args.iter().copied()).collect();
+            assert_eq!(shot(&home, &args), note);
+        };
+        take(&["-i", "one"]);
+        take(&["-i", "two", "-x", "call", "-t", "pr"]);
+        take(&[]);
+        take(&[]);
+        let tag = format!("[[{cmd}]]");
+        let want = [
+            "isg <now>", "", &tag, "", "isg <now>", "", "one", "",
+            "call <now>", "", "[[pr]]", "two", "", "isg <now>", "",
+        ];
+        assert_eq!(shape(&note), want);
+    }
+}
+
+#[test]
+fn with_no_note_a_shot_just_creates_it() {
+    let cases: [(&[&str], &[&str]); 4] = [
+        (&[], &[]),
+        (&["-t", "pr"], &["[[pr]]"]),
+        (&["-i", "one"], &["", "one"]),
+        (&["-i", "one", "-x", "call"], &["", "call <now>", "", "one"]),
+    ];
+    for (n, (args, rest)) in cases.iter().enumerate() {
+        for (flag, tag) in [(None, "[[daily]]"), (Some("-w"), "[[weekly]]")] {
+            let home = with_rc(&format!("shot-seed-{n}{}", flag.is_some()));
+            let args: Vec<&str> =
+                flag.into_iter().chain(args.iter().copied()).collect();
+            let note = shot(&home, &args);
+            assert!(!is_shot_file(&note), "{note}");
+            let want = [&["isg <now>", "", tag], *rest].concat();
+            assert_eq!(shape(&note), want, "{args:?}");
+        }
+    }
+}
+
+#[test]
+fn a_shot_of_its_own_is_a_file_beside_the_note() {
+    let home = with_rc("shot-new");
+    for (args, dir) in [
+        (&["-n"][..], "/daily/"),
+        (&["-w", "-n"], "/weekly/"),
+        (&["-H", "-i", "x"], "/daily/"),
+        (&["-w", "-H", "-i", "x"], "/weekly/"),
+        (&["-x", "ledger"], "/daily/"),
+        (&["-p", "@notes/inbox"], "/inbox/"),
+    ] {
+        let path = shot(&home, args);
+        assert!(is_shot_file(&path) && path.contains(dir), "{path}");
+    }
+    let err = fail(&mut home.plc(&["shot", "-w", "-p", "x"]));
     assert!(err.contains("cannot be used with"), "{err}");
+}
+
+#[test]
+fn the_last_shot_is_where_the_last_one_went() {
+    let home = with_rc("shot-last-block");
+    let last = |args: &[&str]| shot(&home, &[&["--last"], args].concat());
+    let file = shot(&home, &["-n", "-x", "a"]);
+    assert_eq!(last(&[]), file);
+    let day = shot(&home, &["-i", "one"]);
+    assert_eq!(last(&[]), day);
+    let week = shot(&home, &["-w", "-i", "two"]);
+    assert_eq!(last(&[]), week);
+    let day = shot(&home, &["-i", "three"]);
+    shot(&home, &["-p", "@notes/inbox"]);
+    shot(&home, &["-x", "ledger"]);
+    assert_eq!(last(&[]), day);
+    assert_eq!(last(&["-w"]), week);
+
+    fs::remove_file(&day).unwrap();
+    assert_eq!(last(&[]), file);
 }

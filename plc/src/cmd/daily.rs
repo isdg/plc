@@ -93,7 +93,7 @@ fn fold_days(
 }
 
 /// The daily note of `day`, marked with `*` unless it is `today`.
-fn note_of(day: NaiveDate, today: NaiveDate) -> Target {
+pub(crate) fn note_of(day: NaiveDate, today: NaiveDate) -> Target {
     let subdir = format!("{SUBDIR}/{:04}/{:02}", day.year(), day.month());
     Target {
         first: day,

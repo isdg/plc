@@ -155,8 +155,7 @@ fn fold_target(
 ) -> Option<PathBuf> {
     let dir = root.join(subdir);
     let own = dir.join(postfixed(filename, run_postfix()?));
-    let ledger = notes::stem(&own).is_some_and(|s| s.ends_with("+ledger"));
-    (!new && !ledger && !own.exists()).then(|| dir.join(filename))
+    (!new && !ledger_run() && !own.exists()).then(|| dir.join(filename))
 }
 
 /// [`ensure_note`] for a day's or week's note, but a postfix [`fold_target`]
@@ -174,19 +173,24 @@ pub fn ensure_dated(
     let Some(plain) = fold_target(root, subdir, filename, new) else {
         return ensure_note(root, subdir, filename, tag, marker, SIGNATURE);
     };
-    let stamp = marked(stamp_with(SIGNATURE, None), marker);
-    let seed = body_with_tags(&stamp, tag, None);
-    leave_block(&plain, &seed, marker)?;
+    leave_block(&plain, tag, marker, None)?;
     Ok(plain)
 }
 
-/// End `note`, holding `seed` first when blank, in a block of the run: its
-/// stamp, a blank line, the `--tag` link. It replaces the same block left
-/// empty there, whose time is stale.
-fn leave_block(
+/// Whether the run's postfix names a ledger, always a file of its own.
+pub fn ledger_run() -> bool {
+    run_postfix().is_some_and(|p| p == "ledger" || p.ends_with("+ledger"))
+}
+
+/// End `note` in a block of the run: its stamp, a blank line, the `--tag`
+/// link, then `text`. It replaces the same block left empty there, whose
+/// time is stale. A blank note is seeded first, tagged `tag`; with no
+/// postfix that header is stamped now, so it stands for the block's own.
+pub fn leave_block(
     note: &Path,
-    seed: &str,
+    tag: &str,
     marker: Option<&str>,
+    text: Option<&str>,
 ) -> std::io::Result<()> {
     let stamp = stamp_with(run_postfix().unwrap_or(SIGNATURE), None);
     let stamp = marked(stamp, marker);
@@ -194,20 +198,29 @@ fn leave_block(
         run_tag().into_iter().map(|t| format!("[[{t}]]")).collect();
     let mut block = format!("{stamp}\n\n");
     tags.iter().for_each(|t| block.push_str(&format!("{t}\n")));
+    if let Some(text) = text {
+        block.push_str(&format!("{text}\n"));
+    }
 
     if is_blank(note) {
         if let Some(dir) = note.parent() {
             fs::create_dir_all(dir)?;
         }
-        block = format!("{seed}\n{block}");
+        block = if run_postfix().is_some() {
+            let header = marked(stamp_with(SIGNATURE, None), marker);
+            format!("{}\n{block}", body_with_tags(&header, tag, None))
+        } else {
+            let text = text.map(|t| format!("\n{t}\n")).unwrap_or_default();
+            body_with_tags(&stamp, tag, run_tag()) + &text
+        };
     } else {
-        let text = fs::read_to_string(note)?;
-        if let Some(at) = open_block(&text, &stamp, &tags) {
-            return fs::write(note, format!("{}{block}", &text[..at]));
+        let held = fs::read_to_string(note)?;
+        if let Some(at) = open_block(&held, &stamp, &tags) {
+            return fs::write(note, format!("{}{block}", &held[..at]));
         }
-        let lead = if text.ends_with("\n\n") {
+        let lead = if held.ends_with("\n\n") {
             ""
-        } else if text.ends_with('\n') {
+        } else if held.ends_with('\n') {
             "\n"
         } else {
             "\n\n"

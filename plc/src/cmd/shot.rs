@@ -1,89 +1,164 @@
-//! `plc shot` — create a timestamped snapshot note and print its path.
+//! `plc shot` — take a timestamped snapshot and print the note it went to.
 //!
-//! Writes `<%Y-%m-%dT%H.%M>.md`, tagged `shots`, into a directory chosen by
-//! `-p/--path` (created if absent):
-//!   * omitted        → the vault daily dir, `notes/management/daily/%Y/%m`
+//! A shot is a block in today's daily note, or with `-w` this week's: its
+//! stamp, then its text. It is a file, `<%Y-%m-%dT%H.%M>.md`, tagged
+//! `shots`, with `-n`, `-H` (a block needs its stamp), a `+ledger` postfix
+//! or `-p/--path`, which names its dir (created if absent):
+//!   * omitted        → beside the note the block would go to
 //!   * `@notes/inbox` → the vault root
 //!   * any other path → used as-is if absolute, else relative to the cwd
 //!
-//! The default and `@` paths resolve the vault; a filesystem `-p` does not.
+//! Only a filesystem `-p` does without the vault.
 //!
-//! `-i/--inline TEXT` seeds the body inline (under the stamp, in place of the
-//! `[[shots]]` tag). `--no-header` drops the stamp; the two are independent, so
-//! `--no-header` alone creates an empty note and `-i … --no-header` writes just
-//! the text.
+//! `-i/--inline TEXT` gives the text inline (in a file, in place of the
+//! `[[shots]]` tag). `--no-header` drops the stamp; the two are independent,
+//! so `--no-header` alone creates an empty note and `-i … --no-header`
+//! writes just the text.
 
 use std::cmp::Reverse;
 use std::env;
 use std::path::{Path, PathBuf};
 
-use chrono::Local;
+use chrono::{DateTime, Local};
 use clap::Args;
+use plc_core::rc;
 
-use crate::cmd::{daily, fold};
+use crate::cmd::{daily, fold, weekly};
 use crate::config::Palace;
 use crate::note;
 
 #[derive(Args)]
 pub struct ShotArgs {
-    /// Target directory, created if absent. Default: the vault daily dir.
+    /// Write a file into this directory instead, created if absent.
     /// A leading `@` resolves against the vault root (e.g. `@notes/inbox`);
     /// any other path is relative to the current directory (or absolute).
     #[arg(short = 'p', long = "path", value_name = "PATH")]
     path: Option<String>,
-    /// Inline note body: written under the stamp, in place of the `[[shots]]`
-    /// tag. Without this, `shot` seeds the usual tagged header.
+    /// Go to this week's note, or beside it, rather than today's.
+    #[arg(short = 'w', long = "weekly", conflicts_with = "path")]
+    weekly: bool,
+    /// Make a file of the shot rather than a block in the note.
+    #[arg(short = 'n', long = "new")]
+    new: bool,
+    /// Inline text, written under the stamp; in a file, in place of the
+    /// `[[shots]]` tag.
     #[arg(short = 'i', long = "inline", value_name = "TEXT")]
     inline: Option<String>,
-    /// Omit the stamp header. On its own creates an empty note; with `-i`,
-    /// writes just the inline text.
+    /// Make a file with no stamp header: an empty note, or with `-i` just
+    /// the inline text.
     #[arg(short = 'H', long = "no-header")]
     no_header: bool,
-    /// Resolve the shot taken last instead of writing one: in the daily
-    /// tree, or in `-p`'s dir.
+    /// Resolve the note the last shot went to instead of taking one: with
+    /// `-w` the last weekly one, with `-p` the last file in its dir.
     #[arg(
         long = "last",
-        conflicts_with_all = ["inline", "no_header", "postfix", "tag"]
+        conflicts_with_all = [
+            "inline", "new", "no_header", "postfix", "tag",
+        ]
     )]
     last: bool,
     #[command(flatten)]
     pub note: note::NoteArgs,
 }
 
-pub fn run(args: ShotArgs) -> Result<String, String> {
-    if args.last {
-        return last(args.path.as_deref()).map(|p| p.display().to_string());
-    }
-    let now = Local::now();
-    let daily = now.format(&format!("{}/%Y/%m", daily::SUBDIR)).to_string();
-    let dir = target_dir(args.path.as_deref(), &daily)?;
-    let filename = now.format("%Y-%m-%dT%H.%M.md").to_string();
+/// The note plc's last shot went to, and its last weekly one.
+const LAST: &str = "last-shot";
+const LAST_WEEKLY: &str = "last-weekly-shot";
 
-    // The plain `shot` (stamp + `[[shots]]` tag) is the seeded default; any
-    // `-i`/`--no-header` combination assembles its own body instead.
-    let result = match (args.inline.as_deref(), args.no_header) {
-        (None, false) => note::ensure_note(&dir, "", &filename, "shots", None, note::SIGNATURE),
-        (inline, no_header) => {
-            let body = build_body(&note::stamp_line(note::SIGNATURE), inline, !no_header);
-            note::ensure_file(&dir, "", &filename, &body)
+pub fn run(args: ShotArgs) -> Result<String, String> {
+    let shown = |p: PathBuf| p.display().to_string();
+    if let Some(path) = args.path.as_deref() {
+        let dir = target_dir(path)?;
+        if args.last {
+            let found = fold::newest(&dir).map_err(|e| format!("shot: {e}"))?;
+            return found.map(shown).ok_or_else(none_yet);
         }
-    };
-    result
-        .map(|p| p.display().to_string())
-        .map_err(|e| format!("shot: {e}"))
+        return file(&dir, &args, Local::now())
+            .map(shown)
+            .map_err(|e| format!("shot: {e}"));
+    }
+    let palace = Palace::resolve()?;
+    if args.last {
+        return last(&palace, args.weekly).map(shown);
+    }
+    take(&palace, &args).map(shown)
 }
 
-/// The shot taken last in the dir `-p` names, or in the whole daily tree.
-fn last(path: Option<&str>) -> Result<PathBuf, String> {
-    let found = match path {
-        Some(_) => fold::newest(&target_dir(path, "")?),
-        None => {
-            let root = Palace::resolve()?.root().to_path_buf();
-            newest_daily(&root.join(daily::SUBDIR))
-        }
+/// Take a shot into the vault, as a block or a file, and record where.
+fn take(palace: &Palace, args: &ShotArgs) -> Result<PathBuf, String> {
+    let err = |e: std::io::Error| format!("shot: {e}");
+    let now = Local::now();
+    let today = now.date_naive();
+    let target = if args.weekly {
+        let start = rc::week_start().map_err(|e| format!("shot: {e}"))?;
+        weekly::week_of(today, today, start)
+    } else {
+        daily::note_of(today, today)
     };
-    let found = found.map_err(|e| format!("shot: {e}"))?;
-    found.ok_or_else(|| "shot: no shot yet".to_string())
+    let dir = Path::new(&target.subdir);
+    let path = if args.new || args.no_header || note::ledger_run() {
+        file(&palace.root().join(dir), args, now).map_err(err)?
+    } else {
+        let path = palace.root().join(dir).join(&target.filename);
+        let text = args.inline.as_deref();
+        note::leave_block(&path, target.tag, target.marker, text)
+            .map_err(err)?;
+        path
+    };
+    if !note::ledger_run() {
+        let name = path.file_name().expect("a note").to_string_lossy();
+        let name = dir.join(&*name).display().to_string();
+        let weekly = args.weekly.then_some(LAST_WEEKLY);
+        for pointer in [LAST].into_iter().chain(weekly) {
+            let pointer = palace.plc_dir().join(pointer);
+            note::write_pointer(&pointer, &name).map_err(err)?;
+        }
+    }
+    Ok(path)
+}
+
+/// Write the shot taken `now` as a file in `dir`.
+fn file(
+    dir: &Path,
+    args: &ShotArgs,
+    now: DateTime<Local>,
+) -> std::io::Result<PathBuf> {
+    let filename = now.format("%Y-%m-%dT%H.%M.md").to_string();
+    let sign = note::SIGNATURE;
+    // The plain shot (stamp + `[[shots]]` tag) is the seeded default; any
+    // `-i`/`--no-header` combination assembles its own body instead.
+    match (args.inline.as_deref(), args.no_header) {
+        (None, false) => {
+            note::ensure_note(dir, "", &filename, "shots", None, sign)
+        }
+        (inline, no_header) => {
+            let stamp = note::stamp_line(sign);
+            let body = build_body(&stamp, inline, !no_header);
+            note::ensure_file(dir, "", &filename, &body)
+        }
+    }
+}
+
+/// The note the last shot went to, the last weekly one if `weekly`: the one
+/// recorded while it exists, else the newest shot file.
+fn last(palace: &Palace, weekly: bool) -> Result<PathBuf, String> {
+    let root = palace.root();
+    let pointer = if weekly { LAST_WEEKLY } else { LAST };
+    let noted = note::read_pointer(&palace.plc_dir().join(pointer));
+    let noted = noted.map(|name| root.join(name)).filter(|p| p.is_file());
+    if let Some(path) = noted {
+        return Ok(path);
+    }
+    let found = if weekly {
+        fold::newest(&root.join(weekly::SUBDIR))
+    } else {
+        newest_daily(&root.join(daily::SUBDIR))
+    };
+    found.map_err(|e| format!("shot: {e}"))?.ok_or_else(none_yet)
+}
+
+fn none_yet() -> String {
+    "shot: no shot yet".to_string()
 }
 
 /// The shot taken last in the `YYYY/MM` dirs of the daily `tree`.
@@ -115,21 +190,15 @@ fn build_body(stamp: &str, inline: Option<&str>, header: bool) -> String {
     }
 }
 
-/// Resolve the directory the note lands in. No `-p` → the vault `daily` dir;
-/// an `@`-prefixed value → the vault root; anything else → the filesystem,
-/// relative to the cwd (or used as-is when absolute). Vault targets resolve
-/// the vault (and only then).
-fn target_dir(path: Option<&str>, daily: &str) -> Result<PathBuf, String> {
-    match path {
-        None => Ok(Palace::resolve()?.root().join(daily)),
-        Some(p) => match p.strip_prefix('@') {
-            Some(rest) => Ok(Palace::resolve()?.root().join(rest.trim_matches('/'))),
-            None => {
-                let cwd = env::current_dir().map_err(|e| format!("shot: {e}"))?;
-                Ok(join_fs(&cwd, p))
-            }
-        },
+/// The directory `-p` names: an `@`-prefixed value is under the vault root;
+/// anything else is on the filesystem, relative to the cwd (or used as-is
+/// when absolute). Only the former resolves the vault.
+fn target_dir(path: &str) -> Result<PathBuf, String> {
+    if let Some(rest) = path.strip_prefix('@') {
+        return Ok(Palace::resolve()?.root().join(rest.trim_matches('/')));
     }
+    let cwd = env::current_dir().map_err(|e| format!("shot: {e}"))?;
+    Ok(join_fs(&cwd, path))
 }
 
 /// A filesystem `-p` value: used as-is when absolute, else joined onto `cwd`.

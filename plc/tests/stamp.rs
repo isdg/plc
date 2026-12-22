@@ -23,8 +23,8 @@ fn every_note_command_signs_its_stamp_with_the_postfix() {
     let cases: [(&[&str], &str); 9] = [
         (&["daily", "-n", "-x", "on  call"], "isg+on+call"),
         (&["weekly", "-n", "-x", "plan"], "isg+plan"),
-        (&["shot", "-x", "walk"], "isg+walk"),
-        (&["shot", "-i", "hi", "-x", "talk"], "isg+talk"),
+        (&["shot", "-n", "-x", "walk"], "isg+walk"),
+        (&["shot", "-n", "-i", "hi", "-x", "talk"], "isg+talk"),
         (&["todo", "-n", "-x", "w"], "isg+w"),
         (&["top", "-x", "t"], "isg+t"),
         (&["add", "idea", "-x", "v2"], "isg+v2"),
