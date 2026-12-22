@@ -5,7 +5,8 @@
 //! No vault can use that dir for its state: see `Palace::state_dir`.
 //!
 //!   `plc plugin`                 list the plugins enabled or on PATH
-//!   `plc plugin enable PLUGIN`   link the one on PATH, or at a path
+//!   `plc plugin enable PLUGIN`   link the one on PATH, or at a path,
+//!                                by another name with `--as NAME`
 //!   `plc plugin disable NAME`    drop the link, never the binary
 
 use std::env;
@@ -37,6 +38,9 @@ enum Cmd {
         /// The NAME of a plc-NAME on PATH, or the path of one.
         #[arg(value_name = "NAME|PATH")]
         plugin: OsString,
+        /// Run it as `plc NAME`, not by its own name.
+        #[arg(long = "as", value_name = "NAME")]
+        name: Option<String>,
     },
     /// Stop `plc NAME` from running it; its binary stays.
     Disable { name: String },
@@ -66,20 +70,21 @@ impl Plugin {
 pub fn run(args: PluginArgs) -> Result<String, String> {
     match args.cmd {
         None => list(),
-        Some(Cmd::Enable { plugin }) => enable(&plugin),
+        Some(Cmd::Enable { plugin, name }) => enable(&plugin, name),
         Some(Cmd::Disable { name }) => disable(&name),
     }
     .map_err(|e| format!("plugin: {e}"))
 }
 
 /// Run `args`, plc's own, when they name an enabled plugin: `NAME …`, or
-/// `help NAME` for its `--help`. It takes over the process, so this returns
+/// `help NAME …` for the `--help` of `NAME …`. It takes over the process, so this returns
 /// only when they name none, or with why it can't run.
 pub fn dispatch(args: &[OsString]) -> Option<String> {
-    let help = [OsString::from("--help")];
     let (name, args) = match args {
-        [first, name] if first == "help" => (name, &help[..]),
-        [name, args @ ..] => (name, args),
+        [first, name, args @ ..] if first == "help" => {
+            (name, [args, &["--help".into()]].concat())
+        }
+        [name, args @ ..] => (name, args.to_vec()),
         [] => return None,
     };
     let plugin = find(name.to_str()?)?;
@@ -173,8 +178,10 @@ fn available() -> Vec<(String, PathBuf)> {
         .collect()
 }
 
-fn enable(plugin: &OsStr) -> Result<String, String> {
-    let (name, path) = locate(plugin)?;
+fn enable(plugin: &OsStr, name: Option<String>) -> Result<String, String> {
+    let (own, path) = locate(plugin)?;
+    let name = name.unwrap_or(own);
+    check(&name)?;
     let link = link(&name)?;
     let shown = rc::tilde(&path);
     replace_link(&path, &link)

@@ -6,4 +6,9 @@ Turn a plugin on: plc NAME then runs plc-NAME.
     > plc plugin enable voice             # plc-voice, on PATH
     > plc plugin enable ./bin/plc-voice   # or one elsewhere
 
+FLAGS
+
+        --as          Run it by this name: --as v for plc v. It can have
+                      several, each enabled by itself.
+
 The commands of plc itself win: a plugin can't take their names.

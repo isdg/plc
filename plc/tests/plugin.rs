@@ -45,6 +45,27 @@ fn an_enabled_plugin_gets_the_arguments_as_they_are() {
     assert_eq!(out, "api 1\n<a b>\n<--help>\n<-->\n<-x>\n<>");
     let out = ok(&mut plc(&home, &["help", "echo"]));
     assert_eq!(out, "api 1\n<--help>");
+    let out = ok(&mut plc(&home, &["help", "echo", "a", "b"]));
+    assert_eq!(out, "api 1\n<a>\n<b>\n<--help>");
+}
+
+#[test]
+fn a_plugin_can_have_another_name() {
+    let home = Home::new("plugin-as");
+    script(&home, "bin/plc-echo", ECHO);
+    ok(&mut plc(&home, &["plugin", "enable", "echo"]));
+    let short = ["plugin", "enable", "echo", "--as", "e"];
+    assert_eq!(ok(&mut plc(&home, &short)), "Enabled e: ~/bin/plc-echo");
+    for name in ["echo", "e"] {
+        assert_eq!(ok(&mut plc(&home, &[name, "a"])), "api 1\n<a>");
+    }
+    for (name, want) in [("no", "a plc command already"), ("E", "lowercase")] {
+        let args = ["plugin", "enable", "echo", "--as", name];
+        let err = fail(&mut plc(&home, &args));
+        assert!(err.contains(want), "{err}");
+    }
+    ok(&mut plc(&home, &["plugin", "disable", "e"]));
+    assert_eq!(ok(&mut plc(&home, &["echo"])), "api 1");
 }
 
 #[test]

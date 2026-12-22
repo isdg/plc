@@ -560,7 +560,7 @@ the vault:
 PLC PLUGIN
 -------------------------------------------------------------------------------
 
-Usage: plc plugin [enable NAME|PATH | disable NAME]
+Usage: plc plugin [enable NAME|PATH [--as NAME] | disable NAME]
 
 A plugin adds a command: plc NAME runs its binary, plc-NAME, with the rest
 of the arguments, as if it were built in. It is off until you enable it,
@@ -569,6 +569,7 @@ adds a command by itself:
 
     > plc plugin enable voice             # plc-voice on PATH
     > plc plugin enable ./bin/plc-voice   # or one elsewhere
+    > plc plugin enable voice --as v      # plc v runs it too
     > plc plugin disable voice            # its binary stays
     > plc plugin
       voice  enabled    ~/.cargo/bin/plc-voice
