@@ -35,6 +35,7 @@ PLC PLUGIN):
     plc ledger     plain-text double-entry ledger
     plc graph      draw the notes and their links like git log --graph
     plc orphans    list notes with no links in or out
+    plc bar        type a shot in a bar in the terminal
     plc voice      leave what you say in today's note
 
 
@@ -634,6 +635,35 @@ adds a command by itself:
     settings in .plcrc that no enabled plugin reads.
   - plc doctor asks each enabled plugin for checks of its own, and with
     --fix for their safe repairs.
+
+-------------------------------------------------------------------------------
+PLC BAR
+-------------------------------------------------------------------------------
+
+Usage: plc bar [-w] [-x TEXT] [-t TAG]
+
+A plugin, in this repo: it takes a shot typed in place in the terminal, with
+no editor, and prints the path of its note:
+
+    > plc bar
+    ────────────────────────────────────────────────────────────────────────
+    > call Anna about the lease
+    ────────────────────────────────────────────────────────────────────────
+      daily                     enter save · shift-enter line · esc cancel
+
+    -w, --weekly        go to this week's note rather than today's
+    -x, --postfix TEXT  sign it TEXT rather than isg, as plc shot does
+    -t, --tag TAG       put a [[TAG]] line above the text
+
+To set it up:
+
+    > cargo install --path plc-bar && plc plugin enable bar
+
+  - Shift-Enter starts a new line; Alt-Enter and Ctrl-J do too, in a
+    terminal that can't tell Shift-Enter from Enter.
+  - A pasted text keeps its lines, and is not saved until Enter.
+  - Esc and Ctrl-C leave without saving, asked twice when there is text.
+  - The crate is a library too: plc voice draws its bar with it.
 
 -------------------------------------------------------------------------------
 PLC VOICE

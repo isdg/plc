@@ -219,6 +219,7 @@ impl Screen<'_> {
             dim: if silent { "speak…" } else { tail },
             status: status::line(stage, self.seconds, levels, self.into),
             keys: stage.keys(),
+            cursor: None,
         };
         self.bar.draw(&view).map_err(terminal)
     }

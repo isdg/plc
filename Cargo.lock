@@ -798,7 +798,10 @@ dependencies = [
 name = "plc-bar"
 version = "0.1.0"
 dependencies = [
+ "clap",
  "crossterm",
+ "plc-plugin",
+ "unicode-segmentation",
  "unicode-width",
 ]
 

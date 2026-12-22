@@ -1,0 +1,27 @@
+PLC BAR
+=======
+
+Type a shot in a bar in the terminal, and print the path of its note.
+
+    > plc bar                   # into today's note
+    > plc bar -w                # into this week's
+    > plc bar -x call -t pr     # signed call, under a [[pr]] line
+
+FLAGS
+
+    -w, --weekly      This week's note rather than today's.
+    -x, --postfix     Sign it TEXT rather than isg.
+    -t, --tag         Add a [[TAG]] line above the text.
+
+    -h, --help        This page.
+    -V, --version     Print the version.
+
+KEYS
+
+    enter             Save the shot.
+    shift-enter       Start a new line; alt-enter and ctrl-j do too, in a
+                      terminal that can't tell shift-enter from enter.
+    esc, ctrl-c       Leave without saving; twice when there is text.
+
+The arrows and the keys a shell edits its line with (ctrl-a, ctrl-e, ctrl-w,
+ctrl-u, ctrl-k, alt-b, alt-f) work as they do there.

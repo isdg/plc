@@ -3,6 +3,18 @@ name = "plc-bar"
 version.workspace = true
 edition.workspace = true
 
+[lib]
+name = "plc_bar"
+
+[[bin]]
+name = "plc-bar"
+path = "src/main.rs"
+# Its docs would overwrite the library's.
+doc = false
+
 [dependencies]
+plc-plugin.workspace = true
+clap.workspace = true
 crossterm = "0.29"
+unicode-segmentation = "1"
 unicode-width.workspace = true
