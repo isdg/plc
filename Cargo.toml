@@ -4,6 +4,7 @@ members = [
     "plc-core",
     "plc-orphans",
     "plc-lsp",
+    "plc-plugin",
     "plc",
 ]
 
@@ -13,6 +14,7 @@ edition = "2021"
 
 [workspace.dependencies]
 plc-core = { path = "plc-core" }
+plc-plugin = { path = "plc-plugin" }
 walkdir = "2"
 sha2 = "0.10"
 clap = { version = "4", features = ["derive"] }

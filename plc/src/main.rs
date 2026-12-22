@@ -8,11 +8,10 @@
 mod cmd;
 mod note;
 
-use std::io::{self, Write as _};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use plc_core::{settings, vault as config};
+use plc_core::{cli, settings, vault as config};
 
 use config::Palace;
 use note::NoteArgs;
@@ -84,7 +83,7 @@ fn main() -> ExitCode {
     let opts = match flags.map(NoteArgs::opts).transpose() {
         Ok(opts) => opts.unwrap_or_default(),
         Err(e) => {
-            eprintln!("{e}");
+            eprintln!("plc: {e}");
             return ExitCode::from(1);
         }
     };
@@ -109,25 +108,7 @@ fn main() -> ExitCode {
         Cmd::Init(args) => cmd::init::run(args),
     };
 
-    match result {
-        Ok(out) => {
-            if out.is_empty() {
-                return ExitCode::SUCCESS;
-            }
-            // A pager or `head` closing the pipe early is not a failure.
-            match writeln!(io::stdout().lock(), "{out}") {
-                Err(e) if e.kind() != io::ErrorKind::BrokenPipe => {
-                    eprintln!("plc: {e}");
-                    ExitCode::from(1)
-                }
-                _ => ExitCode::SUCCESS,
-            }
-        }
-        Err(e) => {
-            eprintln!("{e}");
-            ExitCode::from(1)
-        }
-    }
+    cli::finish(result)
 }
 
 /// Resolve the vault, then run `f` against it. Centralizes the vault

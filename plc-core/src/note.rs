@@ -77,10 +77,11 @@ fn validate_postfix(postfix: Option<String>) -> Result<Option<String>, String> {
     };
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err("plc: --postfix must not be blank".to_string());
+        return Err("--postfix must not be blank".to_string());
     }
     if trimmed.contains('/') || trimmed.contains(std::path::MAIN_SEPARATOR) {
-        return Err(format!("plc: --postfix must not contain a path separator: {trimmed}"));
+        let what = "--postfix must not contain a path separator";
+        return Err(format!("{what}: {trimmed}"));
     }
     Ok(Some(trimmed.split_whitespace().collect::<Vec<_>>().join("+")))
 }
@@ -94,10 +95,11 @@ fn validate_tag(tag: Option<String>) -> Result<Option<String>, String> {
     };
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err("plc: --tag must not be blank".to_string());
+        return Err("--tag must not be blank".to_string());
     }
     if trimmed.contains(['[', ']', '\n']) {
-        return Err(format!("plc: --tag must not contain brackets or newlines: {trimmed}"));
+        let what = "--tag must not contain brackets or newlines";
+        return Err(format!("{what}: {trimmed}"));
     }
     Ok(Some(trimmed.to_string()))
 }
@@ -529,7 +531,7 @@ mod tests {
 
     #[test]
     fn blank_and_separators_are_refused() {
-        let blank = "plc: --postfix must not be blank";
+        let blank = "--postfix must not be blank";
         assert_eq!(postfix(" \t"), Err(blank.into()));
         assert!(postfix("a/b").is_err());
     }

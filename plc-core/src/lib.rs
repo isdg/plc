@@ -4,6 +4,7 @@
 
 pub mod activity;
 pub mod calendar;
+pub mod cli;
 pub mod dated;
 pub mod graph;
 pub mod ledger;

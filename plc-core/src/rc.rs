@@ -2,6 +2,7 @@
 //! the user's defaults, such as the vault. plc never writes `.plcrc`, so it
 //! can be a link into a dotfiles repo.
 
+use std::collections::BTreeMap;
 use std::env;
 use std::ffi::OsStr;
 use std::fs;
@@ -27,6 +28,8 @@ pub struct Rc {
     pub notes: Option<PathBuf>,
     /// The day weeks start on, as written (see [`Rc::week_start`]).
     pub week_start: Option<String>,
+    /// The settings of plugins, by key: `<plugin>.<key>`.
+    pub plugins: BTreeMap<String, String>,
     /// Keys plc does not recognise, as written; commands ignore them.
     pub unknown: Vec<String>,
 }
@@ -78,6 +81,12 @@ impl Rc {
                 ("notes", v) => rc.notes = Some(expand_tilde(v)),
                 ("week_start", "") => rc.week_start = None,
                 ("week_start", v) => rc.week_start = Some(v.to_string()),
+                (k, "") if is_plugins(k) => {
+                    rc.plugins.remove(k);
+                }
+                (k, v) if is_plugins(k) => {
+                    rc.plugins.insert(k.to_string(), v.to_string());
+                }
                 (k, _) => rc.unknown.push(k.to_string()),
             }
         }
@@ -110,6 +119,12 @@ impl Rc {
             format!("week_start: `{day}` is not a weekday (monday … sunday)")
         })
     }
+}
+
+/// Whether `key` is a plugin's: `<plugin>.<key>`, neither empty.
+fn is_plugins(key: &str) -> bool {
+    let parts = key.split_once('.');
+    parts.is_some_and(|(plugin, key)| !plugin.is_empty() && !key.is_empty())
 }
 
 /// The `week_start` of the settings file (see [`path`]).
@@ -191,6 +206,17 @@ mod tests {
         assert_eq!(rc.notes, Some(PathBuf::from("inbox")));
         assert!(rc.unknown.is_empty());
         assert_eq!(Rc::parse("notes = /n\nnotes =\n").notes, None);
+    }
+
+    #[test]
+    fn parse_plugin_keys() {
+        let rc = Rc::parse("voice.model = ~/m = 1\nvoice.a.b = x\n.x = 1\n");
+        let get = |k: &str| rc.plugins.get(k).map(String::as_str);
+        assert_eq!(get("voice.model"), Some("~/m = 1"));
+        assert_eq!(get("voice.a.b"), Some("x"));
+        assert_eq!(rc.unknown, [".x"]);
+        let rc = Rc::parse("voice.model = a\nvoice.model =\n");
+        assert!(rc.plugins.is_empty() && rc.unknown.is_empty());
     }
 
     #[test]
