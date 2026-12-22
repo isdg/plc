@@ -68,13 +68,17 @@ fn notes_and_shots_are_listed_newest_first() {
 }
 
 #[test]
-fn tsv_has_the_path_and_the_line_of_a_shot() {
+fn tsv_has_the_path_line_and_text_of_a_shot() {
     let (home, daily) = sample("recent-tsv");
+    let text = std::fs::read_to_string(&daily).unwrap();
+    let tabbed = text.replace("call back", "call\tback");
+    let rel = format!("{DAY}/2026-12-23.md");
+    note(&home, &rel, &tabbed, "2026-12-23 15:10");
     let got = ok(&mut home.plc(&["recent", "-n", "2", "-f", "tsv"]));
     let path = display(&daily);
     let want = format!(
-        "2026-12-23 15:10\tdl\t2026-12-23\t{path}\t1\n\
-         2026-12-23 11:42\tsd\t2026-12-23T11.42\t{path}\t5"
+        "2026-12-23 15:10\tdl\t2026-12-23\t{path}\t1\t\n\
+         2026-12-23 11:42\tsd\t2026-12-23T11.42\t{path}\t5\tcall back"
     );
     assert_eq!(got, want);
 }

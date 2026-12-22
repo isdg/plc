@@ -11,8 +11,8 @@ FLAGS
     -n, --number      How many to show (default: 10).
     -f, --format      How they are shown:
                         list        a row each, cut to the terminal (default)
-                        tsv         time, type, name, path and line, for
-                                    scripts
+                        tsv         time, type, name, path, line and the
+                                    shot's text, for scripts
 
 TYPES
 

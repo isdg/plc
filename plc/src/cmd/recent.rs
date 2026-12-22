@@ -31,7 +31,7 @@ pub struct RecentArgs {
         value_parser = clap::value_parser!(u32).range(1..)
     )]
     number: u32,
-    /// How to show them: a `list`, or `tsv` with each path and line.
+    /// How to show them: a `list`, or `tsv` with each path, line and text.
     #[arg(
         short = 'f',
         long,
@@ -309,11 +309,14 @@ fn cut(row: &str, width: usize) -> String {
     format!("{}…", kept.trim_end())
 }
 
-/// `time<TAB>type<TAB>name<TAB>path<TAB>line` for each entry.
+/// `time<TAB>type<TAB>name<TAB>path<TAB>line<TAB>text` for each entry, a tab
+/// in the text a space.
 fn tsv(entries: &[Entry]) -> String {
     let rows = entries.iter().map(|e| {
         let (code, path) = (e.kind.code(), e.path.display());
-        format!("{}\t{code}\t{}\t{path}\t{}", time(e), e.name, e.line)
+        let (name, line) = (&e.name, e.line);
+        let text = e.text.replace('\t', " ");
+        format!("{}\t{code}\t{name}\t{path}\t{line}\t{text}", time(e))
     });
     rows.collect::<Vec<_>>().join("\n")
 }

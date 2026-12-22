@@ -520,8 +520,8 @@ only the shot is listed.
 
     -n, --number N   how many to show (default: 10)
     -f, --format     list (default), cut to the terminal's width, or tsv:
-                     time, type, name, path and the line it starts on, for
-                     scripts
+                     time, type, name, path, the line it starts on and a
+                     shot's text, empty for a note, for scripts
 
 -------------------------------------------------------------------------------
 PLC LEDGER
