@@ -15,7 +15,7 @@ use std::process::ExitCode;
 
 use clap::error::{ContextKind, ContextValue};
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
-use plc_core::{cli, rc, settings, vault as config};
+use plc_core::{cli, rc, vault as config};
 
 use config::Palace;
 use note::NoteArgs;
@@ -46,9 +46,6 @@ enum Cmd {
     Top(NoteArgs),
     /// Manage todo notes (week-based) with a "last" pointer.
     Todo(cmd::todo::TodoArgs),
-    /// Plain-text double-entry ledger: append transactions to `+ledger` notes.
-    #[command(visible_alias = "lr")]
-    Ledger(cmd::ledger::LedgerArgs),
     /// Render the bytes written each day as a calendar heatmap + stats.
     Stat(cmd::stat::StatArgs),
     /// Manage free-form murmur notes.
@@ -143,7 +140,6 @@ fn main() -> ExitCode {
         Cmd::Add(args) => cmd::add::run(args, &opts),
         Cmd::Top(_) => with_palace(|p| cmd::top::run(p, &opts)),
         Cmd::Todo(args) => with_palace(|p| cmd::todo::run(p, args, &opts)),
-        Cmd::Ledger(args) => with_palace(|p| cmd::ledger::run(p, args)),
         Cmd::Stat(args) => with_palace(|p| cmd::stat::run(p, args)),
         Cmd::Murmur(args) => with_palace(|p| cmd::murmur::run(p, args, &opts)),
         Cmd::Isg(args) => with_palace(|p| cmd::isg::run(p, args, &opts)),

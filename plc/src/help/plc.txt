@@ -23,14 +23,14 @@ NOTES BY NAME
 LOOKING BACK
 
     stat [DATE]       What you wrote: a day's notes, or a heatmap.
-    ledger            Money in plain text, double-entry; lr for short.
 
 THE VAULT
 
     config [KEY]      Print where the vault, or a kind of note, lives.
     doctor            Check the vault's health; --fix repairs it.
     init [DIR]        Create the vault's directories.
-    plugin            List plugins, and turn them on and off.
+    plugin            List plugins, and turn them on and off: ledger, graph,
+                      orphans and voice come with plc.
 
     -h, --help        This page; plc COMMAND -h explains a command.
     -V, --version     Print the version.

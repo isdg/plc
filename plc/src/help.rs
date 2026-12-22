@@ -27,19 +27,6 @@ const PAGES: &Pages = pages! {
     "plc plugin": "plugin",
     "plc plugin enable": "plugin-enable",
     "plc plugin disable": "plugin-disable",
-    "plc ledger": "ledger",
-    "plc ledger add": "ledger-add",
-    "plc ledger edit": "ledger-edit",
-    "plc ledger undo": "ledger-undo",
-    "plc ledger rm": "ledger-rm",
-    "plc ledger report": "ledger-report",
-    "plc ledger reg": "ledger-reg",
-    "plc ledger balance": "ledger-balance",
-    "plc ledger last": "ledger-last",
-    "plc ledger stat": "ledger-stat",
-    "plc ledger account": "ledger-account",
-    "plc ledger check": "ledger-check",
-    "plc ledger fmt": "ledger-fmt",
 };
 
 /// `plc` with its pages as `-h` and `--help`, and `plugins`, each a name

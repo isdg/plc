@@ -3,7 +3,7 @@ PLC LEDGER
 
 Keep money in plain text, double-entry: one +ledger note a day.
 
-    > plc ledger                # today's ledger; plc lr for short
+    > plc ledger                # today's ledger
     > plc ledger add 4.50 Blue Bottle -a cash -c coffee
     > plc ledger COMMAND [flags]
 
@@ -28,5 +28,7 @@ UPKEEP
     check             Verify the balances you asserted.
     fmt               Reformat every ledger.
 
+    -h, --help        This page; plc ledger COMMAND -h explains a command.
+    -V, --version     Print the version.
+
 ID is a transaction's ^id, or enough of its start to be unique.
-plc ledger COMMAND -h explains a command.

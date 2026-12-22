@@ -334,7 +334,7 @@ mod tests {
             assert_eq!(check(name), Ok(()), "{name}");
         }
         let bad = ["", "-x", "Voice", "a b", "a/b", "дар", "a.b"];
-        let taken = ["ledger", "lr", "no", "help", "plugin", "lsp"];
+        let taken = ["daily", "note", "no", "help", "plugin", "lsp"];
         for name in bad.iter().chain(&taken) {
             assert!(check(name).is_err(), "{name}");
         }

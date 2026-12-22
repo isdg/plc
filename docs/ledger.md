@@ -6,6 +6,12 @@
 one link graph with your prose. For the rest of `plc`'s commands, see the
 [top-level README](../README.txt).
 
+It is a plugin of `plc`, installed and enabled by itself:
+
+    $ cargo install --path plc-ledger
+    $ plc plugin enable ledger
+    $ plc plugin enable ledger --as lr      # optional: `plc lr` for short
+
 ---
 
 # 1 Fat-free ledger

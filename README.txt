@@ -22,7 +22,6 @@ are shared across every note type — including ledgers.
     plc murmur     free-form named notes
     plc isg        enumerated writing notes (isg0, isg1, …)
     plc stat       calendar heatmap + stats of the bytes written
-    plc ledger     plain-text double-entry ledger (alias: plc lr)
     plc doctor     check vault health and propose repairs
     plc config     show the vault, notes dir, category or note kind paths
     plc plugin     turn plugins, commands of their own, on and off
@@ -32,6 +31,7 @@ plc -h lists them on one screen, and plc COMMAND -h explains each.
 These are plugins in this repo, each installed and enabled by itself (see
 PLC PLUGIN):
 
+    plc ledger     plain-text double-entry ledger
     plc graph      draw the notes and their links like git log --graph
     plc orphans    list notes with no links in or out
     plc voice      leave what you say in today's note
@@ -489,6 +489,11 @@ error:
 PLC LEDGER
 -------------------------------------------------------------------------------
 
+A plugin, in this repo; its second name is yours to choose, or leave out:
+
+    > cargo install --path plc-ledger && plc plugin enable ledger
+    > plc plugin enable ledger --as lr      # plc lr is plc ledger
+
 Plain-text, double-entry ledgers kept in the same vault — one +ledger.md
 file per day. Quick tour:
 
@@ -525,17 +530,17 @@ Usage: plc doctor [--fix]
 Check the vault's health and propose repairs. It runs even without a
 resolved vault, so it can diagnose the config itself: keys in .plcrc it
 ignores, whether the vault resolves to a real one, and its machine state
-dir. It then audits the ledger .plc/config —
-accounts/categories used but not declared (or vice versa), a name declared
-as both @ and #, a missing default currency, transactions missing a stable
-^id — printing a fix command for each. Last, it lists whitespace in
-names: link targets like [[foo bar]] and the files outside hidden dirs
-named like foo bar.md, each run of whitespace to become one _ (not +,
-which joins a --postfix); a link's path, |alias, #heading and ^block stay
-as written. --fix applies the safe repairs (importing names, setting the
-currency, backfilling ids, renaming spaced names to _ unless a new name
-is taken). It's built to grow into a whole-vault checkup (orphans, stale
-pointers, broken links).
+dir. It then lists whitespace in names: link targets like [[foo bar]] and
+the files outside hidden dirs named like foo bar.md, each run of whitespace
+to become one _ (not +, which joins a --postfix); a link's path, |alias,
+#heading and ^block stay as written. --fix renames them, unless a new name
+is taken.
+
+Last come the checks of each enabled plugin. plc ledger audits .plc/config
+— accounts/categories used but not declared (or vice versa), a name
+declared as both @ and #, a missing default currency, transactions missing
+a stable ^id — printing a fix command for each; --fix imports the names,
+sets the currency and backfills the ids.
 
     > plc doctor
     > plc doctor --fix

@@ -1,0 +1,179 @@
+//! End to end: `plc ledger` report, reg and balance filter with `-g`.
+
+mod common;
+
+use plc_plugin::{doctor_api, API_ENV};
+
+use common::{fail, ok, Home};
+
+#[test]
+fn reports_filter_with_grep() {
+    let home = Home::with_vault("grep");
+    for (amount, memo, account) in
+        [("4.50", "coffee", "cash"), ("12", "lunch", "bank")]
+    {
+        let args = ["add", amount, memo, "-a", account, "-n"];
+        ok(home.ledger(&args).args(["-c", "food"]));
+    }
+    let reg = ok(&mut home.ledger(&["reg", "-g", "coffee"]));
+    assert!(reg.contains("Register — 1 transaction(s)"), "{reg}");
+    let both = ["reg", "-g", "coffee", "-g", "lunch"];
+    assert!(ok(&mut home.ledger(&both)).contains("2 transaction(s)"));
+    for cmd in ["report", "reg", "bal"] {
+        let err = fail(&mut home.ledger(&[cmd, "coffee"]));
+        assert!(err.contains("invalid day: coffee"), "{err}");
+    }
+}
+
+#[test]
+fn reports_take_the_stat_date() {
+    let home = Home::with_vault("dates");
+    for (day, memo) in [("2026-11-05", "coffee"), ("2026-10-02", "tea")] {
+        let args = ["add", "3", memo, "-a", "cash", "-n"];
+        ok(home.ledger(&args).args(["-c", "food", "-d", day]));
+    }
+    let reg = |date: &[&str]| {
+        let out = ok(home.ledger(&["reg"]).args(date));
+        out.lines().nth(1).unwrap_or_default().to_string()
+    };
+    assert!(reg(&[]).contains("2 transaction(s)"));
+    assert!(reg(&["05", "11", "26"]).contains("1 transaction(s)"));
+    assert!(reg(&["-", "10", "26"]).contains("1 transaction(s)"));
+    assert!(reg(&["-", "-", "26"]).contains("2 transaction(s)"));
+    assert!(reg(&["06", "11", "26"]).contains("0 transaction(s)"));
+    let both = ["reg", "-", "11", "26", "--since", "2026-01-01"];
+    assert!(fail(&mut home.ledger(&both)).contains("cannot be used with"));
+}
+
+#[test]
+fn identical_transactions_get_distinct_ids() {
+    let home = Home::with_vault("dup-ids");
+    let args = ["add", "5", "-a", "cash", "-c", "food", "-n"];
+    let id = |out: String| out.rsplit('^').next().unwrap().trim().to_string();
+    let a = id(ok(home.ledger(&args).args(["-d", "2026-07-05"])));
+    let b = id(ok(home.ledger(&args).args(["-d", "2026-07-05"])));
+    assert_ne!(a, b);
+    ok(&mut home.ledger(&["rm", &b]));
+    ok(&mut home.ledger(&["rm", &a]));
+}
+
+#[test]
+fn undo_removes_the_last_added_not_the_newest_dated() {
+    let home = Home::with_vault("undo-order");
+    let add = |memo: &str, date: &[&str]| {
+        let args = ["add", "5", memo, "-a", "cash", "-c", "food", "-n"];
+        let out = ok(home.ledger(&args).args(date));
+        out.rsplit('^').next().unwrap().trim().to_string()
+    };
+    add("today", &[]);
+    let gone = add("gone", &["-d", "2020-02-02"]);
+    add("old", &["-d", "2020-01-01"]);
+    ok(&mut home.ledger(&["rm", &gone]));
+    let memos = || ok(&mut home.ledger(&["reg"]));
+    assert!(ok(&mut home.ledger(&["undo"])).contains("old"));
+    assert!(memos().contains("today") && !memos().contains("old"));
+    assert!(ok(&mut home.ledger(&["undo"])).contains("today"));
+    assert!(fail(&mut home.ledger(&["undo"])).contains("nothing to undo"));
+}
+
+#[test]
+fn ids_are_accepted_with_their_caret() {
+    let home = Home::with_vault("caret-id");
+    let args = ["add", "5", "-a", "cash", "-c", "food", "-n"];
+    let out = ok(&mut home.ledger(&args));
+    let id = format!("^{}", out.rsplit('^').next().unwrap().trim());
+    ok(&mut home.ledger(&["edit", &id, "--memo", "lunch"]));
+    ok(&mut home.ledger(&["rm", &id[..7]]));
+    let err = fail(&mut home.ledger(&["rm", &id]));
+    assert!(err.contains(&format!("id {id}")) && !err.contains("^^"), "{err}");
+}
+
+#[test]
+fn fmt_check_fails_when_files_would_change() {
+    let home = Home::with_vault("fmt-check");
+    let args = ["add", "5", "-a", "cash", "-c", "food", "-n"];
+    let path = ok(&mut home.ledger(&args)).split_whitespace().next().unwrap().to_string();
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, text.replace("  @[[cash]]", "   @[[cash]]")).unwrap();
+    let err = fail(&mut home.ledger(&["fmt", "--check"]));
+    assert!(err.contains("would reformat"), "{err}");
+    ok(&mut home.ledger(&["fmt"]));
+    ok(&mut home.ledger(&["fmt", "--check"]));
+}
+
+#[test]
+fn doctor_reports_unformatted_ledgers() {
+    let home = Home::with_vault("doctor-fmt");
+    let args = ["add", "5", "-a", "cash", "-c", "food", "-n"];
+    let path = ok(&mut home.ledger(&args)).split_whitespace().next().unwrap().to_string();
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, text.replace("  @[[cash]]", "   @[[cash]]")).unwrap();
+    let doctor = |args: &[&str]| {
+        ok(home.ledger(args).env(API_ENV, doctor_api()))
+    };
+    let text = doctor(&[]);
+    assert!(text.contains("aren't canonically formatted"), "{text}");
+    assert!(text.contains("no default currency"), "{text}");
+    let fixed = doctor(&["--fix"]);
+    assert!(fixed.contains("fixed: set currency = EUR"), "{fixed}");
+    let text = doctor(&[]);
+    assert!(!text.contains("  ! "), "{text}");
+    assert!(home.path("palace/.plc/config").is_file());
+}
+
+#[test]
+fn help_is_the_page_and_needs_no_vault() {
+    let home = Home::new("help");
+    let page = include_str!("../src/help/add.txt").trim_end();
+    for args in [["add", "-h"], ["add", "--help"], ["help", "add"]] {
+        assert_eq!(ok(&mut home.ledger(&args)), page);
+    }
+}
+
+#[test]
+fn errors_are_led_by_the_command_once() {
+    let home = Home::with_vault("errors");
+    let err = fail(&mut home.ledger(&["rm", "abc"]));
+    assert_eq!(err, "ledger: no transaction with id ^abc");
+    let err = fail(&mut home.ledger(&["undo"]));
+    assert!(err.starts_with("ledger undo: nothing to undo"), "{err}");
+    let add = ["add", "1", "x", "-a", "cash", "-x", "v"];
+    let err = fail(&mut home.ledger(&add));
+    assert!(err.contains("unexpected argument '-x'"), "{err}");
+}
+
+#[test]
+fn a_declared_account_is_never_declared_as_a_category() {
+    let home = Home::with_vault("both-sides");
+    ok(&mut home.ledger(&["account", "-a", "cash", "--physical"]));
+    ok(&mut home.ledger(&["account", "-a", "food", "--ephemeral"]));
+    for flags in [["-a", "bnp", "-c", "cash"], ["-a", "food", "-c", "tea"]] {
+        let args = ["add", "1", "x", "-n"];
+        let err = fail(home.ledger(&args).args(flags));
+        assert!(err.contains("both an account and a category"), "{err}");
+    }
+    let listed = ok(&mut home.ledger(&["account"]));
+    assert!(!listed.contains("bnp") && !listed.contains("tea"), "{listed}");
+}
+
+#[test]
+fn check_mark_records_current_balances_once_books_pass() {
+    let home = Home::with_vault("check-mark");
+    let add = |args: &[&str]| ok(home.ledger(&["add", "-n"]).args(args));
+    add(&["100", "pay", "-a", "cash", "-c", "salary", "-i", "-d", "2026-07-01"]);
+    add(&["10", "lunch", "-a", "cash", "-c", "food", "-d", "2026-07-02"]);
+    add(&["30", "atm", "-a", "cash", "--to", "bnp", "-d", "2026-07-03"]);
+    add(&["30", "back", "-a", "bnp", "--to", "cash", "-d", "2026-07-04"]);
+    let out = ok(&mut home.ledger(&["check", "--mark"]));
+    assert!(out.contains("@[[cash]] = 90.00 EUR"), "{out}");
+    assert!(!out.contains("bnp"), "a zero balance is not marked: {out}");
+    assert!(ok(&mut home.ledger(&["check"])).contains("1 balance assertion(s) OK"));
+
+    add(&["1", "-a", "cash", "--assert", "-d", "2026-07-05"]);
+    let before = ok(&mut home.ledger(&["reg"]));
+    let err = fail(&mut home.ledger(&["check", "--mark"]));
+    assert!(err.contains("expected +1.00 EUR"), "{err}");
+    assert_eq!(ok(&mut home.ledger(&["reg"])), before, "nothing marked");
+    ok(&mut home.ledger(&["undo"]));
+    assert!(ok(&mut home.ledger(&["undo"])).contains("checkpoint"));
+}

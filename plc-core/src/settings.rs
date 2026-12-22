@@ -17,13 +17,25 @@
 //! cash
 //! ```
 //!
-//! Names are normalized with [`crate::ledger::normalize_name`], the same
-//! rule the ledger uses, so declared names match how transactions store them.
+//! Names are normalized with [`normalize_name`], the same rule
+//! `plc ledger` uses, so declared names match how transactions store them.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::ledger::normalize_name;
+use crate::ascii_lower;
+
+/// Normalize a ledger name — an account (`@`), category (`#`), or tag (`~`):
+/// drop any `|alias`/`#heading`/`^block` suffix, then ASCII-lowercase and trim,
+/// but **preserve `/`** so a nested name like `bank/checking` or
+/// `japan-trip/work` stays whole (for tree rollup). Differs from
+/// `crate::normalize_target`, which additionally strips a `/`-path to its
+/// basename for the notes/orphans link graph.
+pub fn normalize_name(s: &str) -> String {
+    let s = s.trim();
+    let end = s.find(['|', '#', '^']).unwrap_or(s.len());
+    ascii_lower(s[..end].trim())
+}
 
 /// The parsed `.plc/config`. A missing file loads as [`Settings::default`].
 #[derive(Default, Debug, PartialEq, Eq)]

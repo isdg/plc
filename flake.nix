@@ -25,7 +25,7 @@
         default = build pkgs "plc"
           [
             "plc-core" "plc-cli" "plc-plugin" "plc" "plc-lsp"
-            "plc-orphans" "plc-graph"
+            "plc-orphans" "plc-graph" "plc-ledger"
           ] { };
         # Apart, so that its speech engine can't break plc's build.
         plc-voice = build pkgs "plc-voice" [ "plc-voice" ] {

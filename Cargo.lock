@@ -696,7 +696,6 @@ name = "plc-core"
 version = "0.1.0"
 dependencies = [
  "chrono",
- "sha2",
  "unicode-normalization",
  "walkdir",
 ]
@@ -711,6 +710,19 @@ dependencies = [
  "plc-core",
  "plc-plugin",
  "serde_json",
+]
+
+[[package]]
+name = "plc-ledger"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "clap",
+ "plc-cli",
+ "plc-core",
+ "plc-plugin",
+ "sha2",
+ "walkdir",
 ]
 
 [[package]]

@@ -16,24 +16,23 @@
 //!
 //! `-` is an expense (outflow), `+` income (inflow), and `> @[[dest]]` a transfer;
 //! accounts/categories stay `[[wikilinks]]` so the link/orphans engine still sees
-//! them. See `plc_core::ledger` for the full grammar. Bare `plc ledger` just seeds
+//! them. See `plc_ledger` for the full grammar. Bare `plc ledger` just seeds
 //! and prints today's ledger path so you can open it by hand.
 
 use std::fmt::Write as _;
 use std::path::Path;
 
 use chrono::{DateTime, Datelike, FixedOffset, Local, LocalResult, NaiveDate, TimeZone};
-use clap::{Args, Subcommand, ValueEnum};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use plc_cli::calview::{self, Cells, ColorArgs, Format, Heat, Layout};
 use plc_core::calendar::{self, MonthStats, YearStats};
 use plc_core::dated::DAILY;
-use plc_core::ledger::{self, Filter, Kind, Measure, State, Transaction};
+use plc_core::note::{self, NoteOpts};
 use plc_core::notes::TIMESTAMP_FMT;
+use plc_core::settings::{normalize_name, Settings};
+use plc_core::vault::Palace;
 use plc_core::when::{self, Scope};
-
-use crate::config::Palace;
-use crate::note::{self, NoteOpts};
-use crate::settings::Settings;
+use plc_ledger::{self as ledger, Filter, Kind, Measure, State, Transaction};
 
 /// The vault's default currency: `$PLC_CURRENCY` if set, else the `.plc/config`
 /// `currency`, else `EUR`. (`ledger add --cur` overrides this per transaction.)
@@ -99,8 +98,9 @@ fn money_heat(cells: Cells) -> Heat {
     }
 }
 
-#[derive(Args)]
-pub struct LedgerArgs {
+#[derive(Parser)]
+#[command(name = "plc-ledger", bin_name = "plc ledger", version)]
+pub struct Cli {
     #[command(subcommand)]
     cmd: Option<LedgerCmd>,
 }
@@ -392,7 +392,7 @@ pub struct EditArgs {
     no_assert: bool,
 }
 
-pub fn run(palace: &Palace, args: LedgerArgs) -> Result<String, String> {
+pub fn run(palace: &Palace, args: Cli) -> Result<String, String> {
     match args.cmd {
         None => seed_today(palace),
         Some(LedgerCmd::Add(add_args)) => add(palace, add_args),
@@ -427,7 +427,7 @@ pub fn run(palace: &Palace, args: LedgerArgs) -> Result<String, String> {
             let out = ledger::fmt(&root, &cur, fmt_args.check)?;
             // Like `rustfmt --check`: pending changes are a failure.
             if fmt_args.check && !out.contains("already formatted") {
-                return Err(out);
+                return Err(format!("ledger fmt:\n{out}"));
             }
             Ok(out)
         }
@@ -1430,7 +1430,7 @@ fn apply_rename(
     old: &str,
     new: &str,
 ) -> Result<String, String> {
-    let old = ledger::normalize_name(old);
+    let old = normalize_name(old);
     let new = link_name(kind.label(), new)?;
     let sigil = kind.sigil();
     if old == new {
@@ -1993,7 +1993,7 @@ fn at_local(naive: chrono::NaiveDateTime) -> Option<DateTime<FixedOffset>> {
 
 /// A validated `[[wikilink]]` value in the normalized form the file stores.
 fn link_name(label: &str, raw: &str) -> Result<String, String> {
-    clean_link(label, raw).map(|n| ledger::normalize_name(&n))
+    clean_link(label, raw).map(|n| normalize_name(&n))
 }
 
 /// Validate a value destined for a `[[wikilink]]`: non-blank and free of the

@@ -31,31 +31,18 @@ use std::fs;
 use std::path::Path;
 
 use chrono::{DateTime, Datelike, FixedOffset, NaiveDate};
+use plc_core::ascii_lower;
+use plc_core::calendar::last_day_of_month;
+use plc_core::notes::TIMESTAMP_FMT;
+use plc_core::settings::normalize_name;
 use sha2::{Digest, Sha256};
 use walkdir::WalkDir;
-
-use crate::calendar::last_day_of_month;
-
-use crate::ascii_lower;
-use crate::notes::TIMESTAMP_FMT;
 
 /// Max width of any emitted continuation (memo/tag) line. The vault is reflowed
 /// to this many columns, so long memos are wrapped to keep every line intact
 /// under reflow. The `$` head line (the accounting) is never split — see
 /// [`format_entry`].
 const MAX_LINE: usize = 79;
-
-/// Normalize a ledger name — an account (`@`), category (`#`), or tag (`~`):
-/// drop any `|alias`/`#heading`/`^block` suffix, then ASCII-lowercase and trim,
-/// but **preserve `/`** so a nested name like `bank/checking` or
-/// `japan-trip/work` stays whole (for tree rollup). Differs from
-/// `crate::normalize_target`, which additionally strips a `/`-path to its
-/// basename for the notes/orphans link graph.
-pub fn normalize_name(s: &str) -> String {
-    let s = s.trim();
-    let end = s.find(['|', '#', '^']).unwrap_or(s.len());
-    ascii_lower(s[..end].trim())
-}
 
 /// The default currency when a line omits an explicit code and the caller has
 /// no other preference (`PLC_CURRENCY`, falling back to `EUR`).

@@ -1,0 +1,20 @@
+[package]
+name = "plc-ledger"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "plc-ledger"
+path = "src/main.rs"
+
+[dependencies]
+plc-cli.workspace = true
+plc-core.workspace = true
+plc-plugin.workspace = true
+chrono.workspace = true
+clap.workspace = true
+sha2.workspace = true
+walkdir.workspace = true

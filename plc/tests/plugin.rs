@@ -146,7 +146,7 @@ fn what_is_no_plugin_is_refused() {
     let path = |rel: &str| display(&home.path(rel));
     let cases = [
         ("daily".to_string(), "daily is a plc command already"),
-        ("lr".to_string(), "lr is a plc command already"),
+        ("no".to_string(), "no is a plc command already"),
         ("lsp".to_string(), "plc-lsp is not a plugin"),
         ("Voice".to_string(), "lowercase letters, digits and -"),
         ("gone".to_string(), "no plc-gone on PATH"),

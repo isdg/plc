@@ -6,7 +6,6 @@ pub mod activity;
 pub mod calendar;
 pub mod cli;
 pub mod dated;
-pub mod ledger;
 pub mod note;
 pub mod notes;
 pub mod rc;

@@ -6,8 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use plc_core::ledger::normalize_name;
-use plc_core::settings::{self, Declaration, Settings};
+use plc_core::settings::{self, normalize_name, Declaration, Settings};
 use plc_core::{fold_name, links, normalize_target, notes};
 use tower_lsp::lsp_types::{Location, Position, Range, Url};
 
