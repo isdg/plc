@@ -8,6 +8,8 @@ members = [
     "plc-voice",
     "plc",
 ]
+# All but plc-voice, whose speech engine takes cmake and a C++ compiler.
+default-members = ["plc-core", "plc-orphans", "plc-lsp", "plc-plugin", "plc"]
 
 [workspace.package]
 version = "0.1.0"

@@ -9,20 +9,23 @@
       forAll = f: nixpkgs.lib.genAttrs systems
         (system: f nixpkgs.legacyPackages.${system});
       cargo = builtins.fromTOML (builtins.readFile ./Cargo.toml);
-      crates = [
-        "-p" "plc" "-p" "plc-lsp" "-p" "plc-plugin" "-p" "plc-voice"
-      ];
-    in
-    {
-      packages = forAll (pkgs: {
-        default = pkgs.rustPlatform.buildRustPackage {
-          pname = "plc";
+      build = pkgs: pname: crates: more:
+        let flags = nixpkgs.lib.concatMap (crate: [ "-p" crate ]) crates;
+        in pkgs.rustPlatform.buildRustPackage ({
+          inherit pname;
           inherit (cargo.workspace.package) version;
           src = ./.;
           cargoLock.lockFile = ./Cargo.lock;
-          cargoBuildFlags = crates;
-          cargoTestFlags = crates;
-          # plc-voice builds its speech engine with cmake; plc is cargo's.
+          cargoBuildFlags = flags;
+          cargoTestFlags = flags;
+        } // more);
+    in
+    {
+      packages = forAll (pkgs: {
+        default = build pkgs "plc"
+          [ "plc-core" "plc-plugin" "plc" "plc-lsp" ] { };
+        # Apart, so that its speech engine can't break plc's build.
+        plc-voice = build pkgs "plc-voice" [ "plc-voice" ] {
           nativeBuildInputs = [ pkgs.cmake ];
           dontUseCmakeConfigure = true;
         };
@@ -31,7 +34,7 @@
       devShells = forAll (pkgs: {
         default = pkgs.mkShell {
           inputsFrom =
-            [ self.packages.${pkgs.stdenv.hostPlatform.system}.default ];
+            builtins.attrValues self.packages.${pkgs.stdenv.hostPlatform.system};
           packages = with pkgs; [ rust-analyzer clippy rustfmt ];
         };
       });

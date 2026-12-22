@@ -607,8 +607,10 @@ than isg, so what you said can be told from what you typed:
                         +ledger note is a file of its own
     -t, --tag TAG       put a [[TAG]] line above the text
 
-It listens on this machine alone, with a model for Russian and English. To
-set it up (building it takes CMake and a C++ compiler):
+It listens on this machine alone, with a model for Russian and English.
+Building it takes CMake and a C++ compiler, so it is built only when asked
+for: cargo build and cargo test leave it out, --workspace brings it in, and
+in the flake it is a package of its own, plc-voice. To set it up:
 
     > cargo install --path plc-voice && plc plugin enable voice
     > brew install ffmpeg
