@@ -8,6 +8,7 @@ name = "plc-voice"
 path = "src/main.rs"
 
 [dependencies]
+plc-bar.workspace = true
 plc-plugin.workspace = true
 chrono.workspace = true
 clap.workspace = true

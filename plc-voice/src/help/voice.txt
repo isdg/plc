@@ -10,7 +10,8 @@ Leave what you say in today's note, signed voice, and print its path.
 
 COMMANDS
 
-    rec               Record until Enter, then transcribe it (macOS).
+    rec               Record until Enter, showing the text so far, then
+                      transcribe the whole (macOS). Esc leaves no note.
     file PATH         Transcribe a recording, in any format ffmpeg reads;
                       it stays as it is.
 

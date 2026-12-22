@@ -1,6 +1,6 @@
 //! `plc voice` — a plugin that leaves what you say in the daily note.
 //!
-//!   `plc voice rec`         record until Enter, then transcribe
+//!   `plc voice rec`         record until Enter, showing the text so far
 //!   `plc voice file PATH`   transcribe a recording
 //!   `… | plc voice`         take the text on stdin
 //!
@@ -9,23 +9,31 @@
 
 mod audio;
 mod engine;
+mod live;
+mod status;
 
 use std::fs;
 use std::io::{self, IsTerminal as _, Read as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use chrono::Local;
 use clap::{Args, CommandFactory as _, Parser, Subcommand};
+use plc_bar::{Bar, View};
 use plc_plugin::{Context, Shot};
 
-use audio::{Ffmpeg, Temp};
+use audio::{Ffmpeg, Recording, Temp, RATE};
 use engine::Engine;
+use live::Live;
+use status::{Key, Stage};
 
 /// What signs a dictated block.
 const SIGN: &str = "voice";
 /// The help of every command: they share its flags.
 const HELP: &str = include_str!("help/voice.txt");
+/// How often the bar is drawn while recording.
+const FRAME: Duration = Duration::from_millis(80);
 
 /// Leave what you say in today's note, signed `voice`: recorded, from a
 /// file, or with no command the text on stdin.
@@ -45,7 +53,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Record from the microphone until Enter, then transcribe it.
+    /// Record from the microphone until Enter, and transcribe it.
     #[command(override_help = HELP)]
     Rec,
     /// Transcribe a recording, in any format ffmpeg reads.
@@ -85,6 +93,15 @@ impl Into {
             None => shot,
         })
     }
+
+    /// The same for people: `daily · voice+call`.
+    fn label(&self) -> String {
+        let note = if self.weekly { "weekly" } else { "daily" };
+        match self.postfix.as_deref().map(str::trim) {
+            None => format!("{note} · {SIGN}"),
+            Some(postfix) => format!("{note} · {SIGN}+{postfix}"),
+        }
+    }
 }
 
 fn main() -> ExitCode {
@@ -93,7 +110,7 @@ fn main() -> ExitCode {
         let shot = cli.into.shot()?;
         match cli.cmd {
             None => leave(ctx, shot, &piped()?),
-            Some(Cmd::Rec) => record(ctx, shot),
+            Some(Cmd::Rec) => record(ctx, shot, &cli.into.label()),
             Some(Cmd::File { path }) => transcribe(ctx, shot, &path),
         }
     })
@@ -101,7 +118,7 @@ fn main() -> ExitCode {
 
 /// Record, and leave what was said as `shot`. All that can be wrong with
 /// the shot or the model is found before a word is spoken.
-fn record(ctx: &Context, shot: Shot) -> Result<String, String> {
+fn record(ctx: &Context, shot: Shot, into: &str) -> Result<String, String> {
     if !cfg!(target_os = "macos") {
         return Err("rec is for macOS only; plc voice file is not".into());
     }
@@ -113,12 +130,102 @@ fn record(ctx: &Context, shot: Shot) -> Result<String, String> {
     let input = ctx.setting("input")?.unwrap_or(":0".to_string());
     let name = Local::now().format("%Y-%m-%dT%H.%M.%S.wav").to_string();
     let wav = state_dir(ctx)?.join(name);
-    eprintln!("Opening the microphone…");
-    let ready = || eprintln!("Recording. Enter stops.");
+    let mut screen = Screen::open(into)?;
     keep(&wav, || {
-        Ffmpeg::default().record(&input, &wav, io::stdin(), ready)?;
-        leave(ctx, shot, &engine.hear(&wav)?)
+        let said = screen.listen(engine, &input, &wav);
+        let left = said.and_then(|text| leave(ctx, shot, &text));
+        screen.end(left.is_ok());
+        left
     })
+}
+
+/// The bar over one recording, and what it last showed.
+struct Screen<'a> {
+    bar: Bar,
+    into: &'a str,
+    seconds: usize,
+    text: String,
+}
+
+impl Screen<'_> {
+    fn open(into: &str) -> Result<Screen<'_>, String> {
+        let bar = Bar::open().map_err(terminal)?;
+        Ok(Screen { bar, into, seconds: 0, text: String::new() })
+    }
+
+    /// Record `input` into `wav`, and return what the whole of it says: the
+    /// text shown meanwhile is a guess, never what is kept.
+    fn listen(
+        &mut self,
+        engine: Engine,
+        input: &str,
+        wav: &Path,
+    ) -> Result<String, String> {
+        let mut recording = Ffmpeg::default().record(input, wav)?;
+        let live = Live::start(engine, recording.heard.clone());
+        let key = self.watch(&mut recording, &live)?;
+        recording.stop()?;
+        if key == Some(Key::Cancel) {
+            return Err("cancelled".into());
+        }
+        self.show(Stage::Transcribing, "", &self.text.clone(), &[])?;
+        let mut ears = live.finish()?;
+        self.text = ears.hear(&audio::samples(wav)?)?;
+        Ok(self.text.clone())
+    }
+
+    /// Show what is heard until a key, or until the recorder ends.
+    fn watch(
+        &mut self,
+        recording: &mut Recording,
+        live: &Live,
+    ) -> Result<Option<Key>, String> {
+        loop {
+            let heard = &recording.heard;
+            let (settled, tail) = live.guess().parts();
+            self.text = format!("{settled} {tail}");
+            self.seconds = heard.len() / RATE as usize;
+            let stage = match heard.len() {
+                0 => Stage::Opening,
+                _ => Stage::Recording,
+            };
+            self.show(stage, &settled, &tail, &heard.levels::<8>())?;
+            let event = self.bar.event(FRAME).map_err(terminal)?;
+            let key = event.as_ref().and_then(Key::of);
+            if key.is_some() || recording.ended()? {
+                return Ok(key);
+            }
+        }
+    }
+
+    fn end(&mut self, saved: bool) {
+        let stage = if saved { Stage::Saved } else { Stage::Failed };
+        // The note is what counts, and it is settled by now.
+        let _ = self.show(stage, &self.text.clone(), "", &[]);
+    }
+
+    fn show(
+        &mut self,
+        stage: Stage,
+        settled: &str,
+        tail: &str,
+        levels: &[f32],
+    ) -> Result<(), String> {
+        let silent = stage == Stage::Recording
+            && settled.is_empty()
+            && tail.is_empty();
+        let view = View {
+            text: settled,
+            dim: if silent { "speak…" } else { tail },
+            status: status::line(stage, self.seconds, levels, self.into),
+            keys: stage.keys(),
+        };
+        self.bar.draw(&view).map_err(terminal)
+    }
+}
+
+fn terminal(e: io::Error) -> String {
+    format!("terminal: {e}")
 }
 
 /// Leave the speech in the file at `path`, which stays as it is, as `shot`.
@@ -132,7 +239,8 @@ fn transcribe(
     let name = format!("file-{}.wav", std::process::id());
     let wav = Temp(state_dir(ctx)?.join(name));
     Ffmpeg::default().convert(path, &wav.0)?;
-    leave(ctx, shot, &engine.hear(&wav.0)?)
+    let samples = audio::samples(&wav.0)?;
+    leave(ctx, shot, &engine.load()?.hear(&samples)?)
 }
 
 fn state_dir(ctx: &Context) -> Result<PathBuf, String> {

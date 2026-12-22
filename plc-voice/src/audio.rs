@@ -2,12 +2,11 @@
 //! the engine hears.
 
 use std::fs;
-use std::io::{self, BufRead as _, BufReader, Read, Write as _};
+use std::io::{self, Read, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::mpsc::{channel, RecvTimeoutError};
+use std::process::{Child, ChildStderr, Command, ExitStatus, Stdio};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::Duration;
 
 /// The rate the engine hears, in samples a second.
 pub const RATE: u32 = 16_000;
@@ -31,32 +30,29 @@ impl Drop for Temp {
 }
 
 impl Ffmpeg {
-    /// Record the device `input` into `wav` until `stop` has a line, or
-    /// ends. `ready` is called once sound comes in: a microphone takes a
-    /// moment to open, and what is said before that is lost.
-    pub fn record<S, R>(
+    /// Start recording the device `input` into `wav`. The same sound is
+    /// heard as it comes in, for whoever can't wait for the file.
+    pub fn record(
         &self,
         input: &str,
         wav: &Path,
-        stop: S,
-        ready: R,
-    ) -> Result<(), String>
-    where
-        S: Read + Send + 'static,
-        R: FnOnce() + Send + 'static,
-    {
+    ) -> Result<Recording, String> {
+        let rate = RATE.to_string();
         let mut command = self.command();
         command
             .args(["-f", "avfoundation", "-i", input])
-            .args(["-progress", "pipe:1", "-stats_period", "0.1"])
+            .args(["-ac", "1", "-ar", &rate, "-f", "s16le"])
+            .args(["-flush_packets", "1", "pipe:1"])
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped());
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         let mut child = self.spawn(into_wav(&mut command, wav))?;
-        let progress = child.stdout.take().expect("piped");
-        thread::spawn(move || watch(progress, ready));
-        let status = until(&mut child, stop)
-            .map_err(|e| format!("recording: {e}"))?;
-        done(status, "record")
+        let sound = child.stdout.take().expect("piped");
+        let errors = child.stderr.take();
+        let heard = Heard::default();
+        let into = heard.clone();
+        thread::spawn(move || into.fill(sound));
+        Ok(Recording { child, errors, heard })
     }
 
     /// Convert the sound of `from` into `wav`.
@@ -97,45 +93,104 @@ fn into_wav<'a>(command: &'a mut Command, wav: &Path) -> &'a mut Command {
         .arg(wav)
 }
 
-/// Read ffmpeg's `key=value` progress to its end, calling `ready` at the
-/// first sound written.
-fn watch(progress: impl Read, ready: impl FnOnce()) {
-    let mut ready = Some(ready);
-    for line in BufReader::new(progress).lines().map_while(Result::ok) {
-        let time = line.strip_prefix("out_time_us=");
-        if time.and_then(|t| t.parse().ok()).is_some_and(|t: i64| t > 0) {
-            if let Some(ready) = ready.take() {
-                ready();
+/// The sound that has come in so far, shared with the thread reading it.
+#[derive(Clone, Default)]
+pub struct Heard(Arc<Mutex<Vec<f32>>>);
+
+impl Heard {
+    pub fn len(&self) -> usize {
+        self.lock().len()
+    }
+
+    pub fn all(&self) -> Vec<f32> {
+        self.lock().clone()
+    }
+
+    /// How loud each of the last `N` tenths of a second was, in [0, 1].
+    pub fn levels<const N: usize>(&self) -> [f32; N] {
+        const TENTH: usize = RATE as usize / 10;
+        let samples = self.lock();
+        let mut levels = [0.0; N];
+        let ends = levels.iter_mut().rev();
+        for (level, tenth) in ends.zip(samples.rchunks_exact(TENTH)) {
+            *level = loudness(tenth);
+        }
+        levels
+    }
+
+    fn fill(&self, mut sound: impl Read) {
+        let mut buf = [0; 4096];
+        let mut odd = None;
+        loop {
+            let n = match sound.read(&mut buf) {
+                Ok(0) => return,
+                Ok(n) => n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(_) => return,
+            };
+            let mut samples = self.lock();
+            for &byte in &buf[..n] {
+                match odd.take() {
+                    None => odd = Some(byte),
+                    Some(low) => {
+                        let s = i16::from_le_bytes([low, byte]);
+                        samples.push(f32::from(s) / 32768.0);
+                    }
+                }
             }
         }
     }
+
+    fn lock(&self) -> MutexGuard<'_, Vec<f32>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
-/// Wait for `stop` and have `child` finish its file, or for `child` to end
-/// by itself, as it does when it can't open the device.
-fn until(
-    child: &mut Child,
-    stop: impl Read + Send + 'static,
-) -> io::Result<ExitStatus> {
-    let (tell, told) = channel();
-    thread::spawn(move || {
-        let _ = BufReader::new(stop).read_line(&mut String::new());
-        let _ = tell.send(());
-    });
-    loop {
-        if let Some(status) = child.try_wait()? {
-            return Ok(status);
-        }
-        match told.recv_timeout(Duration::from_millis(50)) {
-            Err(RecvTimeoutError::Timeout) => continue,
-            _ => break,
-        }
+/// From 0 at -60 dB, a quiet room, to 1 at -15 dB, speech up close.
+fn loudness(samples: &[f32]) -> f32 {
+    let power = samples.iter().map(|s| s * s).sum::<f32>();
+    let db = 10.0 * (power / samples.len() as f32).log10();
+    ((db + 60.0) / 45.0).clamp(0.0, 1.0)
+}
+
+/// A recording under way; dropped before `stop`, it is cut off.
+pub struct Recording {
+    child: Child,
+    errors: Option<ChildStderr>,
+    pub heard: Heard,
+}
+
+impl Recording {
+    /// Whether it ended by itself, as when the device can't be opened.
+    pub fn ended(&mut self) -> Result<bool, String> {
+        let status = self.child.try_wait();
+        Ok(status.map_err(|e| format!("recording: {e}"))?.is_some())
     }
-    if let Some(mut stdin) = child.stdin.take() {
-        // It may have ended meanwhile; its status tells.
-        let _ = stdin.write_all(b"q");
+
+    /// Have the file finished, and wait for it.
+    pub fn stop(mut self) -> Result<(), String> {
+        if let Some(mut stdin) = self.child.stdin.take() {
+            // It may have ended meanwhile; its status tells.
+            let _ = stdin.write_all(b"q");
+        }
+        let mut why = String::new();
+        if let Some(mut errors) = self.errors.take() {
+            let _ = errors.read_to_string(&mut why);
+        }
+        let status =
+            self.child.wait().map_err(|e| format!("recording: {e}"))?;
+        done(status, "record").map_err(|e| match why.trim() {
+            "" => e,
+            why => format!("{e}: {why}"),
+        })
     }
-    child.wait()
+}
+
+impl Drop for Recording {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
 }
 
 fn done(status: ExitStatus, what: &str) -> Result<(), String> {
@@ -163,7 +218,7 @@ pub fn samples(wav: &Path) -> Result<Vec<f32>, String> {
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use super::*;
 
@@ -196,37 +251,50 @@ mod tests {
     }
 
     #[test]
-    fn a_line_stops_the_recording_once_ready() {
+    fn a_recording_is_heard_and_written_until_stopped() {
         let dir = Dir::new("record");
         let wav = dir.0.join("a.wav");
         let ffmpeg = dir.ffmpeg(
-            "echo out_time_us=N/A; echo out_time_us=0\n\
-             echo out_time_us=100; echo out_time_us=200\n\
+            "printf '\\000\\100\\000\\200'\n\
              echo \"$*\" > \"$out\"; head -c 1 >> \"$out\"",
         );
-        let (stop, enter) = io::pipe().unwrap();
-        let ready = move || {
-            let mut enter = enter;
-            enter.write_all(b"\n").unwrap();
-        };
-        ffmpeg.record(":0", &wav, stop, ready).unwrap();
+        let mut recording = ffmpeg.record(":0", &wav).unwrap();
+        let start = Instant::now();
+        while recording.heard.len() < 2 {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(recording.heard.all(), [0.5, -1.0]);
+        assert_eq!(recording.ended(), Ok(false));
+        recording.stop().unwrap();
         let wrote = fs::read_to_string(&wav).unwrap();
         assert!(wrote.contains("-f avfoundation -i :0 "), "{wrote}");
-        assert!(wrote.contains("-ac 1 -ar 16000 "), "{wrote}");
+        assert!(wrote.contains("-f s16le -flush_packets 1 pipe:1 "));
         assert!(wrote.ends_with("a.wav\nq"), "{wrote}");
     }
 
     #[test]
-    fn a_recorder_that_ends_is_not_waited_for() {
+    fn a_recorder_that_ends_says_why() {
         let dir = Dir::new("ends");
-        let ffmpeg = dir.ffmpeg("exit 1");
-        let (stop, _enter) = io::pipe().unwrap();
+        let ffmpeg = dir.ffmpeg("echo no such device >&2; exit 1");
         let wav = dir.0.join("a.wav");
+        let mut recording = ffmpeg.record(":0", &wav).unwrap();
         let start = Instant::now();
-        let ready = || panic!("no sound came in");
-        let err = ffmpeg.record(":0", &wav, stop, ready).unwrap_err();
-        assert_eq!(err, "ffmpeg could not record");
-        assert!(start.elapsed() < Duration::from_secs(5));
+        while !recording.ended().unwrap() {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            thread::sleep(Duration::from_millis(5));
+        }
+        let err = recording.stop().unwrap_err();
+        assert_eq!(err, "ffmpeg could not record: no such device");
+    }
+
+    #[test]
+    fn levels_are_of_the_last_moments() {
+        let heard = Heard::default();
+        assert_eq!(heard.levels(), [0.0; 3]);
+        let loud = [0xff, 0x3f].repeat(1600);
+        heard.fill(&[vec![0; 3200], loud].concat()[..]);
+        assert_eq!(heard.levels(), [0.0, 0.0, 1.0]);
     }
 
     #[test]

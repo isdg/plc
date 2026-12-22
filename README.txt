@@ -646,12 +646,18 @@ note's path. The text is a block as plc shot makes one, signed voice rather
 than isg, so what you said can be told from what you typed:
 
     > plc voice rec -x call
-    Opening the microphone…
-    Recording. Enter stops.
+    ────────────────────────────────────────────────────────────────────────
+    > позвонить Анне насчёт договора
+    ────────────────────────────────────────────────────────────────────────
+      ● 0:04  ▂▅▇▃▁▂▆▄   daily · voice+call       enter save · esc cancel
 
     voice+call 2026-12-22 14:03:05 +0100
 
     Позвонить Анне насчёт договора.
+
+The text in the bar is a guess at what you have said so far, its last words
+dim while they may still change. Enter transcribes the whole recording
+again, and only that goes in the note. Esc leaves no note.
 
     rec                 record until Enter, then transcribe it (macOS)
     file PATH           transcribe a recording, which stays as it is
@@ -681,7 +687,7 @@ and in .plcrc:
   - The model is GigaAM v4, 255 MB. Any speech model transcribe.cpp runs
     will do: https://github.com/handy-computer/transcribe.cpp
   - A recording is deleted once its note is written. If anything fails, or
-    you press Ctrl-C, it stays in ~/.plc/<vault>/voice.
+    you press Esc or Ctrl-C, it stays in ~/.plc/<vault>/voice.
   - With no speech, or no text, it fails and writes nothing.
 
 -------------------------------------------------------------------------------

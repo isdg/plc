@@ -1,12 +1,10 @@
 //! The speech model: samples in, text out. The one place that knows which
 //! library runs it.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use plc_plugin::{expand_tilde, Context};
-use transcribe_cpp::{disable_logging, Error, Model, RunOptions};
-
-use crate::audio;
+use transcribe_cpp::{disable_logging, Model, RunOptions, Session};
 
 const MODEL: &str = "gigaam-v4-e2e-rnnt-Q8_0.gguf";
 const FROM: &str = "https://huggingface.co/handy-computer/\
@@ -34,21 +32,32 @@ impl Engine {
         Ok(Engine(path))
     }
 
-    /// The speech in `wav`, as one paragraph; empty when there is none.
-    pub fn hear(&self, wav: &Path) -> Result<String, String> {
-        let samples = audio::samples(wav)?;
+    /// The model, loaded: it can hear any number of recordings.
+    pub fn load(&self) -> Result<Ears, String> {
+        disable_logging();
+        let session = Model::load(&self.0).and_then(|m| m.session());
+        let model = self.0.display().to_string();
+        match session {
+            Ok(session) => Ok(Ears { session, model }),
+            Err(e) => Err(format!("{model}: {e}")),
+        }
+    }
+}
+
+/// A loaded speech model.
+pub struct Ears {
+    session: Session,
+    model: String,
+}
+
+impl Ears {
+    /// The speech in `samples`, as one paragraph; empty when there is none.
+    pub fn hear(&mut self, samples: &[f32]) -> Result<String, String> {
         if samples.is_empty() {
             return Ok(String::new());
         }
-        disable_logging();
-        let text = self
-            .run(&samples)
-            .map_err(|e| format!("{}: {e}", self.0.display()))?;
+        let heard = self.session.run(samples, &RunOptions::default());
+        let text = heard.map_err(|e| format!("{}: {e}", self.model))?.text;
         Ok(text.split_whitespace().collect::<Vec<_>>().join(" "))
-    }
-
-    fn run(&self, samples: &[f32]) -> Result<String, Error> {
-        let mut session = Model::load(&self.0)?.session()?;
-        Ok(session.run(samples, &RunOptions::default())?.text)
     }
 }
