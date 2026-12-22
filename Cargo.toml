@@ -5,6 +5,7 @@ members = [
     "plc-orphans",
     "plc-lsp",
     "plc-plugin",
+    "plc-voice",
     "plc",
 ]
 

@@ -9,7 +9,9 @@
       forAll = f: nixpkgs.lib.genAttrs systems
         (system: f nixpkgs.legacyPackages.${system});
       cargo = builtins.fromTOML (builtins.readFile ./Cargo.toml);
-      crates = [ "-p" "plc" "-p" "plc-lsp" ];
+      crates = [
+        "-p" "plc" "-p" "plc-lsp" "-p" "plc-plugin" "-p" "plc-voice"
+      ];
     in
     {
       packages = forAll (pkgs: {

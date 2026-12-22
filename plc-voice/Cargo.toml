@@ -1,0 +1,15 @@
+[package]
+name = "plc-voice"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "plc-voice"
+path = "src/main.rs"
+
+[dependencies]
+plc-plugin.workspace = true
+clap.workspace = true
+
+[dev-dependencies]
+plc-core.workspace = true

@@ -579,6 +579,30 @@ adds a command by itself:
     settings in .plcrc that no enabled plugin reads.
 
 -------------------------------------------------------------------------------
+PLC VOICE
+-------------------------------------------------------------------------------
+
+Usage: plc voice [-w] [-x TEXT] [-t TAG]
+
+A plugin, in this repo: it leaves the text on stdin in today's note, such as
+a transcript. The text is a block as plc shot makes one, signed voice rather
+than isg, so what you said can be told from what you typed:
+
+    > cargo install --path plc-voice && plc plugin enable voice
+    > transcribe memo.wav | plc voice -x call
+
+    voice+call 2026-12-22 14:03:05 +0100
+
+    ring Anna about the lease
+
+    -w, --weekly        go to this week's note rather than today's
+    -x, --postfix TEXT  add +TEXT to the signature; ledger is refused, as a
+                        +ledger note is a file of its own
+    -t, --tag TAG       put a [[TAG]] line above the text
+
+It prints the note's path. With no text it fails and writes nothing.
+
+-------------------------------------------------------------------------------
 WRITING A PLUGIN
 -------------------------------------------------------------------------------
 
