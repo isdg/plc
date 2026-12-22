@@ -27,6 +27,7 @@ are shared across every note type — including ledgers.
     plc ledger     plain-text double-entry ledger (alias: plc lr)
     plc doctor     check vault health and propose repairs
     plc config     show the vault, notes dir, category or note kind paths
+    plc plugin     turn plugins, commands of their own, on and off
 
 
 -------------------------------------------------------------------------------
@@ -78,6 +79,7 @@ Editors and scripts that need the absolute path can ask plc for it:
                               # after its root: last-transactions, and
                               # last-todo, last-isg, last-shot and
                               # last-weekly-shot, the note each used last
+      .plugins/               # links to the plugins you enabled
 
 .plcrc is "key = value" lines with # comments. plc ignores (and plc doctor
 reports) any key but these:
@@ -87,6 +89,7 @@ reports) any key but these:
                               # when relative (default: notes/triage)
     week_start = saturday     # the day weekly and todo notes start a week
                               # on: mon … sun, or in full (default: monday)
+    <plugin>.<key> = …        # a setting of an enabled plugin
 
 plc never writes .plcrc, so it can be a link into your dotfiles. What travels with a vault
 stays inside it, in <vault>/.plc/ (see THE VAULT).
@@ -550,6 +553,61 @@ the vault:
     > plc config
     > cd "$(plc config notes)"
     > cd "$(plc config cats | fzf)"
+
+-------------------------------------------------------------------------------
+PLC PLUGIN
+-------------------------------------------------------------------------------
+
+Usage: plc plugin [enable NAME|PATH | disable NAME]
+
+A plugin adds a command: plc NAME runs its binary, plc-NAME, with the rest
+of the arguments, as if it were built in. It is off until you enable it,
+once per machine, so a binary that happens to be named plc-something never
+adds a command by itself:
+
+    > plc plugin enable voice             # plc-voice on PATH
+    > plc plugin enable ./bin/plc-voice   # or one elsewhere
+    > plc plugin disable voice            # its binary stays
+    > plc plugin
+      voice  enabled    ~/.cargo/bin/plc-voice
+      mail   available  ~/.cargo/bin/plc-mail
+
+  - An enabled plugin is a link in ~/.plc/.plugins to the path it was found
+    at, so installing it again there needs no second enable.
+  - The commands of plc itself always win: a plugin can't take their names.
+  - One whose binary is gone is listed as broken; plc doctor reports it, and
+    settings in .plcrc that no enabled plugin reads.
+
+-------------------------------------------------------------------------------
+WRITING A PLUGIN
+-------------------------------------------------------------------------------
+
+A plugin is a Rust binary named plc-NAME, in this repo or in its own, over
+the plc-plugin crate:
+
+    [dependencies]
+    plc-plugin = { git = "https://github.com/isdg/plc" }
+
+It takes shots through the context it is given, which find the vault, stamp
+and record them as plc shot does:
+
+```rust
+fn main() -> std::process::ExitCode {
+    plc_plugin::run("jot", |ctx| {
+        let shot = plc_plugin::Shot::daily().text("hello").postfix("jot");
+        Ok(ctx.shot(&shot)?.display().to_string())
+    })
+}
+```
+
+What it returns is printed on stdout, an error on stderr with exit code 1.
+ctx also gives it the vault's root, its own settings (jot.KEY in .plcrc) and
+a dir for its state on this machine, ~/.plc/<vault>/jot.
+plc-plugin/examples/plc-jot.rs is a whole plugin.
+
+The arguments, the terminal and stdin are the plugin's own. plc adds only
+PLC_PLUGIN_API, the version of what they share: a plugin built for another
+version writes nothing and asks to be rebuilt.
 
 -------------------------------------------------------------------------------
 HOW IT RUNS DAY TO DAY

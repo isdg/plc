@@ -17,7 +17,7 @@ plc-core = { path = "plc-core" }
 plc-plugin = { path = "plc-plugin" }
 walkdir = "2"
 sha2 = "0.10"
-clap = { version = "4", features = ["derive"] }
+clap = { version = "4", features = ["derive", "string"] }
 anstream = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 tower-lsp = "0.20"

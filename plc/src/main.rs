@@ -8,10 +8,13 @@
 mod cmd;
 mod note;
 
+use std::env;
+use std::ffi::OsString;
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
-use plc_core::{cli, settings, vault as config};
+use clap::error::{ContextKind, ContextValue};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
+use plc_core::{cli, rc, settings, vault as config};
 
 use config::Palace;
 use note::NoteArgs;
@@ -62,10 +65,57 @@ enum Cmd {
     Config(cmd::config::ConfigArgs),
     /// Scaffold the canonical vault directory tree.
     Init(cmd::init::InitArgs),
+    /// List plugins, and turn them on and off.
+    Plugin(cmd::plugin::PluginArgs),
+}
+
+/// The names plc itself answers to, aliases and `help` included.
+fn builtins() -> Vec<String> {
+    let names = |cmd: &clap::Command| {
+        let aliases = cmd.get_all_aliases().map(str::to_string);
+        aliases.chain([cmd.get_name().to_string()]).collect::<Vec<_>>()
+    };
+    let cli = Cli::command();
+    let own = cli.get_subcommands().flat_map(names);
+    own.chain(["help".to_string()]).collect()
+}
+
+/// Parse plc's arguments, with the enabled plugins among its commands so
+/// that help and typo suggestions name them.
+fn parse() -> Cli {
+    let builtins = builtins();
+    let plugins = cmd::plugin::enabled()
+        .into_iter()
+        .filter(|plugin| !builtins.contains(&plugin.name))
+        .map(|plugin| {
+            let about = format!("Plugin {}", rc::tilde(&plugin.path));
+            clap::Command::new(plugin.name).about(about)
+        });
+    let matches = Cli::command().subcommands(plugins).try_get_matches();
+    match matches.and_then(|m| Cli::from_arg_matches(&m)) {
+        Ok(cli) => cli,
+        Err(e) => {
+            let code = e.exit_code();
+            let _ = e.print();
+            if let Some(ContextValue::String(name)) =
+                e.get(ContextKind::InvalidSubcommand)
+            {
+                if cmd::plugin::is_available(name) {
+                    let run = format!("plc plugin enable {name}");
+                    eprintln!("\n{name} is a plugin, run: {run}");
+                }
+            }
+            std::process::exit(code)
+        }
+    }
 }
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let args: Vec<OsString> = env::args_os().skip(1).collect();
+    if let Some(e) = cmd::plugin::dispatch(&args) {
+        return cli::finish(Err(format!("plc: {e}")));
+    }
+    let cli = parse();
 
     // A postfix ends up in a filename, and a tag in a `[[…]]` wikilink, so
     // validate both before they reach the note layer.
@@ -106,6 +156,7 @@ fn main() -> ExitCode {
         Cmd::Doctor(args) => cmd::doctor::run(args),
         Cmd::Config(args) => cmd::config::run(args),
         Cmd::Init(args) => cmd::init::run(args),
+        Cmd::Plugin(args) => cmd::plugin::run(args),
     };
 
     cli::finish(result)

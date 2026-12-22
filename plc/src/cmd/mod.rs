@@ -14,6 +14,7 @@ pub mod isg;
 pub mod links;
 pub mod murmur;
 pub mod orphans;
+pub mod plugin;
 pub mod shot;
 pub mod stat;
 pub mod todo;
