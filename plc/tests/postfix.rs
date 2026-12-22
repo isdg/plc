@@ -59,16 +59,21 @@ fn a_postfix_folds_into_the_daily_note() {
 }
 
 #[test]
-fn an_empty_block_is_reused_and_a_written_one_is_not() {
+fn an_empty_block_is_replaced_and_a_written_one_is_not() {
     let home = with_daily("postfix-again");
     daily(&home, &["-x", "r"]);
-    let once = added(&home);
+    let path = home.path(&format!("{DIR}/2026-11-10.md"));
+    let text = fs::read_to_string(&path).unwrap();
+    let (head, clock) = text.trim_end().rsplit_once(" *").unwrap().0
+        .split_at(text.rfind("r 20").unwrap() + "r 2026-11-10 ".len());
+    let stale = format!("{head}00:00:00{} *\n\n", &clock[8..]);
+    fs::write(&path, &stale).unwrap();
     daily(&home, &["-x", "r"]);
-    assert_eq!(added(&home), once);
+    assert_eq!(added(&home).matches("\nr 20").count(), 1);
+    assert_ne!(fs::read_to_string(&path).unwrap(), stale);
     daily(&home, &["-x", "r", "-t", "pr"]);
     assert_eq!(added(&home).matches("\nr 20").count(), 2);
 
-    let path = home.path(&format!("{DIR}/2026-11-10.md"));
     let mut text = fs::read_to_string(&path).unwrap();
     text.push_str("abc\n");
     fs::write(&path, text).unwrap();
@@ -110,7 +115,8 @@ fn with_no_daily_note_one_is_seeded_for_the_block() {
         assert_eq!(lines[1..4], ["", "[[daily]]", ""]);
         assert_eq!(lines[5..], ["", "[[pr]]"]);
         daily(&home, &["-x", "r", "-t", "pr"]);
-        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        let again = fs::read_to_string(&path).unwrap();
+        assert_eq!(again.lines().count(), lines.len(), "{again}");
     };
     seed(false);
     seed(true);

@@ -174,19 +174,37 @@ pub fn ensure_dated(
     let Some(plain) = fold_target(root, subdir, filename, new) else {
         return ensure_note(root, subdir, filename, tag, marker, SIGNATURE);
     };
-    let (text, mut add) = if is_blank(&plain) {
-        fs::create_dir_all(root.join(subdir))?;
-        let stamp = marked(stamp_with(SIGNATURE, None), marker);
-        let seed = body_with_tags(&stamp, tag, None);
-        (seed.clone(), seed)
-    } else {
-        (fs::read_to_string(&plain)?, String::new())
-    };
+    let stamp = marked(stamp_with(SIGNATURE, None), marker);
+    let seed = body_with_tags(&stamp, tag, None);
+    leave_block(&plain, &seed, marker)?;
+    Ok(plain)
+}
+
+/// End `note`, holding `seed` first when blank, in a block of the run: its
+/// stamp, a blank line, the `--tag` link. It replaces the same block left
+/// empty there, whose time is stale.
+fn leave_block(
+    note: &Path,
+    seed: &str,
+    marker: Option<&str>,
+) -> std::io::Result<()> {
     let stamp = stamp_with(run_postfix().unwrap_or(SIGNATURE), None);
     let stamp = marked(stamp, marker);
     let tags: Vec<String> =
         run_tag().into_iter().map(|t| format!("[[{t}]]")).collect();
-    if !ends_open(&text, &stamp, &tags) {
+    let mut block = format!("{stamp}\n\n");
+    tags.iter().for_each(|t| block.push_str(&format!("{t}\n")));
+
+    if is_blank(note) {
+        if let Some(dir) = note.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        block = format!("{seed}\n{block}");
+    } else {
+        let text = fs::read_to_string(note)?;
+        if let Some(at) = open_block(&text, &stamp, &tags) {
+            return fs::write(note, format!("{}{block}", &text[..at]));
+        }
         let lead = if text.ends_with("\n\n") {
             ""
         } else if text.ends_with('\n') {
@@ -194,26 +212,30 @@ pub fn ensure_dated(
         } else {
             "\n\n"
         };
-        add.push_str(&format!("{lead}{stamp}\n\n"));
-        tags.iter().for_each(|t| add.push_str(&format!("{t}\n")));
-        let mut file =
-            OpenOptions::new().create(true).append(true).open(&plain)?;
-        file.write_all(add.as_bytes())?;
+        block.insert_str(0, lead);
     }
-    Ok(plain)
+    let mut file = OpenOptions::new().create(true).append(true).open(note)?;
+    file.write_all(block.as_bytes())
 }
 
-/// Whether `text` ends in a block `stamp` would open that is still empty:
-/// a stamp line of its signature, day and marker, then only `tags`.
-fn ends_open(text: &str, stamp: &str, tags: &[String]) -> bool {
-    let lines: Vec<&str> = text.lines().collect();
-    let Some(at) = lines.iter().rposition(|l| notes::stamp(l).is_some())
-    else {
-        return false;
-    };
-    let rest = lines[at + 1..].iter().map(|l| l.trim());
-    let rest: Vec<&str> = rest.filter(|l| !l.is_empty()).collect();
-    stamp_key(lines[at]) == stamp_key(stamp) && rest == tags
+/// Where the block `stamp` would open starts, when `text` ends in one still
+/// empty: a stamp line of its signature, day and marker, then only `tags`.
+/// The first line is the note's own header, never a block.
+fn open_block(text: &str, stamp: &str, tags: &[String]) -> Option<usize> {
+    let mut end = text.len();
+    let mut rest = Vec::new();
+    for line in text.split_inclusive('\n').rev() {
+        end -= line.len();
+        if notes::stamp(line).is_some() {
+            rest.reverse();
+            let same = stamp_key(line) == stamp_key(stamp);
+            return (end > 0 && same && rest == tags).then_some(end);
+        }
+        if !line.trim().is_empty() {
+            rest.push(line.trim());
+        }
+    }
+    None
 }
 
 /// A stamp line less its time: signature, date and what follows the zone.

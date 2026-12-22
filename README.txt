@@ -124,8 +124,8 @@ is led by TEXT alone, and the note's path is printed:
 
     [[TAG]]                    # with -t only
 
-Each run appends a fresh block, so plc stat dates its text, unless the
-note already ends in the same block, still empty. To keep the text in a
+Each run appends a fresh block, so plc stat dates its text; the same
+block left empty at the note's end is replaced. To keep the text in a
 note of its own, add -n:
 
     -n, --new            with -x, make …+TEXT.md (daily and weekly only)
