@@ -1,0 +1,640 @@
+//! Create-or-keep a note file and return its path.
+//!
+//! Ports the file half of `_palace_note` (palace.zsh): make the parent
+//! directory, and when the note is absent or empty seed a header of the form
+//!
+//! ```text
+//! isg 2026-06-20 14:03:11 +0200
+//!
+//! [[daily]]
+//! ```
+//!
+//! The editor is intentionally *not* launched here — `plc` prints the path
+//! and the zsh wrapper opens it with `$EDITOR`.
+
+use std::fs;
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use chrono::Local;
+use crate::vault::Palace;
+use crate::{fold_name, notes};
+
+/// Default stamp prefix — the author's handle, used by every note type except
+/// `isg` notes (which lead with their own index, e.g. `isg20`).
+pub const SIGNATURE: &str = "isg";
+
+/// What a run adds to the notes it writes: a postfix, which joins their file
+/// names and stamps, and an extra `[[tag]]` line. The default adds nothing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NoteOpts {
+    postfix: Option<String>,
+    tag: Option<String>,
+}
+
+impl NoteOpts {
+    /// Check and clean both, so they fit a file name and a `[[…]]` link.
+    pub fn new(
+        postfix: Option<String>,
+        tag: Option<String>,
+    ) -> Result<NoteOpts, String> {
+        let postfix = validate_postfix(postfix)?;
+        let tag = validate_tag(tag)?;
+        Ok(NoteOpts { postfix, tag })
+    }
+
+    /// `filename` with the postfix, if any, before the extension:
+    /// `2026-07-14T20.28.md` + `review` → `2026-07-14T20.28+review.md`.
+    pub fn filename(&self, filename: &str) -> String {
+        match &self.postfix {
+            Some(postfix) => postfixed(filename, postfix),
+            None => filename.to_string(),
+        }
+    }
+
+    /// Whether the postfix names a ledger, always a file of its own.
+    pub fn is_ledger(&self) -> bool {
+        let postfix = self.postfix.as_deref();
+        postfix.is_some_and(|p| p == "ledger" || p.ends_with("+ledger"))
+    }
+
+    /// The stamp line leading a seeded note: `<prefix> <local datetime>`,
+    /// e.g. `isg 2026-06-20 14:03:11 +0200`, its prefix joined by the
+    /// postfix like a filename stem (`isg+review`).
+    pub fn stamp_line(&self, prefix: &str) -> String {
+        stamp_with(prefix, self.postfix.as_deref())
+    }
+}
+
+/// Validate `--postfix`: trim it, turn each inner whitespace run into one
+/// `+`, and reject a blank value or one containing a path separator (it must
+/// stay a single filename component). `None` when the flag was absent.
+fn validate_postfix(postfix: Option<String>) -> Result<Option<String>, String> {
+    let Some(raw) = postfix else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("plc: --postfix must not be blank".to_string());
+    }
+    if trimmed.contains('/') || trimmed.contains(std::path::MAIN_SEPARATOR) {
+        return Err(format!("plc: --postfix must not contain a path separator: {trimmed}"));
+    }
+    Ok(Some(trimmed.split_whitespace().collect::<Vec<_>>().join("+")))
+}
+
+/// Validate `--tag`: trim it, and reject a blank value or one whose
+/// characters would break the `[[…]]` wikilink it is seeded into (brackets or
+/// a newline). Returns the cleaned tag (or `None` when the flag was absent).
+fn validate_tag(tag: Option<String>) -> Result<Option<String>, String> {
+    let Some(raw) = tag else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("plc: --tag must not be blank".to_string());
+    }
+    if trimmed.contains(['[', ']', '\n']) {
+        return Err(format!("plc: --tag must not contain brackets or newlines: {trimmed}"));
+    }
+    Ok(Some(trimmed.to_string()))
+}
+
+/// Insert `postfix` (joined with `+`) before the final `.ext` of `filename`,
+/// or at the end when there is no extension.
+fn postfixed(filename: &str, postfix: &str) -> String {
+    match filename.rsplit_once('.') {
+        Some((stem, ext)) => format!("{stem}+{postfix}.{ext}"),
+        None => format!("{filename}+{postfix}"),
+    }
+}
+
+/// The note of the vault at `root` to open instead of creating `target`:
+/// one named like it, as links match names, when `target` does not exist.
+/// Several are an error, since only one path can be opened.
+pub fn named_like(
+    root: &Path,
+    target: &Path,
+) -> Result<Option<PathBuf>, String> {
+    if target.exists() {
+        return Ok(None);
+    }
+    let name = |p: &Path| p.file_name()?.to_str().map(fold_name);
+    let want = name(target);
+    let mut found: Vec<PathBuf> =
+        notes::walk(root).filter(|p| name(p) == want).collect();
+    if found.len() < 2 {
+        return Ok(found.pop());
+    }
+    found.sort();
+    let shown: Vec<String> = found
+        .iter()
+        .map(|p| p.strip_prefix(root).unwrap_or(p).display().to_string())
+        .collect();
+    let n = found.len();
+    Err(format!("{n} notes share the name: {}", shown.join(", ")))
+}
+
+/// Ensure a note exists at `<root>/<subdir>/<filename>`, seeding the header
+/// (stamped with the current local time and the `[[tag]]` line) only when the
+/// file is absent or empty. Returns the note's path.
+///
+/// `stamp_prefix` leads the stamp line (`<prefix> <date>`): usually
+/// [`SIGNATURE`], but `isg` notes pass their basename so the header is
+/// self-identifying, e.g. `isg20 2026-06-22 14:03:11 +0200`. `marker` is an
+/// optional suffix appended to the stamp line — used to flag back-dated daily
+/// notes with `*`.
+pub fn ensure_note(
+    root: &Path,
+    subdir: &str,
+    filename: &str,
+    tag: &str,
+    marker: Option<&str>,
+    stamp_prefix: &str,
+    opts: &NoteOpts,
+) -> std::io::Result<PathBuf> {
+    let body = seed_body(stamp_prefix, tag, marker, opts);
+    ensure_file(root, subdir, filename, &body, opts)
+}
+
+/// [`ensure_note`] for a note named by hand: the name it was given
+/// (`filename` without `.md`) follows the tags, set off by a blank line.
+pub fn ensure_named_note(
+    root: &Path,
+    subdir: &str,
+    filename: &str,
+    tag: &str,
+    opts: &NoteOpts,
+) -> std::io::Result<PathBuf> {
+    let name = filename.strip_suffix(".md").unwrap_or(filename);
+    let body = format!("{}\n{name}\n", seed_body(SIGNATURE, tag, None, opts));
+    ensure_file(root, subdir, filename, &body, opts)
+}
+
+/// The plain note, `<root>/<subdir>/<filename>`, when the postfix goes
+/// into it as a block: not with `new`, nor when the postfixed note exists. A
+/// `+ledger` note is a ledger, never folded.
+fn fold_target(
+    root: &Path,
+    subdir: &str,
+    filename: &str,
+    new: bool,
+    opts: &NoteOpts,
+) -> Option<PathBuf> {
+    let dir = root.join(subdir);
+    let own = dir.join(postfixed(filename, opts.postfix.as_deref()?));
+    (!new && !opts.is_ledger() && !own.exists()).then(|| dir.join(filename))
+}
+
+/// [`ensure_note`] for a day's or week's note, but a postfix [`fold_target`]
+/// sends to the plain note, seeded first if need be, leaves a block there:
+/// a stamp led by the postfix alone, a blank line and the `--tag` link.
+/// Returns the note's path.
+pub fn ensure_dated(
+    root: &Path,
+    subdir: &str,
+    filename: &str,
+    tag: &str,
+    marker: Option<&str>,
+    new: bool,
+    opts: &NoteOpts,
+) -> std::io::Result<PathBuf> {
+    let Some(plain) = fold_target(root, subdir, filename, new, opts) else {
+        let sign = SIGNATURE;
+        return ensure_note(root, subdir, filename, tag, marker, sign, opts);
+    };
+    leave_block(&plain, tag, marker, None, opts)?;
+    Ok(plain)
+}
+
+/// End `note` in a block of its own: its stamp, a blank line, the `opts` tag
+/// link, then `text`. It replaces the same block left empty there, whose
+/// time is stale. A blank note is seeded first, tagged `tag`; with no
+/// postfix that header is stamped now, so it stands for the block's own.
+pub fn leave_block(
+    note: &Path,
+    tag: &str,
+    marker: Option<&str>,
+    text: Option<&str>,
+    opts: &NoteOpts,
+) -> std::io::Result<()> {
+    let stamp = stamp_with(opts.postfix.as_deref().unwrap_or(SIGNATURE), None);
+    let stamp = marked(stamp, marker);
+    let tags: Vec<String> =
+        opts.tag.iter().map(|t| format!("[[{t}]]")).collect();
+    let mut block = format!("{stamp}\n\n");
+    tags.iter().for_each(|t| block.push_str(&format!("{t}\n")));
+    if let Some(text) = text {
+        block.push_str(&format!("{text}\n"));
+    } else if tags.is_empty() {
+        // Typing starts on the last line, which is past a blank one.
+        block.push('\n');
+    }
+
+    if is_blank(note) {
+        if let Some(dir) = note.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        block = if opts.postfix.is_some() {
+            let header = marked(stamp_with(SIGNATURE, None), marker);
+            format!("{}\n{block}", body_with_tags(&header, tag, None))
+        } else {
+            let text = text.map(|t| format!("\n{t}\n")).unwrap_or_default();
+            body_with_tags(&stamp, tag, opts.tag.as_deref()) + &text
+        };
+    } else {
+        let held = fs::read_to_string(note)?;
+        if let Some(at) = open_block(&held, &stamp, &tags) {
+            return fs::write(note, format!("{}{block}", &held[..at]));
+        }
+        block.insert_str(0, gap(&held));
+    }
+    let mut file = OpenOptions::new().create(true).append(true).open(note)?;
+    file.write_all(block.as_bytes())
+}
+
+/// End `note`, which holds something, in `text` alone, under no stamp.
+pub fn append_text(note: &Path, text: &str) -> std::io::Result<()> {
+    let held = fs::read_to_string(note)?;
+    let mut file = OpenOptions::new().append(true).open(note)?;
+    file.write_all(format!("{}{text}\n", gap(&held)).as_bytes())
+}
+
+/// What sets off by a blank line the text appended to `held`.
+fn gap(held: &str) -> &'static str {
+    if held.ends_with("\n\n") {
+        ""
+    } else if held.ends_with('\n') {
+        "\n"
+    } else {
+        "\n\n"
+    }
+}
+
+/// Where the block `stamp` would open starts, when `text` ends in one still
+/// empty: a stamp line of its signature, day and marker, then only `tags`.
+/// The first line is the note's own header, never a block.
+fn open_block(text: &str, stamp: &str, tags: &[String]) -> Option<usize> {
+    let mut end = text.len();
+    let mut rest = Vec::new();
+    for line in text.split_inclusive('\n').rev() {
+        end -= line.len();
+        if notes::stamp(line).is_some() {
+            rest.reverse();
+            let same = stamp_key(line) == stamp_key(stamp);
+            return (end > 0 && same && rest == tags).then_some(end);
+        }
+        if !line.trim().is_empty() {
+            rest.push(line.trim());
+        }
+    }
+    None
+}
+
+/// A stamp line less its time: signature, date and what follows the zone.
+fn stamp_key(line: &str) -> (&str, &str, Vec<&str>) {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    (words[0], words[1], words[4..].to_vec())
+}
+
+/// Ensure a file exists at `<root>/<subdir>/<filename>`, writing `body` (making
+/// parent dirs as needed) only when the file is absent or empty. Returns its
+/// path. The body-agnostic core of [`ensure_note`]; used by commands that seed
+/// their own contents (e.g. `shot -i`).
+pub fn ensure_file(
+    root: &Path,
+    subdir: &str,
+    filename: &str,
+    body: &str,
+    opts: &NoteOpts,
+) -> std::io::Result<PathBuf> {
+    let dir = root.join(subdir);
+    fs::create_dir_all(&dir)?;
+    let note = dir.join(opts.filename(filename));
+
+    if is_blank(&note) {
+        fs::write(&note, body)?;
+    }
+    Ok(note)
+}
+
+/// Whether [`ensure_note`] *would* seed a new note here — i.e. the file is
+/// absent or empty — without creating anything (not even the parent directory).
+/// Returns the flag alongside the note's path. Used by `--check` flows that
+/// prompt in the shell before a note is actually created.
+pub fn would_create(
+    root: &Path,
+    subdir: &str,
+    filename: &str,
+    opts: &NoteOpts,
+) -> (bool, PathBuf) {
+    let note = root.join(subdir).join(opts.filename(filename));
+    (is_blank(&note), note)
+}
+
+/// [`would_create`] for the note [`ensure_dated`] resolves to.
+pub fn would_create_dated(
+    root: &Path,
+    subdir: &str,
+    filename: &str,
+    new: bool,
+    opts: &NoteOpts,
+) -> (bool, PathBuf) {
+    match fold_target(root, subdir, filename, new, opts) {
+        Some(plain) => (is_blank(&plain), plain),
+        None => would_create(root, subdir, filename, opts),
+    }
+}
+
+/// Absent or zero-length: zsh seeds on `[ ! -s "$note" ]`.
+fn is_blank(note: &Path) -> bool {
+    fs::metadata(note).map(|m| m.len() == 0).unwrap_or(true)
+}
+
+fn stamp_with(prefix: &str, postfix: Option<&str>) -> String {
+    let date = Local::now().format("%Y-%m-%d %H:%M:%S %z").to_string();
+    match postfix {
+        Some(postfix) => format!("{prefix}+{postfix} {date}"),
+        None => format!("{prefix} {date}"),
+    }
+}
+
+/// The seeded file contents: `<prefix> <date>[ <marker>]`, blank line, `[[tag]]`,
+/// plus a trailing `[[…]]` line when `opts` holds a tag.
+fn seed_body(
+    stamp_prefix: &str,
+    tag: &str,
+    marker: Option<&str>,
+    opts: &NoteOpts,
+) -> String {
+    let stamp = marked(opts.stamp_line(stamp_prefix), marker);
+    body_with_tags(&stamp, tag, opts.tag.as_deref())
+}
+
+/// `stamp` with `marker` after it, as a back-dated note is flagged.
+fn marked(stamp: String, marker: Option<&str>) -> String {
+    match marker {
+        Some(m) if !m.is_empty() => format!("{stamp} {m}"),
+        _ => stamp,
+    }
+}
+
+/// Assemble a seeded body: the stamp line, a blank line, the `[[tag]]`, and an
+/// optional extra `[[extra]]` line beneath it.
+fn body_with_tags(stamp: &str, tag: &str, extra: Option<&str>) -> String {
+    let mut body = format!("{stamp}\n\n[[{tag}]]\n");
+    if let Some(extra) = extra {
+        body.push_str(&format!("[[{extra}]]\n"));
+    }
+    body
+}
+
+/// Append `entry` (one line, or a multi-line block) to a tagged note, seeding the
+/// standard header when the file is absent or empty. Returns the note's path.
+///
+/// The *first* entry is separated from the seeded header block by a blank line;
+/// every later entry follows consecutively (no blank between them), even after a
+/// multi-line block whose last line is an indented continuation. Unlike
+/// [`ensure_note`], this writes body *content* — used by `plc ledger add` to record
+/// a transaction in one shot rather than opening an editor.
+pub fn append_line(
+    root: &Path,
+    subdir: &str,
+    filename: &str,
+    tag: &str,
+    entry: &str,
+) -> std::io::Result<PathBuf> {
+    let opts = NoteOpts::default();
+    let path =
+        ensure_note(root, subdir, filename, tag, None, SIGNATURE, &opts)?;
+    let content = fs::read_to_string(&path)?;
+
+    let mut suffix = String::new();
+    // Close an unterminated final line so the appended text starts fresh.
+    if !content.is_empty() && !content.ends_with('\n') {
+        suffix.push('\n');
+    }
+    // Separate the *first* entry from the header with one blank line; once any
+    // transaction (`$` head line) exists, keep entries adjacent. Checking for an
+    // existing `$` head — rather than the previous line — keeps blocks (whose
+    // last line is a memo/tag continuation) from triggering a spurious blank.
+    let has_entry = content.lines().any(|l| l.starts_with('$'));
+    let ends_blank = suffix.is_empty() && content.ends_with("\n\n");
+    if !content.is_empty() && !has_entry && !ends_blank {
+        suffix.push('\n');
+    }
+    suffix.push_str(entry);
+    suffix.push('\n');
+
+    let mut file = OpenOptions::new().append(true).open(&path)?;
+    file.write_all(suffix.as_bytes())?;
+    Ok(path)
+}
+
+/// The pointers to the note a command made or opened last.
+pub const LAST_ISG: &str = "last-isg";
+pub const LAST_SHOT: &str = "last-shot";
+pub const LAST_TODO: &str = "last-todo";
+pub const LAST_WEEKLY_SHOT: &str = "last-weekly-shot";
+
+/// Where the pointer `name` is kept: this machine's state for the vault,
+/// which nothing tracks, or the vault's `.plc` when it can have none. The
+/// pointers older plc kept in the vault move there first, all of them.
+pub fn pointer(palace: &Palace, name: &str) -> std::io::Result<PathBuf> {
+    let old = palace.plc_dir();
+    let Ok(dir) = palace.state_dir() else {
+        return Ok(old.join(name));
+    };
+    for name in [LAST_ISG, LAST_SHOT, LAST_TODO, LAST_WEEKLY_SHOT] {
+        let (from, to) = (old.join(name), dir.join(name));
+        if !from.is_file() {
+            continue;
+        }
+        if !to.exists() {
+            fs::create_dir_all(&dir)?;
+            fs::copy(&from, &to)?;
+        }
+        fs::remove_file(&from)?;
+    }
+    Ok(dir.join(name))
+}
+
+/// Read a pointer file's basename, trimming the trailing newline; `None` if
+/// the file is absent or blank. `todo` and `isg` keep their "last" note so.
+pub fn read_pointer(pointer: &Path) -> Option<String> {
+    let s = fs::read_to_string(pointer).ok()?;
+    let t = s.trim();
+    (!t.is_empty()).then(|| t.to_string())
+}
+
+/// Write a pointer file, creating its parent if needed.
+pub fn write_pointer(pointer: &Path, name: &str) -> std::io::Result<()> {
+    if let Some(parent) = pointer.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(pointer, format!("{name}\n"))
+}
+
+/// List `*.md` basenames in `dir`, newest-first (mtime desc, name asc on ties).
+/// Shared by the `murmur` and `isg` list/pick flows.
+pub fn list_md_by_recency(dir: &Path) -> std::io::Result<Vec<String>> {
+    let mut entries: Vec<(String, SystemTime)> = fs::read_dir(dir)?
+        .flatten()
+        .filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false))
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            if !name.ends_with(".md") {
+                return None;
+            }
+            let mtime = e.metadata().and_then(|m| m.modified()).unwrap_or(UNIX_EPOCH);
+            Some((name, mtime))
+        })
+        .collect();
+    Ok(order_by_recency(&mut entries))
+}
+
+/// Sort entries newest-first, breaking mtime ties by name ascending, and
+/// return just the names.
+fn order_by_recency(entries: &mut [(String, SystemTime)]) -> Vec<String> {
+    entries.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    entries.iter().map(|(n, _)| n.clone()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn t(secs: u64) -> SystemTime {
+        UNIX_EPOCH + Duration::from_secs(secs)
+    }
+
+    fn postfix(raw: &str) -> Result<Option<String>, String> {
+        validate_postfix(Some(raw.to_string()))
+    }
+
+    #[test]
+    fn each_inner_whitespace_run_becomes_one_plus() {
+        assert_eq!(postfix("code review"), Ok(Some("code+review".into())));
+        assert_eq!(postfix("a  b"), Ok(Some("a+b".into())));
+        assert_eq!(postfix("a \t\n b\nc"), Ok(Some("a+b+c".into())));
+    }
+
+    #[test]
+    fn outer_whitespace_is_trimmed() {
+        assert_eq!(postfix(" review "), Ok(Some("review".into())));
+    }
+
+    #[test]
+    fn blank_and_separators_are_refused() {
+        let blank = "plc: --postfix must not be blank";
+        assert_eq!(postfix(" \t"), Err(blank.into()));
+        assert!(postfix("a/b").is_err());
+    }
+
+    #[test]
+    fn pointer_roundtrip_and_trim() {
+        let dir = std::env::temp_dir().join(format!("plc-ptr-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let p = dir.join(".plc").join("last");
+
+        assert_eq!(read_pointer(&p), None); // absent
+        write_pointer(&p, "do-2026-W25.md").unwrap(); // creates .plc
+        assert_eq!(read_pointer(&p), Some("do-2026-W25.md".to_string()));
+
+        fs::write(&p, "   \n").unwrap();
+        assert_eq!(read_pointer(&p), None); // blank → None
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn postfixed_inserts_before_extension() {
+        assert_eq!(postfixed("2026-07-14T20.28.md", "review"), "2026-07-14T20.28+review.md");
+        assert_eq!(postfixed("TOP.md", "review"), "TOP+review.md");
+    }
+
+    #[test]
+    fn postfixed_without_extension_appends() {
+        assert_eq!(postfixed("NOTES", "review"), "NOTES+review");
+    }
+
+    #[test]
+    fn body_with_tags_appends_extra_link() {
+        assert_eq!(body_with_tags("isg 2026", "shots", None), "isg 2026\n\n[[shots]]\n");
+        assert_eq!(
+            body_with_tags("isg 2026", "shots", Some("review")),
+            "isg 2026\n\n[[shots]]\n[[review]]\n"
+        );
+    }
+
+    #[test]
+    fn would_create_reports_absent_empty_and_seeded() {
+        let dir = std::env::temp_dir().join(format!("plc-note-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let root = &dir;
+        let opts = NoteOpts::default();
+
+        // Absent → would create, and nothing is written by the check.
+        let (new, path) = would_create(root, "sub", "n.md", &opts);
+        assert!(new);
+        assert!(!path.exists());
+        assert!(!dir.join("sub").exists()); // no parent dir created
+
+        // Empty file → still "would create".
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        fs::write(&path, "").unwrap();
+        assert!(would_create(root, "sub", "n.md", &opts).0);
+
+        // Non-empty → would keep.
+        fs::write(&path, "x").unwrap();
+        assert!(!would_create(root, "sub", "n.md", &opts).0);
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn append_line_seeds_header_then_appends() {
+        let dir = std::env::temp_dir().join(format!("plc-append-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+
+        // First append seeds the header + tag, sets the transaction off with a
+        // blank line, and writes the line.
+        let path = append_line(&dir, "sub", "l.md", "ledger", "$ -4.50 EUR  @[[cash]]").unwrap();
+        let after_first = fs::read_to_string(&path).unwrap();
+        assert!(after_first.contains("[[ledger]]\n"), "header seeded: {after_first:?}");
+        assert!(after_first.ends_with("[[ledger]]\n\n$ -4.50 EUR  @[[cash]]\n"), "{after_first:?}");
+
+        // Second append lands on a new consecutive line — header written once.
+        append_line(&dir, "sub", "l.md", "ledger", "$ +7.00 EUR  @[[cash]]").unwrap();
+        let after_second = fs::read_to_string(&path).unwrap();
+        assert_eq!(after_second.matches("[[ledger]]").count(), 1);
+        assert!(
+            after_second.ends_with("$ -4.50 EUR  @[[cash]]\n$ +7.00 EUR  @[[cash]]\n"),
+            "{after_second:?}"
+        );
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn recency_newest_first() {
+        let mut e = vec![
+            ("old.md".to_string(), t(100)),
+            ("new.md".to_string(), t(300)),
+            ("mid.md".to_string(), t(200)),
+        ];
+        assert_eq!(order_by_recency(&mut e), ["new.md", "mid.md", "old.md"]);
+    }
+
+    #[test]
+    fn recency_ties_break_by_name() {
+        let mut e = vec![
+            ("b.md".to_string(), t(100)),
+            ("a.md".to_string(), t(100)),
+        ];
+        assert_eq!(order_by_recency(&mut e), ["a.md", "b.md"]);
+    }
+}

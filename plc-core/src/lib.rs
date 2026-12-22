@@ -6,6 +6,7 @@ pub mod activity;
 pub mod calendar;
 pub mod graph;
 pub mod ledger;
+pub mod note;
 pub mod notes;
 pub mod orphans;
 pub mod rc;
