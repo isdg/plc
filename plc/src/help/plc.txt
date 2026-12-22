@@ -23,6 +23,7 @@ NOTES BY NAME
 LOOKING BACK
 
     stat [DATE]       What you wrote: a day's notes, or a heatmap.
+    recent            The notes changed and the shots taken last.
 
 THE VAULT
 

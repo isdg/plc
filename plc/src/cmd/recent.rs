@@ -1,0 +1,382 @@
+//! `plc recent` — the notes changed last and the shots taken last.
+//!
+//! A note is dated by its mtime. A shot that is a block in a daily or weekly
+//! note has no mtime of its own, so its stamp dates it.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use chrono::{DateTime, FixedOffset, Local, TimeDelta};
+use clap::{Args, ValueEnum};
+use plc_core::note::SIGNATURE;
+use plc_core::rc::{self, Rc};
+use plc_core::{dated, notes};
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+
+use crate::cmd::{fold, isg, murmur, todo};
+use crate::config::Palace;
+
+/// How long after a shot its note's mtime still stands for taking it.
+const SAME: TimeDelta = TimeDelta::minutes(1);
+
+#[derive(Args)]
+pub struct RecentArgs {
+    /// How many to show.
+    #[arg(
+        short = 'n',
+        long,
+        value_name = "N",
+        default_value_t = 10,
+        value_parser = clap::value_parser!(u32).range(1..)
+    )]
+    number: u32,
+    /// How to show them: a `list`, or `tsv` with each path and line.
+    #[arg(
+        short = 'f',
+        long,
+        value_enum,
+        value_name = "FORMAT",
+        default_value_t = Format::List
+    )]
+    format: Format,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Format {
+    List,
+    Tsv,
+}
+
+/// What was changed, shown as the shell alias that makes one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Daily,
+    Weekly,
+    Shot,
+    WeeklyShot,
+    Todo,
+    Murmur,
+    Isg,
+    Triage,
+    Top,
+    Ledger,
+    Other,
+}
+
+impl Kind {
+    fn code(self) -> &'static str {
+        match self {
+            Kind::Daily => "dl",
+            Kind::Weekly => "wk",
+            Kind::Shot => "sd",
+            Kind::WeeklyShot => "sw",
+            Kind::Todo => "td",
+            Kind::Murmur => "mm",
+            Kind::Isg => "ig",
+            Kind::Triage => "tg",
+            Kind::Top => "pt",
+            Kind::Ledger => "lr",
+            Kind::Other => "--",
+        }
+    }
+
+    /// A shot into a note of this kind, if it takes shots.
+    fn shot(self) -> Option<Kind> {
+        match self {
+            Kind::Daily => Some(Kind::Shot),
+            Kind::Weekly => Some(Kind::WeeklyShot),
+            _ => None,
+        }
+    }
+
+    fn is_shot(self) -> bool {
+        matches!(self, Kind::Shot | Kind::WeeklyShot)
+    }
+}
+
+#[derive(Debug)]
+struct Entry {
+    at: DateTime<Local>,
+    kind: Kind,
+    name: String,
+    /// A shot's first line of text, empty when it has none.
+    text: String,
+    path: PathBuf,
+    /// The line it starts on, from 1.
+    line: usize,
+}
+
+/// A shot written into a note.
+#[derive(Debug, PartialEq)]
+struct Block {
+    at: DateTime<FixedOffset>,
+    name: String,
+    text: String,
+    line: usize,
+}
+
+pub fn run(palace: &Palace, args: RecentArgs) -> Result<String, String> {
+    let err = |e: String| format!("plc recent: {e}");
+    let root = palace.root();
+    let triage = rc::path()
+        .and_then(|path| Rc::read(&path))
+        .and_then(|rc| rc.notes_dir(|| Ok(root.to_path_buf())))
+        .map_err(err)?;
+    let mut found: Vec<Entry> = notes::walk(root)
+        .flat_map(|path| entries(root, &triage, path))
+        .collect();
+    found.sort_by(|a, b| {
+        (b.at, &a.path, b.line).cmp(&(a.at, &b.path, a.line))
+    });
+    found.truncate(args.number as usize);
+    Ok(match args.format {
+        Format::List => list(&found, terminal_width()),
+        Format::Tsv => tsv(&found),
+    })
+}
+
+/// The note at `path` and the shots in it. The note itself is left out when
+/// a shot was its last change. One that can't be read has no entry.
+fn entries(root: &Path, triage: &Path, path: PathBuf) -> Vec<Entry> {
+    let Ok(modified) = fs::metadata(&path).and_then(|m| m.modified()) else {
+        return Vec::new();
+    };
+    let (kind, name) = classify(root, triage, &path);
+    let read = |path: &Path| {
+        let bytes = fs::read(path).unwrap_or_default();
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+    let text = if kind.is_shot() {
+        first_text(read(&path).lines().skip_while(|l| is_stamp(l)))
+    } else {
+        String::new()
+    };
+    let blocks = match kind.shot() {
+        Some(_) => blocks(&read(&path)),
+        None => Vec::new(),
+    };
+    let at = DateTime::<Local>::from(modified);
+    let by_shot = blocks.iter().any(|b| is_same(modified, b.at));
+    let mut found: Vec<Entry> = blocks
+        .into_iter()
+        .map(|b| Entry {
+            at: b.at.into(),
+            kind: kind.shot().unwrap_or(kind),
+            name: b.name,
+            text: b.text,
+            path: path.clone(),
+            line: b.line,
+        })
+        .collect();
+    if !by_shot {
+        found.push(Entry { at, kind, name, text, path, line: 1 });
+    }
+    found
+}
+
+fn is_same(modified: SystemTime, shot: DateTime<FixedOffset>) -> bool {
+    let modified = DateTime::<Local>::from(modified);
+    modified.signed_duration_since(shot).abs() < SAME
+}
+
+/// The kind of the note at `path` and the name it is shown by: its own, or
+/// where plc keeps no such note, its path in the vault's `notes`.
+fn classify(root: &Path, triage: &Path, path: &Path) -> (Kind, String) {
+    let stem = notes::stem(path).unwrap_or_default();
+    let within = |dir: &Path| {
+        let rel = path.strip_prefix(dir).ok()?.with_extension("");
+        Some(rel.display().to_string())
+    };
+    if stem.ends_with("+ledger") {
+        return (Kind::Ledger, stem.to_string());
+    }
+    if path == root.join("TOP.md") {
+        return (Kind::Top, stem.to_string());
+    }
+    for (dir, kind) in
+        [(dated::DAILY, Kind::Daily), (dated::WEEKLY, Kind::Weekly)]
+    {
+        if path.starts_with(root.join(dir)) {
+            let shot = fold::shot_name(stem).and(kind.shot());
+            return (shot.unwrap_or(kind), stem.to_string());
+        }
+    }
+    let dirs = [
+        (root.join(todo::SUBDIR), Kind::Todo),
+        (root.join(murmur::SUBDIR), Kind::Murmur),
+        (root.join(isg::SUBDIR), Kind::Isg),
+        (triage.to_path_buf(), Kind::Triage),
+        (root.join("notes"), Kind::Other),
+        (root.to_path_buf(), Kind::Other),
+    ];
+    dirs.iter()
+        .find_map(|(dir, kind)| Some((*kind, within(dir)?)))
+        .unwrap_or_else(|| (Kind::Other, stem.to_string()))
+}
+
+/// The shots written into a note holding `text`: each line below the first,
+/// the note's own header, that is only a stamp.
+fn blocks(text: &str) -> Vec<Block> {
+    let lines: Vec<&str> = text.lines().collect();
+    let stamps = lines.iter().enumerate().skip(1);
+    stamps
+        .filter(|(_, line)| is_stamp(line))
+        .filter_map(|(i, line)| {
+            let at = notes::stamp(line)?;
+            let body = lines[i + 1..].iter().copied();
+            Some(Block {
+                at,
+                name: shot_name(line, at),
+                text: first_text(body.take_while(|l| !is_stamp(l))),
+                line: i + 1,
+            })
+        })
+        .collect()
+}
+
+/// Whether `line` is a stamp and nothing else but the `*` that marks a
+/// back-dated note's.
+fn is_stamp(line: &str) -> bool {
+    let after = line.split_whitespace().skip(4).collect::<Vec<_>>();
+    notes::stamp(line).is_some() && matches!(after[..], [] | ["*"])
+}
+
+/// The name a file of the shot stamped `line` would have.
+fn shot_name(line: &str, at: DateTime<FixedOffset>) -> String {
+    let sign = line.split_whitespace().next().unwrap_or_default();
+    let postfix = match sign.strip_prefix(SIGNATURE) {
+        Some("") => String::new(),
+        Some(rest) if rest.starts_with('+') => rest.to_string(),
+        _ => format!("+{sign}"),
+    };
+    format!("{}{postfix}", at.format("%Y-%m-%dT%H.%M"))
+}
+
+/// The first of `lines` with text of its own, not a lone `[[tag]]`.
+fn first_text<'a>(lines: impl Iterator<Item = &'a str>) -> String {
+    let tag = |l: &str| {
+        l.starts_with("[[")
+            && l.ends_with("]]")
+            && l.matches("[[").count() == 1
+    };
+    let mut texts = lines.map(str::trim).filter(|l| !l.is_empty() && !tag(l));
+    texts.next().unwrap_or_default().to_string()
+}
+
+fn terminal_width() -> Option<usize> {
+    let (width, _) = terminal_size::terminal_size_of(std::io::stdout())?;
+    Some(width.0.into())
+}
+
+fn time(entry: &Entry) -> String {
+    entry.at.format("%Y-%m-%d %H:%M").to_string()
+}
+
+/// A row per entry, the shots' texts in one column, cut to `width`.
+fn list(entries: &[Entry], width: Option<usize>) -> String {
+    let names = entries.iter().filter(|e| e.kind.is_shot());
+    let column = names.map(|e| e.name.width()).max().unwrap_or(0);
+    let rows = entries.iter().map(|e| {
+        let head = format!("{}  {}  {}", time(e), e.kind.code(), e.name);
+        let row = if e.text.is_empty() {
+            head
+        } else {
+            let pad = column.saturating_sub(e.name.width());
+            format!("{head}{:pad$}  {}", "", e.text)
+        };
+        match width {
+            Some(width) => cut(&row, width),
+            None => row,
+        }
+    });
+    rows.collect::<Vec<_>>().join("\n")
+}
+
+/// `row` in at most `width` columns, ending in `…` when cut.
+fn cut(row: &str, width: usize) -> String {
+    if row.width() <= width {
+        return row.to_string();
+    }
+    let mut left = width.saturating_sub(1);
+    let fits = |c: &char| {
+        let taken = c.width().unwrap_or(0);
+        let fits = taken <= left;
+        left = left.saturating_sub(taken);
+        fits
+    };
+    let kept: String = row.chars().take_while(fits).collect();
+    format!("{}…", kept.trim_end())
+}
+
+/// `time<TAB>type<TAB>name<TAB>path<TAB>line` for each entry.
+fn tsv(entries: &[Entry]) -> String {
+    let rows = entries.iter().map(|e| {
+        let (code, path) = (e.kind.code(), e.path.display());
+        format!("{}\t{code}\t{}\t{path}\t{}", time(e), e.name, e.line)
+    });
+    rows.collect::<Vec<_>>().join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kind_of(rel: &str) -> (&'static str, String) {
+        let root = Path::new("/v");
+        let triage = root.join(rc::NOTES);
+        let (kind, name) = classify(root, &triage, &root.join(rel));
+        (kind.code(), name)
+    }
+
+    #[test]
+    fn a_note_is_typed_by_where_it_is() {
+        let day = "notes/management/daily/2026/12";
+        let week = "notes/management/weekly";
+        for (rel, code, name) in [
+            (format!("{day}/2026-12-23.md"), "dl", "2026-12-23"),
+            (format!("{day}/2026-12-23+x.md"), "dl", "2026-12-23+x"),
+            (format!("{day}/2026-12-23T11.42.md"), "sd", "2026-12-23T11.42"),
+            (format!("{day}/2026-12-23+ledger.md"), "lr", "2026-12-23+ledger"),
+            (format!("{week}/2026-W52.md"), "wk", "2026-W52"),
+            (format!("{week}/2026-12-22T17.05.md"), "sw", "2026-12-22T17.05"),
+            ("notes/management/todo/t.md".into(), "td", "t"),
+            ("notes/me/writing/murmur/on.x.md".into(), "mm", "on.x"),
+            ("notes/me/writing/isg/isg0.md".into(), "ig", "isg0"),
+            ("notes/triage/sub/a.md".into(), "tg", "sub/a"),
+            ("notes/projects/plc.md".into(), "--", "projects/plc"),
+            ("templates/t.md".into(), "--", "templates/t"),
+            ("TOP.md".into(), "pt", "TOP"),
+        ] {
+            assert_eq!(kind_of(&rel), (code, name.to_string()), "{rel}");
+        }
+    }
+
+    #[test]
+    fn blocks_are_the_stamp_lines_below_the_header() {
+        let text = "isg 2026-12-23 08:00:00 +0100\n\n[[daily]]\nmorning\n\n\
+                    isg 2026-12-23 09:31:00 +0100\n\n[[home]]\nlease\nmore\n\n\
+                    call 2026-12-23 10:00:00 +0100 *\n\n\
+                    isg+a+b 2026-12-23 11:42:00 +0100\n\nback\n\
+                    at 2026-12-23 12:00:00 +0100 we met\n";
+        let got: Vec<_> = blocks(text)
+            .into_iter()
+            .map(|b| (b.name, b.text, b.line))
+            .collect();
+        let want = [
+            ("2026-12-23T09.31", "lease", 6),
+            ("2026-12-23T10.00+call", "", 12),
+            ("2026-12-23T11.42+a+b", "back", 14),
+        ];
+        let want = want.map(|(n, t, l)| (n.to_string(), t.to_string(), l));
+        assert_eq!(got, want);
+    }
+
+    #[test]
+    fn a_row_is_cut_by_columns() {
+        assert_eq!(cut("дар", 3), "дар");
+        assert_eq!(cut("дары", 3), "да…");
+        assert_eq!(cut("日本語", 4), "日…");
+        assert_eq!(cut("ab cd", 4), "ab…");
+    }
+}

@@ -13,3 +13,5 @@ plc-cli.workspace = true
 plc-plugin.workspace = true
 clap.workspace = true
 chrono.workspace = true
+terminal_size.workspace = true
+unicode-width.workspace = true

@@ -1,0 +1,27 @@
+PLC RECENT
+==========
+
+List the notes changed and the shots taken last, newest first.
+
+    > plc recent                # the last 10
+    > plc recent -n 30
+
+FLAGS
+
+    -n, --number      How many to show (default: 10).
+    -f, --format      How they are shown:
+                        list        a row each, cut to the terminal (default)
+                        tsv         time, type, name, path and line, for
+                                    scripts
+
+TYPES
+
+    dl  wk            A daily or weekly note.
+    sd  sw            A shot, or a weekly one, with its first line of text.
+    td  mm  ig        A todo, murmur or isg note.
+    tg                A note where plc add puts them.
+    pt  lr            TOP.md, or a +ledger note.
+
+Any other note has the type -- and is named by its path.
+
+A note is dated by when its file changed, a shot in a note by its stamp.

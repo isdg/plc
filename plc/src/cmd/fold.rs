@@ -187,7 +187,7 @@ fn shots(dir: &Path) -> io::Result<Vec<Shot>> {
 
 /// The day, time and postfix in `stem` when it names a shot,
 /// `YYYY-MM-DDTHH.MM[+postfix]`, but a `+ledger` one, which is no shot.
-fn shot_name(stem: &str) -> Option<(NaiveDate, NaiveTime, Option<&str>)> {
+pub fn shot_name(stem: &str) -> Option<(NaiveDate, NaiveTime, Option<&str>)> {
     if stem.ends_with("+ledger") {
         return None;
     }

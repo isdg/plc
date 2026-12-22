@@ -22,6 +22,7 @@ are shared across every note type — including ledgers.
     plc murmur     free-form named notes
     plc isg        enumerated writing notes (isg0, isg1, …)
     plc stat       calendar heatmap + stats of the bytes written
+    plc recent     the notes changed and the shots taken last
     plc doctor     check vault health and propose repairs
     plc config     show the vault, notes dir, category or note kind paths
     plc plugin     turn plugins, commands of their own, on and off
@@ -484,6 +485,43 @@ error:
 
     --color WHEN          colour the glyphs: auto (on a terminal, the
                           default), always, or never
+
+-------------------------------------------------------------------------------
+PLC RECENT
+-------------------------------------------------------------------------------
+
+Usage: plc recent [-n N] [-f list|tsv]
+
+The notes changed and the shots taken last, newest first, each with when,
+its type and its name; a shot's first line of text follows:
+
+    > plc recent -n 5
+    2026-12-23 15:10  dl  2026-12-23
+    2026-12-23 11:42  sd  2026-12-23T11.42  call back
+    2026-12-23 10:20  mm  on-reading
+    2026-12-22 17:05  sw  2026-12-22T17.05  trip
+    2026-12-21 20:15  --  projects/plc
+
+The type says where the note is:
+
+    dl    a daily note            wk    a weekly note
+    sd    a shot                  sw    a weekly shot
+    td    a todo note             mm    a murmur note
+    ig    an isg note             pt    TOP.md
+    tg    a note where plc add    lr    a +ledger note
+          puts them               --    any other, by its path
+
+A note is dated by its mtime, so an edit in any editor counts, but so does
+a git pull that writes it. A shot in a daily or weekly note is dated by its
+stamp: any line below the note's header that is only a stamp is one, a -x
+block of plc daily too. A shot that began its note is the note's header, and
+shows as the note. When a note last changed within a minute of a shot in it,
+only the shot is listed.
+
+    -n, --number N   how many to show (default: 10)
+    -f, --format     list (default), cut to the terminal's width, or tsv:
+                     time, type, name, path and the line it starts on, for
+                     scripts
 
 -------------------------------------------------------------------------------
 PLC LEDGER

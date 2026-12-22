@@ -48,6 +48,8 @@ enum Cmd {
     Todo(cmd::todo::TodoArgs),
     /// Render the bytes written each day as a calendar heatmap + stats.
     Stat(cmd::stat::StatArgs),
+    /// List the notes changed and the shots taken last.
+    Recent(cmd::recent::RecentArgs),
     /// Manage free-form murmur notes.
     Murmur(cmd::murmur::MurmurArgs),
     /// Create/resolve enumerated isg notes (isg0, isg1, …).
@@ -141,6 +143,7 @@ fn main() -> ExitCode {
         Cmd::Top(_) => with_palace(|p| cmd::top::run(p, &opts)),
         Cmd::Todo(args) => with_palace(|p| cmd::todo::run(p, args, &opts)),
         Cmd::Stat(args) => with_palace(|p| cmd::stat::run(p, args)),
+        Cmd::Recent(args) => with_palace(|p| cmd::recent::run(p, args)),
         Cmd::Murmur(args) => with_palace(|p| cmd::murmur::run(p, args, &opts)),
         Cmd::Isg(args) => with_palace(|p| cmd::isg::run(p, args, &opts)),
         Cmd::Doctor(args) => cmd::doctor::run(args),
