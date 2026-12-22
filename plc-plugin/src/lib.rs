@@ -74,9 +74,15 @@ impl Context {
         Ok(Palace::resolve()?.root().to_path_buf())
     }
 
+    /// Whether `shot` can be taken, to find out before the work it is for.
+    pub fn check(&self, shot: &Shot) -> Result<(), String> {
+        shot::check(&shot.opts()?)?;
+        Palace::resolve().map(drop)
+    }
+
     /// Take a shot, as `plc shot` does, and return the path of its note.
     pub fn shot(&self, shot: &Shot) -> Result<PathBuf, String> {
-        let opts = NoteOpts::new(shot.postfix.clone(), shot.tag.clone())?;
+        let opts = shot.opts()?;
         let palace = Palace::resolve()?;
         shot::leave(&palace, shot.weekly, shot.text.as_deref(), &opts)
     }
@@ -125,6 +131,10 @@ impl Shot {
     pub fn postfix(mut self, postfix: impl Into<String>) -> Shot {
         self.postfix = Some(postfix.into());
         self
+    }
+
+    fn opts(&self) -> Result<NoteOpts, String> {
+        NoteOpts::new(self.postfix.clone(), self.tag.clone())
     }
 
     /// A `[[tag]]` line above the text, as `plc shot -t`.

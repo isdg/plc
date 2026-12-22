@@ -22,6 +22,14 @@ pub fn target(weekly: bool) -> Result<Target, String> {
     Ok(dated::weekly(today, today, rc::week_start()?))
 }
 
+/// Whether a shot with `opts` can be a block.
+pub fn check(opts: &NoteOpts) -> Result<(), String> {
+    if opts.is_ledger() {
+        return Err("a +ledger postfix makes a file, not a block".into());
+    }
+    Ok(())
+}
+
 /// Leave a shot as a block in its [`target`], seeded first if need be,
 /// record it and return the note's path. A `+ledger` postfix is refused:
 /// it names a file of its own.
@@ -31,9 +39,7 @@ pub fn leave(
     text: Option<&str>,
     opts: &NoteOpts,
 ) -> Result<PathBuf, String> {
-    if opts.is_ledger() {
-        return Err("a +ledger postfix makes a file, not a block".into());
-    }
+    check(opts)?;
     let target = target(weekly)?;
     let dir = palace.root().join(&target.subdir);
     let path = dir.join(&target.filename);
