@@ -717,7 +717,10 @@ dependencies = [
 name = "plc-orphans"
 version = "0.1.0"
 dependencies = [
+ "clap",
+ "plc-cli",
  "plc-core",
+ "plc-plugin",
  "walkdir",
 ]
 

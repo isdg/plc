@@ -1,56 +1,54 @@
-//! plc-orphans — list .md files in a palace tree that have neither
-//! outbound `[[link]]` nor any inbound link from another note.
+//! `plc orphans` — a plugin that lists the .md notes with no outbound
+//! `[[link]]` and no inbound link from another note.
 //!
-//! The scan + output live in `plc_core::orphans` (shared with `plc
-//! orphans`); this binary is just the legacy CLI front-end.
+//! It searches `<vault>/notes`; an explicit `-r DIR` searches any directory
+//! and needs no vault.
 
-use std::path::Path;
+mod report;
+
+use std::path::PathBuf;
 use std::process::ExitCode;
 
-fn print_help() {
-    print!(
-        "Usage: plc-orphans [-r ROOT] [-v]\n\
-         \n\
-         Find true orphan .md notes — no outbound [[link]] in\n\
-         content AND no inbound link from any other note.\n\
-         \n\
-         \x20\x20-r, --root DIR  Search root (default: palace/notes)\n\
-         \x20\x20-v, --verbose   Show mtime + size\n\
-         \x20\x20-h, --help      This help\n"
-    );
+use clap::Parser;
+
+const HELP: &str = include_str!("help/orphans.txt");
+
+#[derive(Parser)]
+#[command(
+    name = "plc-orphans",
+    bin_name = "plc orphans",
+    version,
+    override_help = HELP
+)]
+struct Cli {
+    /// Search root (default: <vault>/notes).
+    #[arg(short = 'r', long = "root", value_name = "DIR")]
+    root: Option<PathBuf>,
+    /// Show mtime + size next to each path.
+    #[arg(short = 'v', long = "verbose")]
+    verbose: bool,
 }
 
 fn main() -> ExitCode {
-    let mut root = String::from("palace/notes");
-    let mut verbose = false;
+    plc_plugin::run("orphans", |ctx| {
+        let cli = Cli::parse();
+        let root = match cli.root {
+            Some(root) => root,
+            None => ctx.vault()?.join("notes"),
+        };
+        report::report(&root, &root.to_string_lossy(), cli.verbose)
+    })
+}
 
-    let mut args = std::env::args().skip(1);
-    while let Some(a) = args.next() {
-        match a.as_str() {
-            "-r" | "--root" => match args.next() {
-                Some(v) => root = v,
-                None => return ExitCode::from(1),
-            },
-            "-v" | "--verbose" => verbose = true,
-            "-h" | "--help" => {
-                print_help();
-                return ExitCode::SUCCESS;
-            }
-            other => {
-                eprintln!("Unknown option: {other}");
-                return ExitCode::from(1);
-            }
-        }
-    }
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
 
-    match plc_core::orphans::report(Path::new(&root), &root, verbose) {
-        Ok(out) => {
-            println!("{out}");
-            ExitCode::SUCCESS
-        }
-        Err(e) => {
-            eprintln!("{e}");
-            ExitCode::from(1)
-        }
+    use super::*;
+
+    #[test]
+    fn the_page_is_that_of_the_command() {
+        let pages = [("plc orphans", HELP)];
+        plc_cli::help::check(&Cli::command(), "plc orphans", &pages);
     }
 }

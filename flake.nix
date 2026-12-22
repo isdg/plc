@@ -23,7 +23,10 @@
     {
       packages = forAll (pkgs: {
         default = build pkgs "plc"
-          [ "plc-core" "plc-plugin" "plc" "plc-lsp" ] { };
+          [
+            "plc-core" "plc-cli" "plc-plugin" "plc" "plc-lsp"
+            "plc-orphans"
+          ] { };
         # Apart, so that its speech engine can't break plc's build.
         plc-voice = build pkgs "plc-voice" [ "plc-voice" ] {
           nativeBuildInputs = [ pkgs.cmake ];

@@ -55,8 +55,6 @@ enum Cmd {
     Murmur(cmd::murmur::MurmurArgs),
     /// Create/resolve enumerated isg notes (isg0, isg1, …).
     Isg(cmd::isg::IsgArgs),
-    /// List orphan notes (no outbound and no inbound links).
-    Orphans(cmd::orphans::OrphansArgs),
     /// Draw the notes and their links the way `git log --graph` draws
     /// history.
     Graph(cmd::graph::GraphArgs),
@@ -139,8 +137,8 @@ fn main() -> ExitCode {
         }
     };
 
-    // Note commands need a validated vault; `orphans` resolves its own root
-    // (and can run without a vault when given `-r`).
+    // Note commands need a validated vault; those that can run without one
+    // resolve it themselves.
     let result = match cli.cmd {
         Cmd::Daily(args) => with_palace(|p| cmd::daily::run(p, args, &opts)),
         Cmd::Weekly(args) => with_palace(|p| cmd::weekly::run(p, args, &opts)),
@@ -152,7 +150,6 @@ fn main() -> ExitCode {
         Cmd::Stat(args) => with_palace(|p| cmd::stat::run(p, args)),
         Cmd::Murmur(args) => with_palace(|p| cmd::murmur::run(p, args, &opts)),
         Cmd::Isg(args) => with_palace(|p| cmd::isg::run(p, args, &opts)),
-        Cmd::Orphans(args) => cmd::orphans::run(args),
         Cmd::Graph(args) => with_palace(|p| cmd::graph::run(p, args)),
         Cmd::Doctor(args) => cmd::doctor::run(args),
         Cmd::Config(args) => cmd::config::run(args),

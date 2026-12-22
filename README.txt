@@ -21,7 +21,6 @@ are shared across every note type — including ledgers.
     plc todo       week-based "do" notes with a "last" pointer
     plc murmur     free-form named notes
     plc isg        enumerated writing notes (isg0, isg1, …)
-    plc orphans    list notes with no links in or out
     plc graph      draw the notes and their links like git log --graph
     plc stat       calendar heatmap + stats of the bytes written
     plc ledger     plain-text double-entry ledger (alias: plc lr)
@@ -30,6 +29,12 @@ are shared across every note type — including ledgers.
     plc plugin     turn plugins, commands of their own, on and off
 
 plc -h lists them on one screen, and plc COMMAND -h explains each.
+
+These are plugins in this repo, each installed and enabled by itself (see
+PLC PLUGIN):
+
+    plc orphans    list notes with no links in or out
+    plc voice      leave what you say in today's note
 
 
 -------------------------------------------------------------------------------
@@ -394,6 +399,10 @@ PLC ORPHANS
 -------------------------------------------------------------------------------
 
 Usage: plc orphans [-r DIR] [-v]
+
+A plugin, in this repo:
+
+    > cargo install --path plc-orphans && plc plugin enable orphans
 
 List orphan notes — those with neither outbound nor inbound [[wikilinks]].
 Accounts, categories, and tags used by plc ledger are links too, so they

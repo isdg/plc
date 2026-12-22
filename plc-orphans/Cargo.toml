@@ -9,4 +9,9 @@ path = "src/main.rs"
 
 [dependencies]
 plc-core.workspace = true
+plc-plugin.workspace = true
+clap.workspace = true
 walkdir.workspace = true
+
+[dev-dependencies]
+plc-cli.workspace = true

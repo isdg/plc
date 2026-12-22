@@ -1065,7 +1065,7 @@ impl Filter {
 
 /// Walk `root` for `*+ledger.md` files, parse every transaction, keep those that
 /// pass `filter`, and return the formatted per-currency report. Mirrors the
-/// walk/aggregate shape of [`crate::orphans::report`]. `default_currency` fills
+/// walk/aggregate shape of `plc orphans`. `default_currency` fills
 /// in for lines that omit an explicit code. A transaction's effective date is
 /// its own timestamp, or — when it has none — the ledger file's day.
 pub fn report(root: &Path, default_currency: &str, filter: &Filter) -> Result<String, String> {
@@ -1808,7 +1808,7 @@ pub fn day_spend(
 }
 
 /// Format a summary as a human-readable block, in the visual style of
-/// `orphans::report` (leading blank line, indented, no trailing newline).
+/// `plc orphans` (leading blank line, indented, no trailing newline).
 fn render(summary: &BTreeMap<String, CurrencyTotals>, ledger_files: usize, depth: Option<usize>) -> String {
     let total: usize = summary.values().map(|c| c.count).sum();
     let mut lines: Vec<String> = Vec::new();

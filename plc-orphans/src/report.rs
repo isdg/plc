@@ -1,19 +1,13 @@
-//! Orphan-note detection, shared by the `plc-orphans` binary and
-//! `plc orphans`. An orphan is a `.md` note with neither an outbound
+//! Orphan-note detection. An orphan is a `.md` note with neither an outbound
 //! `[[link]]` nor any inbound link from another note.
-//!
-//! [`report`] returns the formatted output verbatim (no trailing newline), so
-//! both front-ends print byte-identical results — matching the legacy zig
-//! backend that `_orphans.sh` consumers expect.
 
 use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Instant, UNIX_EPOCH};
 
+use plc_core::{fold_name, scan_content};
 use walkdir::WalkDir;
-
-use crate::{fold_name, scan_content};
 
 struct FileInfo {
     path: PathBuf,
@@ -36,7 +30,7 @@ pub fn report(
 ) -> Result<String, String> {
     let t_start = Instant::now();
     if !root.is_dir() {
-        return Err(format!("Error: cannot open {root_display}"));
+        return Err(format!("cannot open {root_display}"));
     }
 
     let mut targets: HashSet<String> = HashSet::new();

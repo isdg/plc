@@ -1,5 +1,5 @@
 //! Shared primitives for palace tools: wikilink parsing and
-//! target normalization. Used by plc-orphans and (later) the
+//! target normalization. Used by plc-orphans and the
 //! plc LSP for go-to-definition and rename across [[links]].
 
 pub mod activity;
@@ -10,7 +10,6 @@ pub mod graph;
 pub mod ledger;
 pub mod note;
 pub mod notes;
-pub mod orphans;
 pub mod rc;
 pub mod settings;
 pub mod shot;
