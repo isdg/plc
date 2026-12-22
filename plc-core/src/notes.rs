@@ -7,7 +7,9 @@ use std::path::{Component, Path, PathBuf};
 use chrono::{DateTime, FixedOffset, NaiveDate};
 use walkdir::{DirEntry, WalkDir};
 
-use crate::ledger::TIMESTAMP_FMT;
+/// The format of a stamp's time, and of a transaction's: notes and ledgers
+/// share one clock.
+pub const TIMESTAMP_FMT: &str = "%Y-%m-%d %H:%M:%S %z";
 
 /// The note name of `path`: its file name without `.md`, if it has one.
 pub fn stem(path: &Path) -> Option<&str> {

@@ -36,11 +36,8 @@ use walkdir::WalkDir;
 
 use crate::calendar::last_day_of_month;
 
-/// Timestamp format for a transaction's instant — identical to the note stamp
-/// line (`isg 2026-07-19 11:28:22 +0200`), so money and prose share one clock.
-pub const TIMESTAMP_FMT: &str = "%Y-%m-%d %H:%M:%S %z";
-
 use crate::ascii_lower;
+use crate::notes::TIMESTAMP_FMT;
 
 /// Max width of any emitted continuation (memo/tag) line. The vault is reflowed
 /// to this many columns, so long memos are wrapped to keep every line intact

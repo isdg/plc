@@ -11,7 +11,7 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
 use chrono::{Local, NaiveDate, NaiveTime, TimeZone};
-use plc_core::ledger::TIMESTAMP_FMT;
+use plc_core::notes::TIMESTAMP_FMT;
 use plc_core::{
     activity, fold_name, normalize_target, notes, rename_links,
 };

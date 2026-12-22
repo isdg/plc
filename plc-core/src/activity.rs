@@ -8,8 +8,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, FixedOffset, Local, NaiveDate};
 
-use crate::ledger::TIMESTAMP_FMT;
-use crate::notes;
+use crate::notes::{self, TIMESTAMP_FMT};
 
 /// The notes of the vault at `root` with their bytes by day, leaving out
 /// `+ledger` notes: their lines are transactions, which `plc ledger stat`

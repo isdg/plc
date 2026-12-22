@@ -26,6 +26,7 @@ use chrono::{DateTime, Datelike, FixedOffset, Local, LocalResult, NaiveDate, Tim
 use clap::{Args, Subcommand, ValueEnum};
 use plc_core::calendar::{self, MonthStats, YearStats};
 use plc_core::ledger::{self, Filter, Kind, Measure, State, Transaction};
+use plc_core::notes::TIMESTAMP_FMT;
 
 use crate::cmd::calview::{self, Cells, ColorArgs, Format, Heat, Layout};
 use crate::cmd::daily::SUBDIR as DAILY;
@@ -1960,7 +1961,7 @@ fn parse_balance(s: &str) -> Result<i64, String> {
 fn parse_when(s: &str) -> Result<DateTime<FixedOffset>, String> {
     let s = s.trim();
     let dated = s.get(..10).and_then(ymd).is_some();
-    if let Some(dt) = DateTime::parse_from_str(s, ledger::TIMESTAMP_FMT).ok().filter(|_| dated) {
+    if let Some(dt) = DateTime::parse_from_str(s, TIMESTAMP_FMT).ok().filter(|_| dated) {
         return Ok(dt);
     }
     if let Some(d) = ymd(s) {
@@ -2035,7 +2036,7 @@ mod tests {
 
     /// A fixed "now" so `build_txn`'s default stamp is deterministic in tests.
     fn now() -> DateTime<FixedOffset> {
-        DateTime::parse_from_str("2026-07-19 11:28:22 +0200", ledger::TIMESTAMP_FMT).unwrap()
+        DateTime::parse_from_str("2026-07-19 11:28:22 +0200", TIMESTAMP_FMT).unwrap()
     }
 
     #[test]
