@@ -116,18 +116,22 @@ isg) take:
     -t, --tag TAG       seed an extra [[TAG]] wikilink line into the new
                          note's body (header-seeded notes only)
 
-daily and weekly fold a postfix into the day's or week's note when it
-holds something and no …+TEXT.md exists: rather than a note of its own,
-the note takes a block, as --fold leaves a shot, and its path is printed:
+daily and weekly leave a postfix as a block in the day's or week's note,
+created first if need be, rather than make a …+TEXT.md. The block's stamp
+is led by TEXT alone, and the note's path is printed:
 
-    isg+TEXT 2026-07-14 20:28:00 +0200
+    TEXT 2026-07-14 20:28:00 +0200
 
     [[TAG]]                    # with -t only
 
-Each run appends a fresh block, so plc stat dates its text, but one that
-would repeat the empty block the note ends in. A …+TEXT.md already there
-is kept, and a +ledger one is never folded; daily --check prints
-old<TAB> and the note's path.
+Each run appends a fresh block, so plc stat dates its text, unless the
+note already ends in the same block, still empty. To keep the text in a
+note of its own, add -n:
+
+    -n, --new            with -x, make …+TEXT.md (daily and weekly only)
+
+A …+TEXT.md that exists is reopened, with -n or without, and -x ledger
+always names a note of its own.
 
 -------------------------------------------------------------------------------
 THE VAULT
@@ -179,6 +183,7 @@ PLC DAILY
 -------------------------------------------------------------------------------
 
 Usage: plc daily [DD [MM [YY|YYYY]] | +N | -N] [--check | --fold]
+                 [-x TEXT [-n]]
 
 Create or resolve a daily note at
 notes/management/daily/YYYY/MM/YYYY-MM-DD.md (tag [[daily]]). With no
@@ -196,6 +201,8 @@ A note for any day but today, past or ahead, is marked with a *.
     > plc daily 1 8             # the 1st of August, this year
     > plc daily +1              # tomorrow
     > plc daily -1              # yesterday
+    > plc daily -x call         # a block in today's note
+    > plc daily -n -x call      # 2026-07-19+call.md, a note of its own
     > plc daily --check         # new<TAB>/…/2026-07-19.md (nothing written)
     > plc daily --fold          # every shot up to today
     > plc daily --fold -1       # yesterday's shots, into its note
@@ -228,7 +235,7 @@ note that linked its own shots now links itself.
 PLC WEEKLY
 -------------------------------------------------------------------------------
 
-Usage: plc weekly [+N | -N] [--fold]
+Usage: plc weekly [+N | -N] [--fold | -x TEXT [-n]]
 
 Create or resolve this week's note, or the one N weeks after or before, at
 notes/management/weekly/<GGGG-Www>.md (e.g. 2026-W29.md, tag [[weekly]]).

@@ -21,8 +21,8 @@ fn every_note_command_signs_its_stamp_with_the_postfix() {
     home.vault("palace");
     home.write(".plc/.plcrc", "vault = ~/palace\n");
     let cases: [(&[&str], &str); 9] = [
-        (&["daily", "-x", "on  call"], "isg+on+call"),
-        (&["weekly", "-x", "plan"], "isg+plan"),
+        (&["daily", "-n", "-x", "on  call"], "isg+on+call"),
+        (&["weekly", "-n", "-x", "plan"], "isg+plan"),
         (&["shot", "-x", "walk"], "isg+walk"),
         (&["shot", "-i", "hi", "-x", "talk"], "isg+talk"),
         (&["todo", "-n", "-x", "w"], "isg+w"),
@@ -43,7 +43,7 @@ fn the_postfix_precedes_the_back_dated_mark() {
     let home = Home::new("stamp-mark");
     home.vault("palace");
     home.write(".plc/.plcrc", "vault = ~/palace\n");
-    let line = first_line(&home, &["daily", "-1", "-x", "late"]);
+    let line = first_line(&home, &["daily", "-1", "-n", "-x", "late"]);
     assert!(line.starts_with("isg+late 20"), "{line}");
     assert!(line.ends_with(" *"), "{line}");
 }

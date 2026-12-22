@@ -144,37 +144,46 @@ pub fn ensure_named_note(
     ensure_file(root, subdir, filename, &body)
 }
 
-/// The plain note a postfixed day's or week's note folds into instead:
-/// `<root>/<subdir>/<filename>` when it holds something and the run's
-/// postfixed note does not exist. A `+ledger` note is a ledger, never folded.
-pub fn fold_target(
+/// The plain note, `<root>/<subdir>/<filename>`, when the run's postfix goes
+/// into it as a block: not with `new`, nor when the postfixed note exists. A
+/// `+ledger` note is a ledger, never folded.
+fn fold_target(
     root: &Path,
     subdir: &str,
     filename: &str,
+    new: bool,
 ) -> Option<PathBuf> {
     let dir = root.join(subdir);
     let own = dir.join(postfixed(filename, run_postfix()?));
-    let plain = dir.join(filename);
     let ledger = notes::stem(&own).is_some_and(|s| s.ends_with("+ledger"));
-    let held = fs::metadata(&plain).is_ok_and(|m| m.len() > 0);
-    (!ledger && held && !own.exists()).then_some(plain)
+    (!new && !ledger && !own.exists()).then(|| dir.join(filename))
 }
 
-/// [`ensure_note`] for a day's or week's note, but one [`fold_target`]
-/// sends to the plain note takes a block there, as `--fold` leaves a shot:
-/// a fresh stamp, a blank line and the `--tag` link. Returns the note's path.
+/// [`ensure_note`] for a day's or week's note, but a postfix [`fold_target`]
+/// sends to the plain note, seeded first if need be, leaves a block there:
+/// a stamp led by the postfix alone, a blank line and the `--tag` link.
+/// Returns the note's path.
 pub fn ensure_dated(
     root: &Path,
     subdir: &str,
     filename: &str,
     tag: &str,
     marker: Option<&str>,
+    new: bool,
 ) -> std::io::Result<PathBuf> {
-    let Some(plain) = fold_target(root, subdir, filename) else {
+    let Some(plain) = fold_target(root, subdir, filename, new) else {
         return ensure_note(root, subdir, filename, tag, marker, SIGNATURE);
     };
-    let text = fs::read_to_string(&plain)?;
-    let stamp = marked(stamp_line(SIGNATURE), marker);
+    let (text, mut add) = if is_blank(&plain) {
+        fs::create_dir_all(root.join(subdir))?;
+        let stamp = marked(stamp_with(SIGNATURE, None), marker);
+        let seed = body_with_tags(&stamp, tag, None);
+        (seed.clone(), seed)
+    } else {
+        (fs::read_to_string(&plain)?, String::new())
+    };
+    let stamp = stamp_with(run_postfix().unwrap_or(SIGNATURE), None);
+    let stamp = marked(stamp, marker);
     let tags: Vec<String> =
         run_tag().into_iter().map(|t| format!("[[{t}]]")).collect();
     if !ends_open(&text, &stamp, &tags) {
@@ -185,9 +194,10 @@ pub fn ensure_dated(
         } else {
             "\n\n"
         };
-        let mut add = format!("{lead}{stamp}\n\n");
+        add.push_str(&format!("{lead}{stamp}\n\n"));
         tags.iter().for_each(|t| add.push_str(&format!("{t}\n")));
-        let mut file = OpenOptions::new().append(true).open(&plain)?;
+        let mut file =
+            OpenOptions::new().create(true).append(true).open(&plain)?;
         file.write_all(add.as_bytes())?;
     }
     Ok(plain)
@@ -226,9 +236,7 @@ pub fn ensure_file(
     fs::create_dir_all(&dir)?;
     let note = dir.join(apply_postfix(filename));
 
-    // zsh seeds on `[ ! -s "$note" ]` — absent or zero-length.
-    let empty = fs::metadata(&note).map(|m| m.len() == 0).unwrap_or(true);
-    if empty {
+    if is_blank(&note) {
         fs::write(&note, body)?;
     }
     Ok(note)
@@ -240,9 +248,25 @@ pub fn ensure_file(
 /// prompt in the shell before a note is actually created.
 pub fn would_create(root: &Path, subdir: &str, filename: &str) -> (bool, PathBuf) {
     let note = root.join(subdir).join(apply_postfix(filename));
-    // Mirror the seed condition in `ensure_note`: absent or zero-length.
-    let empty = fs::metadata(&note).map(|m| m.len() == 0).unwrap_or(true);
-    (empty, note)
+    (is_blank(&note), note)
+}
+
+/// [`would_create`] for the note [`ensure_dated`] resolves to.
+pub fn would_create_dated(
+    root: &Path,
+    subdir: &str,
+    filename: &str,
+    new: bool,
+) -> (bool, PathBuf) {
+    match fold_target(root, subdir, filename, new) {
+        Some(plain) => (is_blank(&plain), plain),
+        None => would_create(root, subdir, filename),
+    }
+}
+
+/// Absent or zero-length: zsh seeds on `[ ! -s "$note" ]`.
+fn is_blank(note: &Path) -> bool {
+    fs::metadata(note).map(|m| m.len() == 0).unwrap_or(true)
 }
 
 /// The stamp line leading every seeded note: `<prefix> <local datetime>`, e.g.
@@ -250,8 +274,12 @@ pub fn would_create(root: &Path, subdir: &str, filename: &str) -> (bool, PathBuf
 /// like a filename stem (`isg+review`). The single source of the stamp
 /// format; reused by commands that assemble their own body (e.g. `shot -i`).
 pub fn stamp_line(prefix: &str) -> String {
+    stamp_with(prefix, run_postfix())
+}
+
+fn stamp_with(prefix: &str, postfix: Option<&str>) -> String {
     let date = Local::now().format("%Y-%m-%d %H:%M:%S %z").to_string();
-    match run_postfix() {
+    match postfix {
         Some(postfix) => format!("{prefix}+{postfix} {date}"),
         None => format!("{prefix} {date}"),
     }

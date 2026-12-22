@@ -32,8 +32,12 @@ pub struct WeeklyArgs {
     /// Fold the shots written beside the weekly notes into the note of
     /// their week instead, and print the notes that took one: with no
     /// offset, every week's up to this one.
-    #[arg(long = "fold", conflicts_with = "postfix")]
+    #[arg(long = "fold", conflicts_with_all = ["new", "postfix"])]
     fold: bool,
+    /// With `-x TEXT`, make or reopen a `…+TEXT.md` note of its own rather
+    /// than leave a block in the week's note.
+    #[arg(short = 'n', long = "new", requires = "postfix")]
+    new: bool,
     #[command(flatten)]
     pub note: note::NoteArgs,
 }
@@ -60,6 +64,7 @@ pub fn run(palace: &Palace, args: WeeklyArgs) -> Result<String, String> {
         &target.filename,
         target.tag,
         target.marker,
+        args.new,
     )
     .map(|p| p.display().to_string())
     .map_err(|e| format!("weekly: {e}"))

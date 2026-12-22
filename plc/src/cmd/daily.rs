@@ -33,8 +33,12 @@ pub struct DailyArgs {
     /// that took one: each moves in under its stamp, and links to it then
     /// name the note. With no date, every day's up to today; a month, year
     /// or `FROM .. TO`, as `plc stat` takes it, each day's.
-    #[arg(long = "fold", conflicts_with_all = ["check", "postfix"])]
+    #[arg(long = "fold", conflicts_with_all = ["check", "new", "postfix"])]
     fold: bool,
+    /// With `-x TEXT`, make or reopen a `…+TEXT.md` note of its own rather
+    /// than leave a block in the day's note.
+    #[arg(short = 'n', long = "new", requires = "postfix")]
+    new: bool,
     #[command(flatten)]
     pub note: note::NoteArgs,
 }
@@ -48,11 +52,12 @@ pub fn run(palace: &Palace, args: DailyArgs) -> Result<String, String> {
     let daily = note_of(date, today);
 
     if args.check {
-        let (root, subdir) = (palace.root(), &daily.subdir);
-        if let Some(plain) = note::fold_target(root, subdir, &daily.filename) {
-            return Ok(format!("old\t{}", plain.display()));
-        }
-        let (new, path) = note::would_create(root, subdir, &daily.filename);
+        let (new, path) = note::would_create_dated(
+            palace.root(),
+            &daily.subdir,
+            &daily.filename,
+            args.new,
+        );
         let status = if new { "new" } else { "old" };
         return Ok(format!("{status}\t{}", path.display()));
     }
@@ -63,6 +68,7 @@ pub fn run(palace: &Palace, args: DailyArgs) -> Result<String, String> {
         &daily.filename,
         "daily",
         daily.marker,
+        args.new,
     )
     .map(|p| p.display().to_string())
     .map_err(|e| format!("daily: {e}"))
