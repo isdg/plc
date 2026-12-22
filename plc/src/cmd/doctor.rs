@@ -28,9 +28,10 @@ pub fn run(args: DoctorArgs) -> Result<String, String> {
         Ok(palace) => {
             out.push(ledger::doctor(&palace, args.fix)?);
             out.push(links::doctor(&palace, args.fix)?);
+            out.extend(plugin::doctor(args.fix));
         }
         Err(e) => {
-            let what = "Ledger, links";
+            let what = "Ledger, links, plugins";
             out.push(format!("\n  {what} — skipped ({e})"));
         }
     }
@@ -90,7 +91,7 @@ fn rc_findings(path: &Path, shown: &str) -> Vec<String> {
             let plugins = plugin::enabled();
             for key in rc.plugins.keys() {
                 let name = key.split('.').next().unwrap_or(key);
-                if !plugins.iter().any(|plugin| plugin.name == name) {
+                if !plugins.iter().any(|plugin| plugin.own_name() == name) {
                     let what = format!("no plugin {name} is enabled");
                     lines.push(format!("  ! {shown}: `{key}`: {what}"));
                 }

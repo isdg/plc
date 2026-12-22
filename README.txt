@@ -580,6 +580,8 @@ adds a command by itself:
   - The commands of plc itself always win: a plugin can't take their names.
   - One whose binary is gone is listed as broken; plc doctor reports it, and
     settings in .plcrc that no enabled plugin reads.
+  - plc doctor asks each enabled plugin for checks of its own, and with
+    --fix for their safe repairs.
 
 -------------------------------------------------------------------------------
 PLC VOICE
@@ -660,6 +662,18 @@ plc-plugin/examples/plc-jot.rs is a whole plugin.
 The arguments, the terminal and stdin are the plugin's own. plc adds only
 PLC_PLUGIN_API, the version of what they share: a plugin built for another
 version writes nothing and asks to be rebuilt.
+
+A plugin with something to check in the vault gives plc doctor a section to
+print, and repairs it when fix is set:
+
+```rust
+plc_plugin::Plugin::new("jot")
+    .doctor(|ctx, fix| Ok(String::new()))
+    .run(|ctx| Ok(String::new()))
+```
+
+plc then runs it with PLC_PLUGIN_API ending in +doctor, and --fix as its
+only argument, if any.
 
 -------------------------------------------------------------------------------
 HOW IT RUNS DAY TO DAY

@@ -9,6 +9,7 @@
 //!                                by another name with `--as NAME`
 //!   `plc plugin disable NAME`    drop the link, never the binary
 
+use std::collections::HashSet;
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -16,11 +17,11 @@ use std::io;
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use clap::{Args, Subcommand};
 use plc_core::rc;
-use plc_plugin::{API, API_ENV, PREFIX};
+use plc_plugin::{doctor_api, API, API_ENV, PREFIX};
 
 /// Names of `plc-*` binaries that are no plugins.
 const NOT_PLUGINS: &[&str] = &["lsp"];
@@ -53,6 +54,13 @@ pub struct Plugin {
 }
 
 impl Plugin {
+    /// The name of its binary, which its settings go by: `name` may be one
+    /// given with `--as`.
+    pub fn own_name(&self) -> &str {
+        let file = self.path.file_name().and_then(plugin_name);
+        file.unwrap_or(&self.name)
+    }
+
     /// What stops the plugin from running, if anything does.
     pub fn problem(&self) -> Option<&'static str> {
         if is_reserved(&self.name) {
@@ -77,8 +85,8 @@ pub fn run(args: PluginArgs) -> Result<String, String> {
 }
 
 /// Run `args`, plc's own, when they name an enabled plugin: `NAME …`, or
-/// `help NAME …` for the `--help` of `NAME …`. It takes over the process, so this returns
-/// only when they name none, or with why it can't run.
+/// `help NAME …` for the `--help` of `NAME …`. It takes over the process,
+/// so this returns only when they name none, or with why it can't run.
 pub fn dispatch(args: &[OsString]) -> Option<String> {
     let (name, args) = match args {
         [first, name, args @ ..] if first == "help" => {
@@ -100,6 +108,34 @@ pub fn dispatch(args: &[OsString]) -> Option<String> {
     let mut command = Command::new(&plugin.path);
     let e = command.args(args).env(API_ENV, API.to_string()).exec();
     Some(format!("plugin {name}: {}: {e}", rc::tilde(&plugin.path)))
+}
+
+/// What each enabled plugin has to say of its part of the vault, which it
+/// repairs too with `fix`. One enabled under several names is asked once.
+pub fn doctor(fix: bool) -> Vec<String> {
+    let mut plugins = enabled();
+    plugins.retain(|plugin| plugin.problem().is_none());
+    let mut asked = HashSet::new();
+    plugins.retain(|plugin| asked.insert(plugin.path.clone()));
+    plugins.iter().filter_map(|plugin| ask(plugin, fix)).collect()
+}
+
+fn ask(plugin: &Plugin, fix: bool) -> Option<String> {
+    let name = plugin.own_name();
+    let mut command = Command::new(&plugin.path);
+    command.args(fix.then_some("--fix")).env(API_ENV, doctor_api());
+    let problem = match command.stdin(Stdio::null()).output() {
+        Ok(out) if out.status.success() => {
+            let section = String::from_utf8_lossy(&out.stdout);
+            let section = section.trim_end();
+            return (!section.is_empty()).then(|| section.to_string());
+        }
+        Ok(out) => String::from_utf8_lossy(&out.stderr).trim().to_string(),
+        Err(e) => e.to_string(),
+    };
+    let led = format!("{name}: ");
+    let problem = problem.strip_prefix(&led).unwrap_or(&problem);
+    Some(format!("\n  ! plugin {name}: {problem}"))
 }
 
 /// The enabled plugins, by name. None when plc has no home to keep them in.

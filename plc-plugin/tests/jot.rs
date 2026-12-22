@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 
 use plc_core::notes;
-use plc_plugin::{API, API_ENV};
+use plc_plugin::{doctor_api, API, API_ENV};
 
 struct Home(PathBuf);
 
@@ -25,7 +25,7 @@ impl Home {
         fs::write(self.0.join(".plc/.plcrc"), rc).unwrap();
     }
 
-    fn jot(&self, api: Option<u32>, args: &[&str]) -> Output {
+    fn jot(&self, api: Option<&str>, args: &[&str]) -> Output {
         let test = std::env::current_exe().unwrap();
         let jot = test
             .ancestors()
@@ -38,7 +38,7 @@ impl Home {
             cmd.env_remove(var);
         }
         if let Some(api) = api {
-            cmd.env(API_ENV, api.to_string());
+            cmd.env(API_ENV, api);
         }
         cmd.output().unwrap()
     }
@@ -62,7 +62,7 @@ fn stderr(out: &Output) -> String {
 #[test]
 fn a_plugin_writes_a_shot_and_prints_its_note() {
     let home = Home::new("shot");
-    let note = stdout(&home.jot(Some(API), &["call", "Anna"]));
+    let note = stdout(&home.jot(Some(&API.to_string()), &["call", "Anna"]));
     home.rc("jot.sign = memo\n");
     assert_eq!(stdout(&home.jot(None, &["buy milk"])), note);
     let text = fs::read_to_string(&note).unwrap();
@@ -89,12 +89,23 @@ fn a_plugin_keeps_its_state_under_the_plc_home() {
 #[test]
 fn a_plugin_of_another_api_writes_nothing() {
     let home = Home::new("api");
-    let theirs = API + 1;
-    let out = home.jot(Some(theirs), &["hello"]);
+    let theirs = (API + 1).to_string();
+    let out = home.jot(Some(&theirs), &["hello"]);
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
     let what = format!("built for plugin API {API}, plc has {theirs}");
     assert_eq!(stderr(&out), format!("jot: {what}: rebuild it"));
+    let notes = fs::read_dir(home.0.join("palace/notes")).unwrap();
+    assert_eq!(notes.count(), 0);
+}
+
+#[test]
+fn a_plugin_asked_for_its_checks_does_only_those() {
+    let home = Home::new("doctor");
+    for (args, fix) in [(&[][..], false), (&["--fix"], true)] {
+        let out = stdout(&home.jot(Some(&doctor_api()), args));
+        assert_eq!(out, format!("  Doctor — jot signs jot, fix {fix}"));
+    }
     let notes = fs::read_dir(home.0.join("palace/notes")).unwrap();
     assert_eq!(notes.count(), 0);
 }

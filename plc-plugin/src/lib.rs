@@ -38,18 +38,74 @@ pub const API_ENV: &str = "PLC_PLUGIN_API";
 /// What leads the name of a plugin's binary.
 pub const PREFIX: &str = "plc-";
 
-/// Run the plugin `name`: print what `f` returns on stdout, or its error,
-/// led by `name`, on stderr with exit code 1. When plc speaks another
-/// [`API`], `f` is not run.
+/// What plc passes in [`API_ENV`] to have a plugin check its part of the
+/// vault. One built before there were checks takes it for another [`API`],
+/// and so writes nothing.
+pub fn doctor_api() -> String {
+    format!("{API}+doctor")
+}
+
+/// Run the plugin `name`, which has no checks, as [`Plugin::run`] does.
 pub fn run<F>(name: &str, f: F) -> ExitCode
 where
     F: FnOnce(&Context) -> Result<String, String>,
 {
-    let context = Context { name: name.to_string() };
-    let theirs = env::var_os(API_ENV);
-    let theirs = theirs.as_ref().map(|v| v.to_string_lossy());
-    let result = check(theirs.as_deref()).and_then(|()| f(&context));
-    cli::finish(result.map_err(|e| format!("{name}: {e}")))
+    Plugin::new(name).run(f)
+}
+
+type Doctor = Box<dyn FnOnce(&Context, bool) -> Result<String, String>>;
+
+/// A plugin, and what it does besides its command.
+pub struct Plugin {
+    context: Context,
+    doctor: Option<Doctor>,
+}
+
+impl Plugin {
+    pub fn new(name: &str) -> Plugin {
+        let context = Context { name: name.to_string() };
+        Plugin { context, doctor: None }
+    }
+
+    /// Have `plc doctor` print the section `f` returns, nothing when it is
+    /// empty. `f` applies the safe repairs too when its flag, `--fix`, is
+    /// set.
+    pub fn doctor<F>(mut self, f: F) -> Plugin
+    where
+        F: FnOnce(&Context, bool) -> Result<String, String> + 'static,
+    {
+        self.doctor = Some(Box::new(f));
+        self
+    }
+
+    /// Print what `f` returns on stdout, or its error, led by the plugin's
+    /// name, on stderr with exit code 1. `f` is not run when plc speaks
+    /// another [`API`], or asks for the plugin's checks.
+    pub fn run<F>(self, f: F) -> ExitCode
+    where
+        F: FnOnce(&Context) -> Result<String, String>,
+    {
+        let Plugin { context, doctor } = self;
+        let theirs = env::var_os(API_ENV);
+        let theirs = theirs.as_ref().map(|v| v.to_string_lossy());
+        let result = if theirs.as_deref() == Some(&doctor_api()) {
+            let fix = env::args_os().skip(1).any(|arg| arg == "--fix");
+            doctor.map_or(Ok(String::new()), |f| f(&context, fix))
+        } else {
+            check(theirs.as_deref()).and_then(|()| f(&context))
+        };
+        cli::finish(result.map_err(|e| lead(&context.name, e)))
+    }
+}
+
+/// `error` led by the plugin's `name`, unless it is already, as in
+/// `ledger add: …`.
+fn lead(name: &str, error: String) -> String {
+    let rest = error.strip_prefix(name);
+    match rest.is_some_and(|rest| rest.starts_with([' ', ':'])) {
+        true => error,
+        false => format!("{name}: {error}"),
+    }
 }
 
 /// Whether a plc speaking `theirs` can run this plugin; run with no plc,
@@ -152,9 +208,21 @@ mod tests {
     fn only_the_same_api_runs() {
         assert_eq!(check(None), Ok(()));
         assert_eq!(check(Some(&API.to_string())), Ok(()));
-        for other in ["0", "2", ""] {
+        for other in ["0", "2", "", "1+other"] {
             let err = check(Some(other)).unwrap_err();
             assert!(err.ends_with("rebuild it"), "{err}");
+        }
+    }
+
+    #[test]
+    fn an_error_is_led_by_the_name_once() {
+        for (error, want) in [
+            ("no text", "jot: no text"),
+            ("jot: no text", "jot: no text"),
+            ("jot add: no text", "jot add: no text"),
+            ("jotted", "jot: jotted"),
+        ] {
+            assert_eq!(lead("jot", error.to_string()), want);
         }
     }
 }

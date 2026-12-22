@@ -225,3 +225,26 @@ fn doctor_reports_what_no_plugin_can_use() {
     }
     assert!(!doctor.contains("voice"), "{doctor}");
 }
+
+#[test]
+fn doctor_asks_each_plugin_once() {
+    let home = Home::new("plugin-ask");
+    home.vault("palace");
+    home.write(".plc/.plcrc", "vault = ~/palace\necho.key = 1\n");
+    script(&home, "bin/plc-echo", ECHO);
+    script(&home, "bin/plc-quiet", "#!/bin/sh\n");
+    script(&home, "bin/plc-old", "#!/bin/sh\necho old: rebuild >&2\nexit 1\n");
+    for name in ["quiet", "old"] {
+        ok(&mut plc(&home, &["plugin", "enable", name]));
+    }
+    for name in ["e", "f"] {
+        ok(&mut plc(&home, &["plugin", "enable", "echo", "--as", name]));
+    }
+    let doctor = ok(&mut plc(&home, &["doctor"]));
+    let want = "api 1+doctor\n\n  ! plugin old: rebuild";
+    assert!(doctor.ends_with(want), "{doctor}");
+    assert_eq!(doctor.matches("api").count(), 1, "{doctor}");
+    assert!(!doctor.contains("no plugin echo"), "{doctor}");
+    let fixed = ok(&mut plc(&home, &["doctor", "--fix"]));
+    assert!(fixed.contains("api 1+doctor\n<--fix>\n"), "{fixed}");
+}
