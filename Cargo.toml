@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "plc-core",
+    "plc-cli",
     "plc-orphans",
     "plc-lsp",
     "plc-plugin",
@@ -17,6 +18,7 @@ edition = "2021"
 
 [workspace.dependencies]
 plc-core = { path = "plc-core" }
+plc-cli = { path = "plc-cli" }
 plc-plugin = { path = "plc-plugin" }
 walkdir = "2"
 sha2 = "0.10"

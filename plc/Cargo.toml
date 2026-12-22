@@ -9,8 +9,8 @@ path = "src/main.rs"
 
 [dependencies]
 plc-core.workspace = true
+plc-cli.workspace = true
 plc-plugin.workspace = true
 clap.workspace = true
-anstream.workspace = true
 chrono.workspace = true
 serde_json.workspace = true

@@ -1,0 +1,13 @@
+[package]
+name = "plc-cli"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+plc-core.workspace = true
+anstream.workspace = true
+chrono.workspace = true
+clap.workspace = true

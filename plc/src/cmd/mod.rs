@@ -2,7 +2,6 @@
 //! its path; `main` prints it. Subcommands are added one per PR.
 
 pub mod add;
-pub mod calview;
 pub mod config;
 pub mod daily;
 pub mod doctor;
