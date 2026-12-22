@@ -1,0 +1,23 @@
+PLC DAILY
+=========
+
+Create a day's note, or find it, and print its path.
+
+    > plc daily                 # today
+    > plc daily 1 8             # the 1st of August, this year
+    > plc daily -1              # yesterday; +1 is tomorrow
+    > plc daily -x call         # a block stamped call in today's note
+    > plc daily --fold          # every day's shots up to today
+
+    DATE              DD [MM [YY]], today's for any part left off, or
+                      +N/-N days from today.
+
+FLAGS
+
+        --check       Create nothing: print new or old, a tab, the path.
+        --fold        Move the day's shot files into its note, and print the
+                      notes that took one. DATE can then be a month, a year
+                      or FROM .. TO, as in plc stat.
+    -x, --postfix     Stamp a block with TEXT in the day's note.
+    -n, --new         With -x, a note of its own instead: DATE+TEXT.md.
+    -t, --tag         Add a [[TAG]] line under the new note's stamp.

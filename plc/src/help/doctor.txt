@@ -1,0 +1,11 @@
+PLC DOCTOR
+==========
+
+Check the vault's health: its config, the ledger's, and names with spaces.
+
+    > plc doctor                # report, with a fix for each problem
+    > plc doctor --fix          # apply the safe ones
+
+FLAGS
+
+        --fix         Apply the safe repairs instead of only reporting.

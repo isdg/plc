@@ -1,0 +1,17 @@
+PLC ADD
+=======
+
+Create a note by name in the notes dir, or find it anywhere in the vault,
+and print its path.
+
+    > plc add idea              # or plc note idea, plc no idea
+    > plc add idea -t review    # with a [[review]] line
+
+    NAME              The note's name; .md is added if missing.
+
+FLAGS
+
+    -x, --postfix     Add +TEXT to the new note's file name: idea+TEXT.md.
+    -t, --tag         Add a [[TAG]] line under the new note's stamp.
+
+plc config notes prints the notes dir.

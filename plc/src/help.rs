@@ -12,6 +12,23 @@ macro_rules! pages {
 /// Each command, as typed, with its page.
 const PAGES: &[(&str, &str)] = pages! {
     "plc": "plc",
+    "plc daily": "daily",
+    "plc weekly": "weekly",
+    "plc shot": "shot",
+    "plc todo": "todo",
+    "plc add": "add",
+    "plc murmur": "murmur",
+    "plc isg": "isg",
+    "plc top": "top",
+    "plc stat": "stat",
+    "plc graph": "graph",
+    "plc orphans": "orphans",
+    "plc config": "config",
+    "plc doctor": "doctor",
+    "plc init": "init",
+    "plc plugin": "plugin",
+    "plc plugin enable": "plugin-enable",
+    "plc plugin disable": "plugin-disable",
 };
 
 fn page(command: &str) -> Option<&'static str> {

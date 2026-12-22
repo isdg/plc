@@ -1,0 +1,13 @@
+PLC PLUGIN
+==========
+
+List the plugins: programs named plc-NAME that add a command, plc NAME.
+
+    > plc plugin                    # those enabled, and those on PATH
+    > plc plugin enable voice       # plc voice now runs plc-voice
+    > plc plugin disable voice
+
+COMMANDS
+
+    enable NAME|PATH  Turn one on.
+    disable NAME      Turn one off.

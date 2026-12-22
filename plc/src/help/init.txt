@@ -1,0 +1,7 @@
+PLC INIT
+========
+
+Create the vault's directories; those already there are left alone.
+
+    > plc init                  # in the configured vault
+    > plc init DIR

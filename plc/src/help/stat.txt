@@ -1,0 +1,26 @@
+PLC STAT
+========
+
+Show the bytes you wrote: a day's notes, or a heatmap of many days.
+
+    > plc stat                  # today
+    > plc stat 27 9             # the 27th of September
+    > plc stat -                # this month; - 9 is September
+    > plc stat - -              # this year; - - 25 is 2025
+    > plc stat 3m ..            # the last 3 months
+
+    DATE              DD [MM [YY]], today's for any part left off, - for a
+                      whole one, or +N/-N days from today.
+    FROM .. TO        Two dates, or amounts back from today: 3m, 2w, 30d.
+                      Either can be left off.
+
+FLAGS
+
+    -f, --format      How it is shown:
+                        list        a day's notes, most first (default)
+                        grid        a column per week (default for more)
+                        rows        a row per month, with totals
+                        plot        a line chart
+                        tsv         tab-separated, for scripts
+        --color       Colour the heatmap: auto (default: on a terminal),
+                      always or never.

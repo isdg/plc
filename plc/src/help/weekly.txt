@@ -1,0 +1,17 @@
+PLC WEEKLY
+==========
+
+Create this week's note, or find it, and print its path.
+
+    > plc weekly                # this week
+    > plc weekly -1             # last week; +1 is the next
+    > plc weekly --fold         # every week's shots up to this one
+
+FLAGS
+
+        --fold        Move the shot files beside the weekly notes into the
+                      note of their week, and print the notes that took one;
+                      with +N/-N, that week's only.
+    -x, --postfix     Stamp a block with TEXT in the week's note.
+    -n, --new         With -x, a note of its own instead: WEEK+TEXT.md.
+    -t, --tag         Add a [[TAG]] line under the new note's stamp.

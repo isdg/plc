@@ -1,0 +1,29 @@
+PLC SHOT
+========
+
+Take a timestamped shot: a block in today's note, or a file of its own.
+
+    > plc shot -i "call back"   # into today's note
+    > plc shot -w -i "trip"     # into this week's
+    > plc shot -n               # a file beside today's note
+    > plc shot --last           # where the last one went
+
+WHERE IT GOES
+
+    -w, --weekly      This week's note rather than today's.
+    -n, --new         A file of its own, beside the note.
+    -p, --path        A file in this directory, created if absent; @notes/x
+                      is notes/x in the vault.
+
+WHAT IT HOLDS
+
+    -i, --inline      This text, under the stamp.
+    -H, --no-header   A file with no stamp: empty, or the -i text alone.
+    -x, --postfix     Add +TEXT to the stamp, and to a file's name.
+    -t, --tag         Add a [[TAG]] line under the stamp.
+
+THE LAST SHOT
+
+        --last        Take none: print the note the last one went to; the
+                      last weekly one with -w, or in a dir with -p.
+        --line        With --last, print the shot's line, a tab, the path.

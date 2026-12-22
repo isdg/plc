@@ -4,15 +4,15 @@ mod common;
 
 use common::{ok, Home};
 
-const PLC: &str = include_str!("../src/help/plc.txt");
+const DAILY: &str = include_str!("../src/help/daily.txt");
 
 #[test]
 fn every_way_to_ask_prints_the_page() {
     let home = Home::new("help");
     for (args, page) in [
-        (&["-h"][..], PLC),
-        (&["--help"], PLC),
-        (&["help"], PLC),
+        (&["daily", "-h"][..], DAILY),
+        (&["daily", "--help"], DAILY),
+        (&["help", "daily"], DAILY),
     ] {
         let out = home.plc(args).output().unwrap();
         assert!(out.status.success(), "{args:?}");

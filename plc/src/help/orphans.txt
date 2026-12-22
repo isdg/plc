@@ -1,0 +1,11 @@
+PLC ORPHANS
+===========
+
+List the notes with no links in or out.
+
+    > plc orphans
+
+FLAGS
+
+    -r, --root        Search this directory (default: notes in the vault).
+    -v, --verbose     Show when each was modified, and its size.

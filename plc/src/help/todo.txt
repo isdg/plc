@@ -1,0 +1,16 @@
+PLC TODO
+========
+
+Print the path of the last todo note, or create this week's.
+
+    > plc todo                  # the last one
+    > plc todo -n               # this week's, which becomes the last
+
+FLAGS
+
+    -n, --new         Create this week's note and mark it last.
+    -l, --list        List the notes, the last marked with *.
+    -L, --mark        Mark this note last, without opening it.
+        --last        The last note, as with no flag.
+    -x, --postfix     Add +TEXT to the new note's file name.
+    -t, --tag         Add a [[TAG]] line under the new note's stamp.

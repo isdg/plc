@@ -1,0 +1,6 @@
+PLC PLUGIN DISABLE
+==================
+
+Turn a plugin off: plc NAME no longer runs it. Its binary stays.
+
+    > plc plugin disable voice

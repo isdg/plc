@@ -1,0 +1,16 @@
+PLC MURMUR
+==========
+
+Create a free-form murmur note, or find it, and print its path.
+
+    > plc murmur rain           # rain.md
+    > plc murmur -l             # all of them, newest first
+
+    NAME              The note's name; .md is added if missing.
+
+FLAGS
+
+    -l, --list        List the notes, newest first.
+    -n, --new         The name, as a flag: -n rain.
+    -x, --postfix     Add +TEXT to the new note's file name: rain+TEXT.md.
+    -t, --tag         Add a [[TAG]] line under the new note's stamp.

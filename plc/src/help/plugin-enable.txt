@@ -1,0 +1,9 @@
+PLC PLUGIN ENABLE
+=================
+
+Turn a plugin on: plc NAME then runs plc-NAME.
+
+    > plc plugin enable voice             # plc-voice, on PATH
+    > plc plugin enable ./bin/plc-voice   # or one elsewhere
+
+The commands of plc itself win: a plugin can't take their names.

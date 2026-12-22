@@ -1,0 +1,19 @@
+PLC CONFIG
+==========
+
+Print where the vault, or a kind of note, lives.
+
+    > plc config                # the vault
+    > cd "$(plc config notes)"
+
+KEYS
+
+    vault             $PALACE_DIR, else vault in .plcrc (default).
+    notes             Where plc add puts notes: notes in .plcrc, else
+                      notes/triage in the vault.
+    cats              The categories, one a line: the dirs in notes.
+    daily             Daily notes, and shots.
+    weekly            Weekly notes.
+    todo              Todo notes.
+    isg               Isg notes.
+    murmur            Murmur notes.

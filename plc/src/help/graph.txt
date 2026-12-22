@@ -1,0 +1,12 @@
+PLC GRAPH
+=========
+
+Draw the notes and their links the way git log --graph draws history.
+
+    > plc graph
+
+FLAGS
+
+        --linked      Leave out notes no link joins to another.
+        --json        One JSON object a line, for scripts: graph, plus note
+                      on a note's own row.

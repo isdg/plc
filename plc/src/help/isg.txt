@@ -1,0 +1,20 @@
+PLC ISG
+=======
+
+Print the path of the last isg note, or create the next: isg0, isg1, ...
+
+    > plc isg                   # the last one
+    > plc isg isg4              # that one, which becomes the last
+    > plc isg -n                # the next number
+    > plc isg -n -f 4           # a follow-up of isg4: isg4a, then isg4b
+
+FLAGS
+
+    -n, --new         Create the next note.
+    -f, --follow      With -n, follow up this number, or the last note's,
+                      with the next letter.
+    -l, --list        List the notes, newest first.
+    -L, --mark        Mark this note last, without opening it.
+        --last        The last note, as with no flag.
+    -x, --postfix     Add +TEXT to the new note's file name: isg5+TEXT.md.
+    -t, --tag         Add a [[TAG]] line under the new note's stamp.
