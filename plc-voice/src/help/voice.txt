@@ -1,0 +1,31 @@
+PLC VOICE
+=========
+
+Leave what you say in today's note, signed voice, and print its path.
+
+    > plc voice rec             # speak, then press Enter
+    > plc voice rec -x call     # signed voice+call
+    > plc voice file memo.m4a   # a recording you have
+    > pbpaste | plc voice       # text you have already
+
+COMMANDS
+
+    rec               Record until Enter, then transcribe it (macOS).
+    file PATH         Transcribe a recording, in any format ffmpeg reads;
+                      it stays as it is.
+
+FLAGS
+
+    -w, --weekly      This week's note rather than today's.
+    -x, --postfix     Add +TEXT to the signature.
+    -t, --tag         Add a [[TAG]] line above the text.
+
+    -h, --help        This page.
+    -V, --version     Print the version.
+
+SETTINGS
+
+    voice.model       The speech model, a .gguf file; rec and file need it.
+    voice.input       The microphone, as ffmpeg numbers them (default: :0).
+
+These go in .plcrc, as key = value. README.txt says where to get a model.

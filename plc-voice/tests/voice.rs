@@ -59,8 +59,11 @@ fn what_is_no_text_writes_nothing() {
 fn help_needs_no_vault() {
     let home = Home::new("help");
     home.write(".plc/.plcrc", "");
-    let help = ok(home.voice(&["--help"]).output().unwrap());
-    assert!(help.contains("Usage: plc voice"), "{help}");
+    let page = include_str!("../src/help/voice.txt");
+    for args in [&["-h"][..], &["--help"], &["rec", "-h"], &["file", "-h"]] {
+        let help = ok(home.voice(args).output().unwrap());
+        assert_eq!(help, page.trim_end(), "{args:?}");
+    }
 }
 
 #[test]

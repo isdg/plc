@@ -24,11 +24,18 @@ use engine::Engine;
 
 /// What signs a dictated block.
 const SIGN: &str = "voice";
+/// The help of every command: they share its flags.
+const HELP: &str = include_str!("help/voice.txt");
 
 /// Leave what you say in today's note, signed `voice`: recorded, from a
 /// file, or with no command the text on stdin.
 #[derive(Parser)]
-#[command(name = "plc-voice", bin_name = "plc voice", version)]
+#[command(
+    name = "plc-voice",
+    bin_name = "plc voice",
+    version,
+    override_help = HELP
+)]
 struct Cli {
     #[command(subcommand)]
     cmd: Option<Cmd>,
@@ -39,8 +46,10 @@ struct Cli {
 #[derive(Subcommand)]
 enum Cmd {
     /// Record from the microphone until Enter, then transcribe it.
+    #[command(override_help = HELP)]
     Rec,
     /// Transcribe a recording, in any format ffmpeg reads.
+    #[command(override_help = HELP)]
     File { path: PathBuf },
 }
 
@@ -172,6 +181,31 @@ fn piped() -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_help_lists_every_command_and_flag_there_is() {
+        let cli = Cli::command();
+        let flags = cli.get_arguments().map(|a| {
+            let long = a.get_long().unwrap();
+            format!("-{}, --{long}", a.get_short().unwrap())
+        });
+        let commands = cli.get_subcommands().map(|c| c.get_name().into());
+        let mut want: Vec<String> = flags.chain(commands).collect();
+        want.extend(["-h, --help".into(), "-V, --version".into()]);
+        let listed = |line: &str| {
+            let entry = line.strip_prefix("    ")?.split("  ").next()?;
+            let flag = entry.starts_with('-');
+            let name = if flag { entry } else { entry.split(' ').next()? };
+            let shown = !name.is_empty() && !name.starts_with(['>', '.'])
+                && !name.starts_with("voice.");
+            shown.then(|| name.to_string())
+        };
+        let mut have: Vec<String> = HELP.lines().filter_map(listed).collect();
+        want.sort();
+        have.sort();
+        assert_eq!(have, want);
+        assert!(HELP.lines().all(|l| l.chars().count() <= 80));
+    }
 
     #[test]
     fn a_recording_is_kept_until_it_is_a_note() {
