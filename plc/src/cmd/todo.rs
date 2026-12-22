@@ -2,8 +2,9 @@
 //!
 //! Ports `dn()` (palace.zsh). Todo notes live in `notes/management/todo/`
 //! named `todo-<YYYY-Www>.md`, the week starting on `week_start` (see
-//! [`week::label`]). A pointer file at `<PALACE_DIR>/.plc/last-todo` records
-//! the basename of the most recently used note.
+//! [`week::label`]). A pointer kept on this machine (see [`note::pointer`])
+//! records the basename of the note used last. Without one, or with a stale
+//! one, the last note is the one of the latest week.
 //!
 //!   `plc todo -n`         create this week's note, mark it last → its path
 //!   `plc todo -l`         list notes, the last marked with `*`  → a list
@@ -25,8 +26,6 @@ use crate::config::Palace;
 use crate::note;
 
 pub(crate) const SUBDIR: &str = "notes/management/todo";
-/// Pointer basename inside the vault's `.plc` dir.
-const POINTER: &str = "last-todo";
 
 #[derive(Args)]
 pub struct TodoArgs {
@@ -58,7 +57,8 @@ pub struct TodoArgs {
 pub fn run(palace: &Palace, args: TodoArgs) -> Result<String, String> {
     let root = palace.root();
     let note_dir = root.join(SUBDIR);
-    let pointer = palace.plc_dir().join(POINTER);
+    let pointer = note::pointer(palace, note::LAST_TODO)
+        .map_err(|e| format!("todo: {e}"))?;
     fs::create_dir_all(&note_dir).map_err(|e| format!("todo: {e}"))?;
 
     if args.new {
@@ -104,23 +104,30 @@ fn mark_last(
 
 /// `-l`: list `*.md` notes (byte-sorted), marking the "last" one with `*`.
 fn list_notes(note_dir: &Path, pointer: &Path) -> Result<String, String> {
-    let last = note::read_pointer(pointer);
-    let mut names = md_names(note_dir).map_err(|e| format!("todo: {e}"))?;
-    names.sort(); // byte order, matching `LC_ALL=C sort`
+    let names = md_names(note_dir).map_err(|e| format!("todo: {e}"))?;
+    let last = last_note(note_dir, pointer, &names);
     Ok(format_list(&names, last.as_deref()))
 }
 
-/// no-arg: resolve the "last" note's path, erroring if unset or stale.
+/// no-arg: resolve the "last" note's path, erroring if there is no note.
 fn open_last(note_dir: &Path, pointer: &Path) -> Result<String, String> {
-    let last = note::read_pointer(pointer).ok_or_else(|| {
-        "todo: no last note recorded. Run 'plc todo -n' first.".to_string()
+    let names = md_names(note_dir).map_err(|e| format!("todo: {e}"))?;
+    let last = last_note(note_dir, pointer, &names).ok_or_else(|| {
+        "todo: no todo notes yet. Run 'plc todo -n' first.".to_string()
     })?;
-    let target = note_dir.join(&last);
-    if !target.is_file() {
-        let at = target.display();
-        return Err(format!("todo: stale pointer (no file at {at})"));
-    }
-    Ok(target.display().to_string())
+    Ok(note_dir.join(last).display().to_string())
+}
+
+/// The last note: the one the pointer names while it exists, else the one
+/// of the latest week, last in the sorted `names`.
+fn last_note(
+    note_dir: &Path,
+    pointer: &Path,
+    names: &[String],
+) -> Option<String> {
+    note::read_pointer(pointer)
+        .filter(|name| note_dir.join(name).is_file())
+        .or_else(|| names.iter().rfind(|n| n.starts_with("todo-")).cloned())
 }
 
 /// Render the listing: `  * <name>` for the last note, `    <name>` otherwise.
@@ -142,17 +149,20 @@ fn write_pointer(pointer: &Path, name: &str) -> Result<(), String> {
     note::write_pointer(pointer, name).map_err(|e| format!("todo: {e}"))
 }
 
-/// The `*.md` file names in `dir`; none when it does not exist.
+/// The `*.md` file names in `dir`, sorted by bytes as `LC_ALL=C sort` does;
+/// none when it does not exist.
 fn md_names(dir: &Path) -> std::io::Result<Vec<String>> {
     if !dir.is_dir() {
         return Ok(Vec::new());
     }
-    Ok(fs::read_dir(dir)?
+    let mut names: Vec<String> = fs::read_dir(dir)?
         .flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
         .filter_map(|e| e.file_name().into_string().ok())
         .filter(|n| n.ends_with(".md"))
-        .collect())
+        .collect();
+    names.sort();
+    Ok(names)
 }
 
 #[cfg(test)]

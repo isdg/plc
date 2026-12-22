@@ -75,7 +75,9 @@ Editors and scripts that need the absolute path can ask plc for it:
     ~/.plc/
       .plcrc                  # your defaults; plc only reads it
       <vault>/                # this machine's state for a vault, named
-                              # after its root: last-transactions
+                              # after its root: last-transactions, and
+                              # last-todo, last-isg, last-shot and
+                              # last-weekly-shot, the note each used last
 
 .plcrc is "key = value" lines with # comments. plc ignores (and plc doctor
 reports) any key but these:
@@ -141,8 +143,7 @@ plc init creates the canonical tree (idempotent — existing dirs are left
 alone):
 
     <PALACE_DIR>/
-      .plc/                   # travels with the vault: config, last-todo,
-                              # last-isg, last-shot
+      .plc/                   # travels with the vault: config
       TOP.md                  # plc top
       notes/
         archive/
@@ -297,7 +298,7 @@ into the same file, as a block of its own, or with -H after a blank line.
     > plc shot -w -i "plan trip"  # into this week's
     > plc shot -n                 # a file of its own
 
-The last note is recorded in <PALACE_DIR>/.plc/last-shot, a weekly one in
+The last note is recorded in ~/.plc/<vault>/last-shot, a weekly one in
 last-weekly-shot too; when it is gone, --last is the newest shot file. A
 +ledger postfix always makes a file, and neither it nor -p is recorded.
 
@@ -337,10 +338,11 @@ PLC TODO
 Usage: plc todo [-n | -l | -L NAME | --last]
 
 Week-based todo notes (todo-<GGGG-Www>.md under notes/management/todo)
-with a "last" pointer stored in <PALACE_DIR>/.plc/last-todo.
+with a "last" pointer stored in ~/.plc/<vault>/last-todo, on this
+machine only. With no pointer, or a stale one, the last is the note of the
+latest week.
 
-    (no flag), --last  resolve the "last" todo note's path (errors if
-                       unset/stale)
+    (no flag), --last  resolve the "last" todo note's path
     -n, --new          create this week's todo note and mark it "last"
     -l, --list         list todo notes, marking the "last" one with *
     -L, --mark NAME    mark an existing todo note "last" without opening it
@@ -368,7 +370,7 @@ PLC ISG
 Usage: plc isg [NAME] | --last | -l | -L NAME | -n [-f [INDEX]]
 
 Enumerated writing notes under notes/me/writing/isg, with a "last" pointer
-stored in <PALACE_DIR>/.plc/last-isg: every note plc creates or opens
+stored in ~/.plc/<vault>/last-isg: every note plc creates or opens
 becomes the last. With no pointer, or a stale one, the last is the most
 recently modified note.
 

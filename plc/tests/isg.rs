@@ -25,7 +25,7 @@ fn new_creates_the_next_note_and_marks_it_last() {
     let second = ok(&mut home.plc(&["isg", "-n"]));
     assert_eq!(second, display(&dir.join("isg1.md")));
 
-    let pointer = home.path("palace/.plc/last-isg");
+    let pointer = home.path(".plc/palace/last-isg");
     assert_eq!(fs::read_to_string(pointer).unwrap(), "isg1.md\n");
     assert_eq!(ok(&mut home.plc(&["isg"])), second);
 }
@@ -81,7 +81,7 @@ fn a_postfixed_note_is_marked_and_followed() {
 fn a_stale_pointer_falls_back_to_the_newest_file() {
     let (home, dir) = isg_home("isg-stale");
     ok(&mut home.plc(&["isg", "-n"]));
-    home.write("palace/.plc/last-isg", "isg9.md\n");
+    home.write(".plc/palace/last-isg", "isg9.md\n");
     assert_eq!(ok(&mut home.plc(&["isg"])), display(&dir.join("isg0.md")));
 }
 

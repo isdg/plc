@@ -91,15 +91,15 @@ impl Palace {
         &self.root
     }
 
-    /// The vault's own plc directory, `<root>/.plc`: settings and pointers
-    /// that travel with the vault (`config`, `last-todo`). A pure path:
-    /// callers `create_dir_all` before writing into it.
+    /// The vault's own plc directory, `<root>/.plc`: the settings that
+    /// travel with the vault (`config`). A pure path: callers
+    /// `create_dir_all` before writing into it.
     pub fn plc_dir(&self) -> PathBuf {
         self.root.join(".plc")
     }
 
     /// This machine's state for the vault, `<plc home>/<vault name>`, named
-    /// after the root's basename: caches rebuilt locally and never synced.
+    /// after the root's basename: caches and `last-*` pointers, never synced.
     /// A pure path, like [`Palace::plc_dir`].
     pub fn state_dir(&self) -> Result<PathBuf, String> {
         let home = rc::home()?;

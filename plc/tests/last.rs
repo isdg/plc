@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{fail, ok, Home};
+use common::{display, fail, ok, Home};
 
 fn with_vault(tag: &str) -> Home {
     let home = Home::new(tag);
@@ -29,6 +29,22 @@ fn todo_lists_marks_and_opens_the_last() {
     assert!(err.contains("no such note"), "{err}");
     let old = fail(&mut home.plc(&["do", "-n"]));
     assert!(old.contains("unrecognized subcommand 'do'"), "{old}");
+}
+
+#[test]
+fn with_no_pointer_the_last_todo_is_of_the_latest_week() {
+    let home = with_vault("last-todo-none");
+    let err = fail(&mut home.plc(&["todo"]));
+    assert_eq!(err, "todo: no todo notes yet. Run 'plc todo -n' first.");
+    let dir = "palace/notes/management/todo";
+    let new = home.write(&format!("{dir}/todo-2026-W02.md"), "b\n");
+    home.write(&format!("{dir}/todo-2025-W50.md"), "a\n");
+    home.write(&format!("{dir}/x.md"), "x\n");
+    assert_eq!(ok(&mut home.plc(&["todo"])), display(&new));
+    home.write(".plc/palace/last-todo", "todo-2024-W01.md\n");
+    assert_eq!(ok(&mut home.plc(&["todo"])), display(&new));
+    let list = ok(&mut home.plc(&["todo", "-l"]));
+    assert!(list.contains("* todo-2026-W02.md"), "{list}");
 }
 
 #[test]

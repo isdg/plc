@@ -16,9 +16,9 @@
 //!   `plc isg -L NAME`          mark NAME last without opening it
 //!   `plc isg NAME`             resolve/open an existing note by basename
 //!
-//! Every note plc creates or opens becomes the last, recorded in the vault's
-//! `.plc/last-isg` as `todo` records its own. Without a pointer, or with a
-//! stale one, the last note is the most recently modified.
+//! Every note plc creates or opens becomes the last, recorded on this
+//! machine (see [`note::pointer`]) as `todo` records its own. Without a
+//! pointer, or with a stale one, the last note is the most recently modified.
 
 use std::fs;
 use std::path::Path;
@@ -30,8 +30,6 @@ use crate::note;
 
 pub(crate) const SUBDIR: &str = "notes/me/writing/isg";
 const TAG: &str = "isg";
-/// Pointer basename inside the vault's `.plc` dir.
-const POINTER: &str = "last-isg";
 
 #[derive(Args)]
 pub struct IsgArgs {
@@ -85,7 +83,8 @@ pub fn run(palace: &Palace, args: IsgArgs) -> Result<String, String> {
     }
 
     let names = note::list_md_by_recency(&note_dir).map_err(|e| format!("isg: {e}"))?;
-    let pointer = palace.plc_dir().join(POINTER);
+    let pointer = note::pointer(palace, note::LAST_ISG)
+        .map_err(|e| format!("isg: {e}"))?;
     if let Some(name) = args.mark {
         let file = with_md(name.trim())?;
         if !note_dir.join(&file).is_file() {

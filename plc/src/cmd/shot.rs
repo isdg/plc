@@ -61,10 +61,6 @@ pub struct ShotArgs {
     pub note: note::NoteArgs,
 }
 
-/// The note plc's last shot went to, and its last weekly one.
-const LAST: &str = "last-shot";
-const LAST_WEEKLY: &str = "last-weekly-shot";
-
 pub fn run(args: ShotArgs) -> Result<String, String> {
     let shown = |p: PathBuf| p.display().to_string();
     if let Some(path) = args.path.as_deref() {
@@ -108,9 +104,9 @@ fn take(palace: &Palace, args: &ShotArgs) -> Result<PathBuf, String> {
     if !note::ledger_run() {
         let name = path.file_name().expect("a note").to_string_lossy();
         let name = dir.join(&*name).display().to_string();
-        let weekly = args.weekly.then_some(LAST_WEEKLY);
-        for pointer in [LAST].into_iter().chain(weekly) {
-            let pointer = palace.plc_dir().join(pointer);
+        let weekly = args.weekly.then_some(note::LAST_WEEKLY_SHOT);
+        for pointer in [note::LAST_SHOT].into_iter().chain(weekly) {
+            let pointer = note::pointer(palace, pointer).map_err(err)?;
             note::write_pointer(&pointer, &name).map_err(err)?;
         }
     }
@@ -153,8 +149,13 @@ fn file(
 /// recorded while it exists, else the newest shot file.
 fn last(palace: &Palace, weekly: bool) -> Result<PathBuf, String> {
     let root = palace.root();
-    let pointer = if weekly { LAST_WEEKLY } else { LAST };
-    let noted = note::read_pointer(&palace.plc_dir().join(pointer));
+    let pointer = match weekly {
+        true => note::LAST_WEEKLY_SHOT,
+        false => note::LAST_SHOT,
+    };
+    let pointer =
+        note::pointer(palace, pointer).map_err(|e| format!("shot: {e}"))?;
+    let noted = note::read_pointer(&pointer);
     let noted = noted.map(|name| root.join(name)).filter(|p| p.is_file());
     if let Some(path) = noted {
         return Ok(path);

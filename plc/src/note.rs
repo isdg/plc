@@ -22,6 +22,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use chrono::Local;
 use plc_core::{fold_name, notes};
 
+use crate::config::Palace;
+
 /// The flags of every command that creates a note.
 #[derive(clap::Args, Default)]
 pub struct NoteArgs {
@@ -403,6 +405,34 @@ pub fn append_line(
     Ok(path)
 }
 
+/// The pointers to the note a command made or opened last.
+pub const LAST_ISG: &str = "last-isg";
+pub const LAST_SHOT: &str = "last-shot";
+pub const LAST_TODO: &str = "last-todo";
+pub const LAST_WEEKLY_SHOT: &str = "last-weekly-shot";
+
+/// Where the pointer `name` is kept: this machine's state for the vault,
+/// which nothing tracks, or the vault's `.plc` when it can have none. The
+/// pointers older plc kept in the vault move there first, all of them.
+pub fn pointer(palace: &Palace, name: &str) -> std::io::Result<PathBuf> {
+    let old = palace.plc_dir();
+    let Ok(dir) = palace.state_dir() else {
+        return Ok(old.join(name));
+    };
+    for name in [LAST_ISG, LAST_SHOT, LAST_TODO, LAST_WEEKLY_SHOT] {
+        let (from, to) = (old.join(name), dir.join(name));
+        if !from.is_file() {
+            continue;
+        }
+        if !to.exists() {
+            fs::create_dir_all(&dir)?;
+            fs::copy(&from, &to)?;
+        }
+        fs::remove_file(&from)?;
+    }
+    Ok(dir.join(name))
+}
+
 /// Read a pointer file's basename, trimming the trailing newline; `None` if
 /// the file is absent or blank. `todo` and `isg` keep their "last" note so.
 pub fn read_pointer(pointer: &Path) -> Option<String> {
@@ -411,7 +441,7 @@ pub fn read_pointer(pointer: &Path) -> Option<String> {
     (!t.is_empty()).then(|| t.to_string())
 }
 
-/// Write a pointer file, creating its parent (`.plc`) if needed.
+/// Write a pointer file, creating its parent if needed.
 pub fn write_pointer(pointer: &Path, name: &str) -> std::io::Result<()> {
     if let Some(parent) = pointer.parent() {
         fs::create_dir_all(parent)?;
