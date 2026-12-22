@@ -1,4 +1,4 @@
-//! `graph::layout` against real `git log --graph`: each DAG becomes a
+//! `layout` against real `git log --graph`: each DAG becomes a
 //! throwaway repository, one empty commit per row, and both drawings must
 //! match byte for byte. Skipped when `git` is not installed.
 
@@ -7,7 +7,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use plc_core::graph::layout;
+use plc_graph::layout;
 
 fn git(dir: &Path) -> Command {
     let mut cmd = Command::new("git");

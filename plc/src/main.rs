@@ -55,9 +55,6 @@ enum Cmd {
     Murmur(cmd::murmur::MurmurArgs),
     /// Create/resolve enumerated isg notes (isg0, isg1, …).
     Isg(cmd::isg::IsgArgs),
-    /// Draw the notes and their links the way `git log --graph` draws
-    /// history.
-    Graph(cmd::graph::GraphArgs),
     /// Check vault health and propose repairs (`--fix`).
     Doctor(cmd::doctor::DoctorArgs),
     /// Show a resolved location: the vault, or the notes dir.
@@ -150,7 +147,6 @@ fn main() -> ExitCode {
         Cmd::Stat(args) => with_palace(|p| cmd::stat::run(p, args)),
         Cmd::Murmur(args) => with_palace(|p| cmd::murmur::run(p, args, &opts)),
         Cmd::Isg(args) => with_palace(|p| cmd::isg::run(p, args, &opts)),
-        Cmd::Graph(args) => with_palace(|p| cmd::graph::run(p, args)),
         Cmd::Doctor(args) => cmd::doctor::run(args),
         Cmd::Config(args) => cmd::config::run(args),
         Cmd::Init(args) => cmd::init::run(args),

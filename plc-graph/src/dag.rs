@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use chrono::{DateTime, Local, TimeZone};
+use plc_core::{fold_name, links, normalize_target, notes};
 
-use super::layout::{layout, Line};
-use crate::{fold_name, links, normalize_target, notes};
+use crate::layout::{layout, Line};
 
 /// A note as read from disk: what [`Dag::build`] needs of it.
 pub struct Source {

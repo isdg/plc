@@ -13,4 +13,3 @@ plc-cli.workspace = true
 plc-plugin.workspace = true
 clap.workspace = true
 chrono.workspace = true
-serde_json.workspace = true

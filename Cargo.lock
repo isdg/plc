@@ -679,7 +679,6 @@ dependencies = [
  "plc-cli",
  "plc-core",
  "plc-plugin",
- "serde_json",
 ]
 
 [[package]]
@@ -700,6 +699,18 @@ dependencies = [
  "sha2",
  "unicode-normalization",
  "walkdir",
+]
+
+[[package]]
+name = "plc-graph"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "clap",
+ "plc-cli",
+ "plc-core",
+ "plc-plugin",
+ "serde_json",
 ]
 
 [[package]]

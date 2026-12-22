@@ -1,4 +1,4 @@
-//! `plc graph` — the vault drawn the way `git log --graph` draws history:
+//! `plc graph` — a plugin: the vault drawn the way `git log --graph` draws history:
 //! every note a row, newest first; a link to an older note is a parent
 //! edge, so a note linking several is a merge. Roots are drawn `o`.
 //!
@@ -7,15 +7,22 @@
 //! no line. `--json` prints one object per graph line for an editor.
 
 use std::fmt::Write as _;
+use std::process::ExitCode;
 
-use clap::Args;
-use plc_core::graph::{Dag, Note};
+use clap::Parser;
+use plc_graph::{Dag, Note};
 use serde_json::json;
 
-use crate::config::Palace;
+const HELP: &str = include_str!("help/graph.txt");
 
-#[derive(Args)]
-pub struct GraphArgs {
+#[derive(Parser)]
+#[command(
+    name = "plc-graph",
+    bin_name = "plc graph",
+    version,
+    override_help = HELP
+)]
+struct Cli {
     /// One JSON object per line: `graph`, plus `note` on a note's own row
     /// (its parents and children as row numbers).
     #[arg(long)]
@@ -25,10 +32,13 @@ pub struct GraphArgs {
     linked: bool,
 }
 
-pub fn run(palace: &Palace, args: GraphArgs) -> Result<String, String> {
-    let dag = Dag::scan(palace.root());
-    let dag = if args.linked { dag.linked() } else { dag };
-    Ok(if args.json { json_lines(&dag) } else { text(&dag) })
+fn main() -> ExitCode {
+    plc_plugin::run("graph", |ctx| {
+        let cli = Cli::parse();
+        let dag = Dag::scan(&ctx.vault()?);
+        let dag = if cli.linked { dag.linked() } else { dag };
+        Ok(if cli.json { json_lines(&dag) } else { text(&dag) })
+    })
 }
 
 fn text(dag: &Dag) -> String {
@@ -82,4 +92,17 @@ fn note(row: usize, n: &Note) -> serde_json::Value {
         "refs": n.refs,
         "forward": n.forward,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    use super::*;
+
+    #[test]
+    fn the_page_is_that_of_the_command() {
+        let pages = [("plc graph", HELP)];
+        plc_cli::help::check(&Cli::command(), "plc graph", &pages);
+    }
 }

@@ -21,7 +21,6 @@ are shared across every note type — including ledgers.
     plc todo       week-based "do" notes with a "last" pointer
     plc murmur     free-form named notes
     plc isg        enumerated writing notes (isg0, isg1, …)
-    plc graph      draw the notes and their links like git log --graph
     plc stat       calendar heatmap + stats of the bytes written
     plc ledger     plain-text double-entry ledger (alias: plc lr)
     plc doctor     check vault health and propose repairs
@@ -33,6 +32,7 @@ plc -h lists them on one screen, and plc COMMAND -h explains each.
 These are plugins in this repo, each installed and enabled by itself (see
 PLC PLUGIN):
 
+    plc graph      draw the notes and their links like git log --graph
     plc orphans    list notes with no links in or out
     plc voice      leave what you say in today's note
 
@@ -702,6 +702,10 @@ validation stage failed if the vault isn't ready.
 PLC GRAPH
 -------------------------------------------------------------------------------
 
+A plugin, in this repo:
+
+    > cargo install --path plc-graph && plc plugin enable graph
+
 plc graph draws the vault the way git log --graph draws history. Every
 note is a row, newest first by its stamp (else a date in its file name,
 else its mtime); a [[link]] to an older note is a parent edge, so a note
@@ -726,7 +730,7 @@ forward in time draws no line, as no commit points at a later one.
                "note" with its path, name, date, parents and children
                (as row numbers), refs and forward count
 
-The lanes are git's (tests/graph_oracle.rs compares them with
+The lanes are git's (plc-graph/tests/oracle.rs compares them with
 git log --graph --no-graph-indent); notes are read and linked the way
 plc-lsp reads them.
 

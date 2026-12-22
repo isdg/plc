@@ -10,3 +10,6 @@ FLAGS
         --linked      Leave out notes no link joins to another.
         --json        One JSON object a line, for scripts: graph, plus note
                       on a note's own row.
+
+    -h, --help        This page.
+    -V, --version     Print the version.

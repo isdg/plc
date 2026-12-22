@@ -1,0 +1,21 @@
+[package]
+name = "plc-graph"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "plc-graph"
+path = "src/main.rs"
+
+[dependencies]
+plc-core.workspace = true
+plc-plugin.workspace = true
+chrono.workspace = true
+clap.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+plc-cli.workspace = true

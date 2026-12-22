@@ -23,7 +23,6 @@ NOTES BY NAME
 LOOKING BACK
 
     stat [DATE]       What you wrote: a day's notes, or a heatmap.
-    graph             Notes and their links, drawn as git log --graph.
     ledger            Money in plain text, double-entry; lr for short.
 
 THE VAULT

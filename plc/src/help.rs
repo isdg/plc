@@ -21,7 +21,6 @@ const PAGES: &Pages = pages! {
     "plc isg": "isg",
     "plc top": "top",
     "plc stat": "stat",
-    "plc graph": "graph",
     "plc config": "config",
     "plc doctor": "doctor",
     "plc init": "init",

@@ -25,10 +25,10 @@ impl Vault {
     }
 
     fn graph(&self, args: &[&str]) -> String {
-        let out = Command::new(env!("CARGO_BIN_EXE_plc"))
-            .arg("graph")
+        let out = Command::new(env!("CARGO_BIN_EXE_plc-graph"))
             .args(args)
             .env("PALACE_DIR", &self.0)
+            .env_remove("PLC_PLUGIN_API")
             .output()
             .unwrap();
         let err = String::from_utf8_lossy(&out.stderr);
