@@ -96,6 +96,25 @@ fn a_new_daily_note_is_seeded_and_marked() {
 }
 
 #[test]
+fn a_tag_goes_into_the_notes_a_fold_seeds() {
+    let home = with_rc("fold-tag");
+    let shot = "isg 2026-11-10 14:03:11 +0100\n\nidea\n";
+    note(&home, "2026-11-10T14.03", shot);
+    fold(&home, "10 11 26 -t pr");
+    let daily = home.path(&format!("{DIR}/2026-11-10.md"));
+    let text = fs::read_to_string(daily).unwrap();
+    let (_, body) = text.split_once('\n').unwrap();
+    assert_eq!(body, format!("\n[[daily]]\n[[pr]]\n\n{shot}"));
+
+    let weekly = "palace/notes/management/weekly";
+    home.write(&format!("{weekly}/2026-11-10T14.03.md"), shot);
+    let week = ok(&mut home.plc(&["weekly", "--fold", "-t", "pr"]));
+    let text = fs::read_to_string(week).unwrap();
+    let (_, body) = text.split_once('\n').unwrap();
+    assert_eq!(body, format!("\n[[weekly]]\n[[pr]]\n\n{shot}"));
+}
+
+#[test]
 fn links_to_a_shot_name_its_daily_note() {
     let home = with_rc("fold-links");
     note(&home, "2026-11-10", DAILY);
