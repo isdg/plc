@@ -16,7 +16,7 @@ use plc_core::{rc, week};
 use crate::cmd::fold::{self, Target};
 use crate::cmd::when;
 use crate::config::Palace;
-use crate::note;
+use crate::note::{self, NoteOpts};
 
 pub(crate) const SUBDIR: &str = "notes/management/weekly";
 
@@ -42,7 +42,11 @@ pub struct WeeklyArgs {
     pub note: note::NoteArgs,
 }
 
-pub fn run(palace: &Palace, args: WeeklyArgs) -> Result<String, String> {
+pub fn run(
+    palace: &Palace,
+    args: WeeklyArgs,
+    opts: &NoteOpts,
+) -> Result<String, String> {
     let start = rc::week_start().map_err(|e| format!("weekly: {e}"))?;
     let today = Local::now().date_naive();
     let day = resolve(args.offset.unwrap_or(0), today)
@@ -54,7 +58,7 @@ pub fn run(palace: &Palace, args: WeeklyArgs) -> Result<String, String> {
             None => backlog(palace.root(), today, start),
         };
         return targets
-            .and_then(|targets| fold::run(palace.root(), &targets))
+            .and_then(|targets| fold::run(palace.root(), &targets, opts))
             .map(|into| fold::lines(&into))
             .map_err(|e| format!("weekly: {e}"));
     }
@@ -65,6 +69,7 @@ pub fn run(palace: &Palace, args: WeeklyArgs) -> Result<String, String> {
         target.tag,
         target.marker,
         args.new,
+        opts,
     )
     .map(|p| p.display().to_string())
     .map_err(|e| format!("weekly: {e}"))

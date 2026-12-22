@@ -11,7 +11,7 @@ use clap::Args;
 use plc_core::rc::{self, Rc};
 
 use crate::config::Palace;
-use crate::note;
+use crate::note::{self, NoteOpts};
 
 /// The tag every new note carries until it is triaged.
 const TAG: &str = "00_triage";
@@ -25,19 +25,19 @@ pub struct AddArgs {
     pub note: note::NoteArgs,
 }
 
-pub fn run(args: AddArgs) -> Result<String, String> {
+pub fn run(args: AddArgs, opts: &NoteOpts) -> Result<String, String> {
     let filename = md_name(&args.name)?;
     let rc = Rc::read(&rc::path().map_err(add)?).map_err(add)?;
     let dir = rc.notes_dir(vault_root)?;
     // No vault, no other note: an absolute notes dir needs none.
     if let Ok(palace) = Palace::resolve() {
-        let target = dir.join(note::apply_postfix(&filename));
+        let target = dir.join(opts.filename(&filename));
         let found = note::named_like(palace.root(), &target).map_err(add)?;
         if let Some(found) = found {
             return Ok(found.display().to_string());
         }
     }
-    note::ensure_named_note(&dir, "", &filename, TAG)
+    note::ensure_named_note(&dir, "", &filename, TAG, opts)
         .map(|p| p.display().to_string())
         .map_err(add)
 }

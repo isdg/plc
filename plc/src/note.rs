@@ -16,7 +16,6 @@ use std::fs;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use chrono::Local;
@@ -38,44 +37,90 @@ pub struct NoteArgs {
     pub tag: Option<String>,
 }
 
+impl NoteArgs {
+    pub fn opts(&self) -> Result<NoteOpts, String> {
+        NoteOpts::new(self.postfix.clone(), self.tag.clone())
+    }
+}
+
 /// Default stamp prefix — the author's handle, used by every note type except
 /// `isg` notes (which lead with their own index, e.g. `isg20`).
 pub const SIGNATURE: &str = "isg";
 
-/// The filename postfix applied to every note created this run, set once from
-/// `main` (the global `--postfix` flag). Kept here so it reaches the single
-/// choke point every command shares — [`ensure_file`] and [`would_create`] —
-/// without threading a parameter through each subcommand.
-static POSTFIX: OnceLock<Option<String>> = OnceLock::new();
-
-/// The tag postfix added as an extra `[[…]]` line to every seeded note body
-/// this run (the global `--tag` flag). Like [`POSTFIX`], stashed once from
-/// `main` and read at the shared seeding point ([`seed_body`]).
-static TAG_POSTFIX: OnceLock<Option<String>> = OnceLock::new();
-
-/// Record the run's filename postfix. Idempotent per process; call once, before
-/// any note is created. `None` (or never calling this) leaves filenames as-is.
-pub fn set_postfix(postfix: Option<String>) {
-    let _ = POSTFIX.set(postfix);
+/// What a run adds to the notes it writes: a postfix, which joins their file
+/// names and stamps, and an extra `[[tag]]` line. The default adds nothing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NoteOpts {
+    postfix: Option<String>,
+    tag: Option<String>,
 }
 
-/// Record the run's tag postfix — an extra `[[…]]` link seeded into new note
-/// bodies. Idempotent per process; call once before any note is created.
-pub fn set_tag_postfix(tag: Option<String>) {
-    let _ = TAG_POSTFIX.set(tag);
-}
+impl NoteOpts {
+    /// Check and clean both, so they fit a file name and a `[[…]]` link.
+    pub fn new(
+        postfix: Option<String>,
+        tag: Option<String>,
+    ) -> Result<NoteOpts, String> {
+        let postfix = validate_postfix(postfix)?;
+        let tag = validate_tag(tag)?;
+        Ok(NoteOpts { postfix, tag })
+    }
 
-/// Apply the run's postfix (if any) to `filename`, inserting it before the
-/// extension: `2026-07-14T20.28.md` + `review` → `2026-07-14T20.28+review.md`.
-pub(crate) fn apply_postfix(filename: &str) -> String {
-    match run_postfix() {
-        Some(postfix) => postfixed(filename, postfix),
-        None => filename.to_string(),
+    /// `filename` with the postfix, if any, before the extension:
+    /// `2026-07-14T20.28.md` + `review` → `2026-07-14T20.28+review.md`.
+    pub fn filename(&self, filename: &str) -> String {
+        match &self.postfix {
+            Some(postfix) => postfixed(filename, postfix),
+            None => filename.to_string(),
+        }
+    }
+
+    /// Whether the postfix names a ledger, always a file of its own.
+    pub fn is_ledger(&self) -> bool {
+        let postfix = self.postfix.as_deref();
+        postfix.is_some_and(|p| p == "ledger" || p.ends_with("+ledger"))
+    }
+
+    /// The stamp line leading a seeded note: `<prefix> <local datetime>`,
+    /// e.g. `isg 2026-06-20 14:03:11 +0200`, its prefix joined by the
+    /// postfix like a filename stem (`isg+review`).
+    pub fn stamp_line(&self, prefix: &str) -> String {
+        stamp_with(prefix, self.postfix.as_deref())
     }
 }
 
-fn run_postfix() -> Option<&'static str> {
-    POSTFIX.get().and_then(|p| p.as_deref())
+/// Validate `--postfix`: trim it, turn each inner whitespace run into one
+/// `+`, and reject a blank value or one containing a path separator (it must
+/// stay a single filename component). `None` when the flag was absent.
+fn validate_postfix(postfix: Option<String>) -> Result<Option<String>, String> {
+    let Some(raw) = postfix else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("plc: --postfix must not be blank".to_string());
+    }
+    if trimmed.contains('/') || trimmed.contains(std::path::MAIN_SEPARATOR) {
+        return Err(format!("plc: --postfix must not contain a path separator: {trimmed}"));
+    }
+    Ok(Some(trimmed.split_whitespace().collect::<Vec<_>>().join("+")))
+}
+
+/// Validate `--tag`: trim it, and reject a blank value or one whose
+/// characters would break the `[[…]]` wikilink it is seeded into (brackets or
+/// a newline). Returns the cleaned tag (or `None` when the flag was absent).
+fn validate_tag(tag: Option<String>) -> Result<Option<String>, String> {
+    let Some(raw) = tag else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("plc: --tag must not be blank".to_string());
+    }
+    if trimmed.contains(['[', ']', '\n']) {
+        return Err(format!("plc: --tag must not contain brackets or newlines: {trimmed}"));
+    }
+    Ok(Some(trimmed.to_string()))
 }
 
 /// Insert `postfix` (joined with `+`) before the final `.ext` of `filename`,
@@ -129,8 +174,10 @@ pub fn ensure_note(
     tag: &str,
     marker: Option<&str>,
     stamp_prefix: &str,
+    opts: &NoteOpts,
 ) -> std::io::Result<PathBuf> {
-    ensure_file(root, subdir, filename, &seed_body(stamp_prefix, tag, marker))
+    let body = seed_body(stamp_prefix, tag, marker, opts);
+    ensure_file(root, subdir, filename, &body, opts)
 }
 
 /// [`ensure_note`] for a note named by hand: the name it was given
@@ -140,13 +187,14 @@ pub fn ensure_named_note(
     subdir: &str,
     filename: &str,
     tag: &str,
+    opts: &NoteOpts,
 ) -> std::io::Result<PathBuf> {
     let name = filename.strip_suffix(".md").unwrap_or(filename);
-    let body = format!("{}\n{name}\n", seed_body(SIGNATURE, tag, None));
-    ensure_file(root, subdir, filename, &body)
+    let body = format!("{}\n{name}\n", seed_body(SIGNATURE, tag, None, opts));
+    ensure_file(root, subdir, filename, &body, opts)
 }
 
-/// The plain note, `<root>/<subdir>/<filename>`, when the run's postfix goes
+/// The plain note, `<root>/<subdir>/<filename>`, when the postfix goes
 /// into it as a block: not with `new`, nor when the postfixed note exists. A
 /// `+ledger` note is a ledger, never folded.
 fn fold_target(
@@ -154,10 +202,11 @@ fn fold_target(
     subdir: &str,
     filename: &str,
     new: bool,
+    opts: &NoteOpts,
 ) -> Option<PathBuf> {
     let dir = root.join(subdir);
-    let own = dir.join(postfixed(filename, run_postfix()?));
-    (!new && !ledger_run() && !own.exists()).then(|| dir.join(filename))
+    let own = dir.join(postfixed(filename, opts.postfix.as_deref()?));
+    (!new && !opts.is_ledger() && !own.exists()).then(|| dir.join(filename))
 }
 
 /// [`ensure_note`] for a day's or week's note, but a postfix [`fold_target`]
@@ -171,20 +220,17 @@ pub fn ensure_dated(
     tag: &str,
     marker: Option<&str>,
     new: bool,
+    opts: &NoteOpts,
 ) -> std::io::Result<PathBuf> {
-    let Some(plain) = fold_target(root, subdir, filename, new) else {
-        return ensure_note(root, subdir, filename, tag, marker, SIGNATURE);
+    let Some(plain) = fold_target(root, subdir, filename, new, opts) else {
+        let sign = SIGNATURE;
+        return ensure_note(root, subdir, filename, tag, marker, sign, opts);
     };
-    leave_block(&plain, tag, marker, None)?;
+    leave_block(&plain, tag, marker, None, opts)?;
     Ok(plain)
 }
 
-/// Whether the run's postfix names a ledger, always a file of its own.
-pub fn ledger_run() -> bool {
-    run_postfix().is_some_and(|p| p == "ledger" || p.ends_with("+ledger"))
-}
-
-/// End `note` in a block of the run: its stamp, a blank line, the `--tag`
+/// End `note` in a block of its own: its stamp, a blank line, the `opts` tag
 /// link, then `text`. It replaces the same block left empty there, whose
 /// time is stale. A blank note is seeded first, tagged `tag`; with no
 /// postfix that header is stamped now, so it stands for the block's own.
@@ -193,11 +239,12 @@ pub fn leave_block(
     tag: &str,
     marker: Option<&str>,
     text: Option<&str>,
+    opts: &NoteOpts,
 ) -> std::io::Result<()> {
-    let stamp = stamp_with(run_postfix().unwrap_or(SIGNATURE), None);
+    let stamp = stamp_with(opts.postfix.as_deref().unwrap_or(SIGNATURE), None);
     let stamp = marked(stamp, marker);
     let tags: Vec<String> =
-        run_tag().into_iter().map(|t| format!("[[{t}]]")).collect();
+        opts.tag.iter().map(|t| format!("[[{t}]]")).collect();
     let mut block = format!("{stamp}\n\n");
     tags.iter().for_each(|t| block.push_str(&format!("{t}\n")));
     if let Some(text) = text {
@@ -211,12 +258,12 @@ pub fn leave_block(
         if let Some(dir) = note.parent() {
             fs::create_dir_all(dir)?;
         }
-        block = if run_postfix().is_some() {
+        block = if opts.postfix.is_some() {
             let header = marked(stamp_with(SIGNATURE, None), marker);
             format!("{}\n{block}", body_with_tags(&header, tag, None))
         } else {
             let text = text.map(|t| format!("\n{t}\n")).unwrap_or_default();
-            body_with_tags(&stamp, tag, run_tag()) + &text
+            body_with_tags(&stamp, tag, opts.tag.as_deref()) + &text
         };
     } else {
         let held = fs::read_to_string(note)?;
@@ -282,10 +329,11 @@ pub fn ensure_file(
     subdir: &str,
     filename: &str,
     body: &str,
+    opts: &NoteOpts,
 ) -> std::io::Result<PathBuf> {
     let dir = root.join(subdir);
     fs::create_dir_all(&dir)?;
-    let note = dir.join(apply_postfix(filename));
+    let note = dir.join(opts.filename(filename));
 
     if is_blank(&note) {
         fs::write(&note, body)?;
@@ -297,8 +345,13 @@ pub fn ensure_file(
 /// absent or empty — without creating anything (not even the parent directory).
 /// Returns the flag alongside the note's path. Used by `--check` flows that
 /// prompt in the shell before a note is actually created.
-pub fn would_create(root: &Path, subdir: &str, filename: &str) -> (bool, PathBuf) {
-    let note = root.join(subdir).join(apply_postfix(filename));
+pub fn would_create(
+    root: &Path,
+    subdir: &str,
+    filename: &str,
+    opts: &NoteOpts,
+) -> (bool, PathBuf) {
+    let note = root.join(subdir).join(opts.filename(filename));
     (is_blank(&note), note)
 }
 
@@ -308,24 +361,17 @@ pub fn would_create_dated(
     subdir: &str,
     filename: &str,
     new: bool,
+    opts: &NoteOpts,
 ) -> (bool, PathBuf) {
-    match fold_target(root, subdir, filename, new) {
+    match fold_target(root, subdir, filename, new, opts) {
         Some(plain) => (is_blank(&plain), plain),
-        None => would_create(root, subdir, filename),
+        None => would_create(root, subdir, filename, opts),
     }
 }
 
 /// Absent or zero-length: zsh seeds on `[ ! -s "$note" ]`.
 fn is_blank(note: &Path) -> bool {
     fs::metadata(note).map(|m| m.len() == 0).unwrap_or(true)
-}
-
-/// The stamp line leading every seeded note: `<prefix> <local datetime>`, e.g.
-/// `isg 2026-06-20 14:03:11 +0200`, its prefix joined by the run's postfix
-/// like a filename stem (`isg+review`). The single source of the stamp
-/// format; reused by commands that assemble their own body (e.g. `shot -i`).
-pub fn stamp_line(prefix: &str) -> String {
-    stamp_with(prefix, run_postfix())
 }
 
 fn stamp_with(prefix: &str, postfix: Option<&str>) -> String {
@@ -337,14 +383,15 @@ fn stamp_with(prefix: &str, postfix: Option<&str>) -> String {
 }
 
 /// The seeded file contents: `<prefix> <date>[ <marker>]`, blank line, `[[tag]]`,
-/// plus a trailing `[[<tag postfix>]]` line when the run set one.
-fn seed_body(stamp_prefix: &str, tag: &str, marker: Option<&str>) -> String {
-    let stamp = marked(stamp_line(stamp_prefix), marker);
-    body_with_tags(&stamp, tag, run_tag())
-}
-
-fn run_tag() -> Option<&'static str> {
-    TAG_POSTFIX.get().and_then(|t| t.as_deref())
+/// plus a trailing `[[…]]` line when `opts` holds a tag.
+fn seed_body(
+    stamp_prefix: &str,
+    tag: &str,
+    marker: Option<&str>,
+    opts: &NoteOpts,
+) -> String {
+    let stamp = marked(opts.stamp_line(stamp_prefix), marker);
+    body_with_tags(&stamp, tag, opts.tag.as_deref())
 }
 
 /// `stamp` with `marker` after it, as a back-dated note is flagged.
@@ -380,7 +427,9 @@ pub fn append_line(
     tag: &str,
     entry: &str,
 ) -> std::io::Result<PathBuf> {
-    let path = ensure_note(root, subdir, filename, tag, None, SIGNATURE)?;
+    let opts = NoteOpts::default();
+    let path =
+        ensure_note(root, subdir, filename, tag, None, SIGNATURE, &opts)?;
     let content = fs::read_to_string(&path)?;
 
     let mut suffix = String::new();
@@ -483,6 +532,29 @@ mod tests {
         UNIX_EPOCH + Duration::from_secs(secs)
     }
 
+    fn postfix(raw: &str) -> Result<Option<String>, String> {
+        validate_postfix(Some(raw.to_string()))
+    }
+
+    #[test]
+    fn each_inner_whitespace_run_becomes_one_plus() {
+        assert_eq!(postfix("code review"), Ok(Some("code+review".into())));
+        assert_eq!(postfix("a  b"), Ok(Some("a+b".into())));
+        assert_eq!(postfix("a \t\n b\nc"), Ok(Some("a+b+c".into())));
+    }
+
+    #[test]
+    fn outer_whitespace_is_trimmed() {
+        assert_eq!(postfix(" review "), Ok(Some("review".into())));
+    }
+
+    #[test]
+    fn blank_and_separators_are_refused() {
+        let blank = "plc: --postfix must not be blank";
+        assert_eq!(postfix(" \t"), Err(blank.into()));
+        assert!(postfix("a/b").is_err());
+    }
+
     #[test]
     fn pointer_roundtrip_and_trim() {
         let dir = std::env::temp_dir().join(format!("plc-ptr-{}", std::process::id()));
@@ -524,9 +596,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("plc-note-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let root = &dir;
+        let opts = NoteOpts::default();
 
         // Absent → would create, and nothing is written by the check.
-        let (new, path) = would_create(root, "sub", "n.md");
+        let (new, path) = would_create(root, "sub", "n.md", &opts);
         assert!(new);
         assert!(!path.exists());
         assert!(!dir.join("sub").exists()); // no parent dir created
@@ -534,11 +607,11 @@ mod tests {
         // Empty file → still "would create".
         fs::create_dir_all(dir.join("sub")).unwrap();
         fs::write(&path, "").unwrap();
-        assert!(would_create(root, "sub", "n.md").0);
+        assert!(would_create(root, "sub", "n.md", &opts).0);
 
         // Non-empty → would keep.
         fs::write(&path, "x").unwrap();
-        assert!(!would_create(root, "sub", "n.md").0);
+        assert!(!would_create(root, "sub", "n.md", &opts).0);
 
         fs::remove_dir_all(&dir).ok();
     }

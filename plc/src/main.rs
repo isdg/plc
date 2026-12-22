@@ -15,6 +15,7 @@ use clap::{Parser, Subcommand};
 use plc_core::{settings, vault as config};
 
 use config::Palace;
+use note::NoteArgs;
 
 #[derive(Parser)]
 #[command(
@@ -39,7 +40,7 @@ enum Cmd {
     #[command(visible_aliases = ["note", "no"])]
     Add(cmd::add::AddArgs),
     /// Create/resolve TOP.md at the vault root (the palace landing page).
-    Top(note::NoteArgs),
+    Top(NoteArgs),
     /// Manage todo notes (week-based) with a "last" pointer.
     Todo(cmd::todo::TodoArgs),
     /// Plain-text double-entry ledger: append transactions to `+ledger` notes.
@@ -80,36 +81,27 @@ fn main() -> ExitCode {
         Cmd::Isg(a) => Some(&a.note),
         _ => None,
     };
-    let flags = flags.map(|n| (n.postfix.clone(), n.tag.clone()));
-    let (postfix, tag) = flags.unwrap_or_default();
-    let stamped = validate_postfix(postfix).and_then(|postfix| {
-        let tag = validate_tag(tag)?;
-        Ok((postfix, tag))
-    });
-    match stamped {
-        Ok((postfix, tag)) => {
-            note::set_postfix(postfix);
-            note::set_tag_postfix(tag);
-        }
+    let opts = match flags.map(NoteArgs::opts).transpose() {
+        Ok(opts) => opts.unwrap_or_default(),
         Err(e) => {
             eprintln!("{e}");
             return ExitCode::from(1);
         }
-    }
+    };
 
     // Note commands need a validated vault; `orphans` resolves its own root
     // (and can run without a vault when given `-r`).
     let result = match cli.cmd {
-        Cmd::Daily(args) => with_palace(|p| cmd::daily::run(p, args)),
-        Cmd::Weekly(args) => with_palace(|p| cmd::weekly::run(p, args)),
-        Cmd::Shot(args) => cmd::shot::run(args),
-        Cmd::Add(args) => cmd::add::run(args),
-        Cmd::Top(_) => with_palace(cmd::top::run),
-        Cmd::Todo(args) => with_palace(|p| cmd::todo::run(p, args)),
+        Cmd::Daily(args) => with_palace(|p| cmd::daily::run(p, args, &opts)),
+        Cmd::Weekly(args) => with_palace(|p| cmd::weekly::run(p, args, &opts)),
+        Cmd::Shot(args) => cmd::shot::run(args, &opts),
+        Cmd::Add(args) => cmd::add::run(args, &opts),
+        Cmd::Top(_) => with_palace(|p| cmd::top::run(p, &opts)),
+        Cmd::Todo(args) => with_palace(|p| cmd::todo::run(p, args, &opts)),
         Cmd::Ledger(args) => with_palace(|p| cmd::ledger::run(p, args)),
         Cmd::Stat(args) => with_palace(|p| cmd::stat::run(p, args)),
-        Cmd::Murmur(args) => with_palace(|p| cmd::murmur::run(p, args)),
-        Cmd::Isg(args) => with_palace(|p| cmd::isg::run(p, args)),
+        Cmd::Murmur(args) => with_palace(|p| cmd::murmur::run(p, args, &opts)),
+        Cmd::Isg(args) => with_palace(|p| cmd::isg::run(p, args, &opts)),
         Cmd::Orphans(args) => cmd::orphans::run(args),
         Cmd::Graph(args) => with_palace(|p| cmd::graph::run(p, args)),
         Cmd::Doctor(args) => cmd::doctor::run(args),
@@ -138,40 +130,6 @@ fn main() -> ExitCode {
     }
 }
 
-/// Validate `--postfix`: trim it, turn each inner whitespace run into one
-/// `+`, and reject a blank value or one containing a path separator (it must
-/// stay a single filename component). `None` when the flag was absent.
-fn validate_postfix(postfix: Option<String>) -> Result<Option<String>, String> {
-    let Some(raw) = postfix else {
-        return Ok(None);
-    };
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Err("plc: --postfix must not be blank".to_string());
-    }
-    if trimmed.contains('/') || trimmed.contains(std::path::MAIN_SEPARATOR) {
-        return Err(format!("plc: --postfix must not contain a path separator: {trimmed}"));
-    }
-    Ok(Some(trimmed.split_whitespace().collect::<Vec<_>>().join("+")))
-}
-
-/// Validate the global `--tag`: trim it, and reject a blank value or one whose
-/// characters would break the `[[…]]` wikilink it is seeded into (brackets or
-/// a newline). Returns the cleaned tag (or `None` when the flag was absent).
-fn validate_tag(tag: Option<String>) -> Result<Option<String>, String> {
-    let Some(raw) = tag else {
-        return Ok(None);
-    };
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Err("plc: --tag must not be blank".to_string());
-    }
-    if trimmed.contains(['[', ']', '\n']) {
-        return Err(format!("plc: --tag must not contain brackets or newlines: {trimmed}"));
-    }
-    Ok(Some(trimmed.to_string()))
-}
-
 /// Resolve the vault, then run `f` against it. Centralizes the vault
 /// validation shared by every note-creating command.
 fn with_palace<F>(f: F) -> Result<String, String>
@@ -180,32 +138,4 @@ where
 {
     let palace = Palace::resolve()?;
     f(&palace)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::validate_postfix;
-
-    fn postfix(raw: &str) -> Result<Option<String>, String> {
-        validate_postfix(Some(raw.to_string()))
-    }
-
-    #[test]
-    fn each_inner_whitespace_run_becomes_one_plus() {
-        assert_eq!(postfix("code review"), Ok(Some("code+review".into())));
-        assert_eq!(postfix("a  b"), Ok(Some("a+b".into())));
-        assert_eq!(postfix("a \t\n b\nc"), Ok(Some("a+b+c".into())));
-    }
-
-    #[test]
-    fn outer_whitespace_is_trimmed() {
-        assert_eq!(postfix(" review "), Ok(Some("review".into())));
-    }
-
-    #[test]
-    fn blank_and_separators_are_refused() {
-        let blank = "plc: --postfix must not be blank";
-        assert_eq!(postfix(" \t"), Err(blank.into()));
-        assert!(postfix("a/b").is_err());
-    }
 }

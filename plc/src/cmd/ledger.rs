@@ -32,7 +32,7 @@ use crate::cmd::calview::{self, Cells, ColorArgs, Format, Heat, Layout};
 use crate::cmd::daily::SUBDIR as DAILY;
 use crate::cmd::when::{self, Scope};
 use crate::config::Palace;
-use crate::note;
+use crate::note::{self, NoteOpts};
 use crate::settings::Settings;
 
 /// The vault's default currency: `$PLC_CURRENCY` if set, else the `.plc/config`
@@ -970,6 +970,7 @@ fn seed_today(palace: &Palace) -> Result<String, String> {
         "ledger",
         None,
         note::SIGNATURE,
+        &NoteOpts::default(),
     )
     .map(|p| p.display().to_string())
     .map_err(|e| format!("ledger: {e}"))

@@ -14,7 +14,7 @@ use clap::Args;
 use crate::cmd::fold::{self, Target};
 use crate::cmd::when::{self, Scope, Span};
 use crate::config::Palace;
-use crate::note;
+use crate::note::{self, NoteOpts};
 
 /// The daily tree; each note goes in its `<YYYY>/<MM>` subdir.
 pub(crate) const SUBDIR: &str = "notes/management/daily";
@@ -43,10 +43,14 @@ pub struct DailyArgs {
     pub note: note::NoteArgs,
 }
 
-pub fn run(palace: &Palace, args: DailyArgs) -> Result<String, String> {
+pub fn run(
+    palace: &Palace,
+    args: DailyArgs,
+    opts: &NoteOpts,
+) -> Result<String, String> {
     let today = Local::now().date_naive();
     if args.fold {
-        return fold_days(palace.root(), &args.positional, today);
+        return fold_days(palace.root(), &args.positional, today, opts);
     }
     let date = resolve(&args.positional, today)?;
     let daily = note_of(date, today);
@@ -57,6 +61,7 @@ pub fn run(palace: &Palace, args: DailyArgs) -> Result<String, String> {
             &daily.subdir,
             &daily.filename,
             args.new,
+            opts,
         );
         let status = if new { "new" } else { "old" };
         return Ok(format!("{status}\t{}", path.display()));
@@ -69,6 +74,7 @@ pub fn run(palace: &Palace, args: DailyArgs) -> Result<String, String> {
         "daily",
         daily.marker,
         args.new,
+        opts,
     )
     .map(|p| p.display().to_string())
     .map_err(|e| format!("daily: {e}"))
@@ -80,6 +86,7 @@ fn fold_days(
     root: &Path,
     positional: &[String],
     today: NaiveDate,
+    opts: &NoteOpts,
 ) -> Result<String, String> {
     let err = |e: io::Error| format!("daily: {e}");
     let targets = if positional.is_empty() {
@@ -89,7 +96,9 @@ fn fold_days(
     } else {
         vec![note_of(resolve(positional, today)?, today)]
     };
-    fold::run(root, &targets).map(|into| fold::lines(&into)).map_err(err)
+    fold::run(root, &targets, opts)
+        .map(|into| fold::lines(&into))
+        .map_err(err)
 }
 
 /// The daily note of `day`, marked with `*` unless it is `today`.

@@ -16,7 +16,7 @@ use plc_core::{
     activity, fold_name, normalize_target, notes, rename_links,
 };
 
-use crate::note;
+use crate::note::{self, NoteOpts};
 
 /// The tag `plc shot` seeds, which a block leaves out.
 const SHOTS: &str = "shots";
@@ -42,7 +42,11 @@ struct Shot {
 
 /// Fold the shots of each of `targets` into its note, and return the
 /// notes that took a block, in the order of `targets`.
-pub fn run(root: &Path, targets: &[Target]) -> io::Result<Vec<PathBuf>> {
+pub fn run(
+    root: &Path,
+    targets: &[Target],
+    opts: &NoteOpts,
+) -> io::Result<Vec<PathBuf>> {
     let mut dirs: HashMap<&str, Vec<Shot>> = HashMap::new();
     for target in targets {
         if !dirs.contains_key(target.shots.as_str()) {
@@ -85,7 +89,7 @@ pub fn run(root: &Path, targets: &[Target]) -> io::Result<Vec<PathBuf>> {
             blocks.iter().filter_map(|(_, b)| b.as_deref()).collect();
         let mut text = String::new();
         if !texts.is_empty() {
-            let path = append(root, target, &texts)?;
+            let path = append(root, target, &texts, opts)?;
             text = fs::read_to_string(&path)?;
             into.push(path);
         }
@@ -132,6 +136,7 @@ fn append(
     root: &Path,
     target: &Target,
     blocks: &[&str],
+    opts: &NoteOpts,
 ) -> io::Result<PathBuf> {
     let path = note::ensure_note(
         root,
@@ -140,6 +145,7 @@ fn append(
         target.tag,
         target.marker,
         note::SIGNATURE,
+        opts,
     )?;
     let add = suffix(&fs::read_to_string(&path)?, blocks);
     if !add.is_empty() {

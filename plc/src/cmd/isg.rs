@@ -26,7 +26,7 @@ use std::path::Path;
 use clap::Args;
 
 use crate::config::Palace;
-use crate::note;
+use crate::note::{self, NoteOpts};
 
 pub(crate) const SUBDIR: &str = "notes/me/writing/isg";
 const TAG: &str = "isg";
@@ -71,7 +71,11 @@ pub struct IsgArgs {
     pub note: note::NoteArgs,
 }
 
-pub fn run(palace: &Palace, args: IsgArgs) -> Result<String, String> {
+pub fn run(
+    palace: &Palace,
+    args: IsgArgs,
+    opts: &NoteOpts,
+) -> Result<String, String> {
     let note_dir = palace.root().join(SUBDIR);
     fs::create_dir_all(&note_dir).map_err(|e| format!("isg: {e}"))?;
 
@@ -116,7 +120,8 @@ pub fn run(palace: &Palace, args: IsgArgs) -> Result<String, String> {
     };
     // isg notes lead their header with their own index, e.g. `isg20 <date>`.
     let stem = filename.strip_suffix(".md").unwrap_or(&filename);
-    let path = note::ensure_note(palace.root(), SUBDIR, &filename, TAG, None, stem)
+    let root = palace.root();
+    let path = note::ensure_note(root, SUBDIR, &filename, TAG, None, stem, opts)
         .map_err(|e| format!("isg: {e}"))?;
     // The written name, not `filename`: a run's --postfix renames the file.
     if let Some(name) = path.file_name().and_then(|n| n.to_str()) {

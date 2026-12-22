@@ -23,7 +23,7 @@ use clap::Args;
 use plc_core::{rc, week};
 
 use crate::config::Palace;
-use crate::note;
+use crate::note::{self, NoteOpts};
 
 pub(crate) const SUBDIR: &str = "notes/management/todo";
 
@@ -54,7 +54,11 @@ pub struct TodoArgs {
     pub note: note::NoteArgs,
 }
 
-pub fn run(palace: &Palace, args: TodoArgs) -> Result<String, String> {
+pub fn run(
+    palace: &Palace,
+    args: TodoArgs,
+    opts: &NoteOpts,
+) -> Result<String, String> {
     let root = palace.root();
     let note_dir = root.join(SUBDIR);
     let pointer = note::pointer(palace, note::LAST_TODO)
@@ -62,7 +66,7 @@ pub fn run(palace: &Palace, args: TodoArgs) -> Result<String, String> {
     fs::create_dir_all(&note_dir).map_err(|e| format!("todo: {e}"))?;
 
     if args.new {
-        new_note(root, &pointer)
+        new_note(root, &pointer, opts)
     } else if let Some(file) = args.mark {
         mark_last(&note_dir, &pointer, &file)
     } else if args.list {
@@ -73,12 +77,17 @@ pub fn run(palace: &Palace, args: TodoArgs) -> Result<String, String> {
 }
 
 /// `-n`: create this week's note, point "last" at it, return its path.
-fn new_note(root: &Path, pointer: &Path) -> Result<String, String> {
+fn new_note(
+    root: &Path,
+    pointer: &Path,
+    opts: &NoteOpts,
+) -> Result<String, String> {
     let start = rc::week_start().map_err(|e| format!("todo: {e}"))?;
     let today = Local::now().date_naive();
     let name = format!("todo-{}.md", week::label(today, start));
     write_pointer(pointer, &name)?;
-    note::ensure_note(root, SUBDIR, &name, "todo", None, note::SIGNATURE)
+    let sign = note::SIGNATURE;
+    note::ensure_note(root, SUBDIR, &name, "todo", None, sign, opts)
         .map(|p| p.display().to_string())
         .map_err(|e| format!("todo: {e}"))
 }

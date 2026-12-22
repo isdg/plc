@@ -5,11 +5,12 @@
 //! empty. The zsh wrapper opens the printed path with `$EDITOR`.
 
 use crate::config::Palace;
-use crate::note;
+use crate::note::{self, NoteOpts};
 
-pub fn run(palace: &Palace) -> Result<String, String> {
+pub fn run(palace: &Palace, opts: &NoteOpts) -> Result<String, String> {
     // Empty subdir → the note lands at the vault root itself.
-    note::ensure_note(palace.root(), "", "TOP.md", "top", None, note::SIGNATURE)
+    let (root, sign) = (palace.root(), note::SIGNATURE);
+    note::ensure_note(root, "", "TOP.md", "top", None, sign, opts)
         .map(|p| p.display().to_string())
         .map_err(|e| format!("top: {e}"))
 }

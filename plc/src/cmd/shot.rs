@@ -25,7 +25,7 @@ use plc_core::rc;
 
 use crate::cmd::{daily, fold, weekly};
 use crate::config::Palace;
-use crate::note;
+use crate::note::{self, NoteOpts};
 
 #[derive(Args)]
 pub struct ShotArgs {
@@ -61,7 +61,7 @@ pub struct ShotArgs {
     pub note: note::NoteArgs,
 }
 
-pub fn run(args: ShotArgs) -> Result<String, String> {
+pub fn run(args: ShotArgs, opts: &NoteOpts) -> Result<String, String> {
     let shown = |p: PathBuf| p.display().to_string();
     if let Some(path) = args.path.as_deref() {
         let dir = target_dir(path)?;
@@ -69,7 +69,7 @@ pub fn run(args: ShotArgs) -> Result<String, String> {
             let found = fold::newest(&dir).map_err(|e| format!("shot: {e}"))?;
             return found.map(shown).ok_or_else(none_yet);
         }
-        return file(&dir, &args, Local::now())
+        return file(&dir, &args, Local::now(), opts)
             .map(shown)
             .map_err(|e| format!("shot: {e}"));
     }
@@ -77,11 +77,15 @@ pub fn run(args: ShotArgs) -> Result<String, String> {
     if args.last {
         return last(&palace, args.weekly).map(shown);
     }
-    take(&palace, &args).map(shown)
+    take(&palace, &args, opts).map(shown)
 }
 
 /// Take a shot into the vault, as a block or a file, and record where.
-fn take(palace: &Palace, args: &ShotArgs) -> Result<PathBuf, String> {
+fn take(
+    palace: &Palace,
+    args: &ShotArgs,
+    opts: &NoteOpts,
+) -> Result<PathBuf, String> {
     let err = |e: std::io::Error| format!("shot: {e}");
     let now = Local::now();
     let today = now.date_naive();
@@ -92,16 +96,16 @@ fn take(palace: &Palace, args: &ShotArgs) -> Result<PathBuf, String> {
         daily::note_of(today, today)
     };
     let dir = Path::new(&target.subdir);
-    let path = if args.new || args.no_header || note::ledger_run() {
-        file(&palace.root().join(dir), args, now).map_err(err)?
+    let path = if args.new || args.no_header || opts.is_ledger() {
+        file(&palace.root().join(dir), args, now, opts).map_err(err)?
     } else {
         let path = palace.root().join(dir).join(&target.filename);
         let text = args.inline.as_deref();
-        note::leave_block(&path, target.tag, target.marker, text)
+        note::leave_block(&path, target.tag, target.marker, text, opts)
             .map_err(err)?;
         path
     };
-    if !note::ledger_run() {
+    if !opts.is_ledger() {
         let name = path.file_name().expect("a note").to_string_lossy();
         let name = dir.join(&*name).display().to_string();
         let weekly = args.weekly.then_some(note::LAST_WEEKLY_SHOT);
@@ -119,15 +123,16 @@ fn file(
     dir: &Path,
     args: &ShotArgs,
     now: DateTime<Local>,
+    opts: &NoteOpts,
 ) -> std::io::Result<PathBuf> {
     let filename = now.format("%Y-%m-%dT%H.%M.md").to_string();
     let sign = note::SIGNATURE;
-    let (blank, path) = note::would_create(dir, "", &filename);
+    let (blank, path) = note::would_create(dir, "", &filename, opts);
     if let (false, Some(text)) = (blank, args.inline.as_deref()) {
         if args.no_header {
             note::append_text(&path, text)?;
         } else {
-            note::leave_block(&path, "shots", None, Some(text))?;
+            note::leave_block(&path, "shots", None, Some(text), opts)?;
         }
         return Ok(path);
     }
@@ -135,12 +140,12 @@ fn file(
     // `-i`/`--no-header` combination assembles its own body instead.
     match (args.inline.as_deref(), args.no_header) {
         (None, false) => {
-            note::ensure_note(dir, "", &filename, "shots", None, sign)
+            note::ensure_note(dir, "", &filename, "shots", None, sign, opts)
         }
         (inline, no_header) => {
-            let stamp = note::stamp_line(sign);
+            let stamp = opts.stamp_line(sign);
             let body = build_body(&stamp, inline, !no_header);
-            note::ensure_file(dir, "", &filename, &body)
+            note::ensure_file(dir, "", &filename, &body, opts)
         }
     }
 }

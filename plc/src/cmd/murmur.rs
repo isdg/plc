@@ -17,7 +17,7 @@ use std::fs;
 use clap::Args;
 
 use crate::config::Palace;
-use crate::note;
+use crate::note::{self, NoteOpts};
 
 pub(crate) const SUBDIR: &str = "notes/me/writing/murmur";
 
@@ -36,7 +36,11 @@ pub struct MurmurArgs {
     pub note: note::NoteArgs,
 }
 
-pub fn run(palace: &Palace, args: MurmurArgs) -> Result<String, String> {
+pub fn run(
+    palace: &Palace,
+    args: MurmurArgs,
+    opts: &NoteOpts,
+) -> Result<String, String> {
     let note_dir = palace.root().join(SUBDIR);
     fs::create_dir_all(&note_dir).map_err(|e| format!("murmur: {e}"))?;
 
@@ -51,13 +55,13 @@ pub fn run(palace: &Palace, args: MurmurArgs) -> Result<String, String> {
         .or(args.positional)
         .ok_or_else(|| "murmur: a note name is required (or pass -l to list)".to_string())?;
     let filename = ensure_md(name.trim())?;
-    let target = note_dir.join(note::apply_postfix(&filename));
+    let target = note_dir.join(opts.filename(&filename));
     let found = note::named_like(palace.root(), &target)
         .map_err(|e| format!("murmur: {e}"))?;
     if let Some(found) = found {
         return Ok(found.display().to_string());
     }
-    note::ensure_named_note(palace.root(), SUBDIR, &filename, "murmur")
+    note::ensure_named_note(palace.root(), SUBDIR, &filename, "murmur", opts)
         .map(|p| p.display().to_string())
         .map_err(|e| format!("murmur: {e}"))
 }
