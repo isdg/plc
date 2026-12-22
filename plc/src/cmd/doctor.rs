@@ -11,7 +11,7 @@ use std::path::Path;
 use clap::Args;
 use plc_core::rc::{self, Rc};
 
-use crate::cmd::{ledger, links};
+use crate::cmd::{ledger, links, plugin};
 use crate::config::Palace;
 
 #[derive(Args)]
@@ -47,6 +47,7 @@ fn config_section() -> String {
             lines.push(format!("  Doctor — config ({shown})"));
             lines.push(String::new());
             lines.extend(rc_findings(&path, &shown));
+            lines.extend(plugin_findings());
         }
         Err(e) => {
             lines.extend(["  Doctor — config".to_string(), String::new()]);
@@ -66,7 +67,18 @@ fn config_section() -> String {
     lines.join("\n")
 }
 
-/// Keys `.plcrc` sets that plc ignores or cannot read.
+/// Enabled plugins that can't run.
+fn plugin_findings() -> Vec<String> {
+    let wrong = |plugin: plugin::Plugin| {
+        let problem = plugin.problem()?;
+        let path = rc::tilde(&plugin.path);
+        Some(format!("  ! plugin {}: {path} ({problem})", plugin.name))
+    };
+    plugin::enabled().into_iter().filter_map(wrong).collect()
+}
+
+/// Keys `.plcrc` sets that plc ignores or cannot read, or that no enabled
+/// plugin reads.
 fn rc_findings(path: &Path, shown: &str) -> Vec<String> {
     let mut lines = Vec::new();
     match Rc::read(path) {
@@ -74,6 +86,14 @@ fn rc_findings(path: &Path, shown: &str) -> Vec<String> {
             for key in &rc.unknown {
                 let what = format!("unknown key `{key}` (ignored)");
                 lines.push(format!("  ! {shown}: {what}"));
+            }
+            let plugins = plugin::enabled();
+            for key in rc.plugins.keys() {
+                let name = key.split('.').next().unwrap_or(key);
+                if !plugins.iter().any(|plugin| plugin.name == name) {
+                    let what = format!("no plugin {name} is enabled");
+                    lines.push(format!("  ! {shown}: `{key}`: {what}"));
+                }
             }
             if let Err(e) = rc.week_start() {
                 lines.push(format!("  ! {shown}: {e}"));

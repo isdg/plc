@@ -182,3 +182,24 @@ fn the_list_shows_what_is_wrong() {
     let daily = ok(&mut plc(&home, &["daily"]));
     assert!(daily.contains("/management/daily/"), "{daily}");
 }
+
+#[test]
+fn doctor_reports_what_no_plugin_can_use() {
+    let home = Home::new("plugin-doctor");
+    home.vault("palace");
+    let rc = "vault = ~/palace\nvoice.model = m\nmail.to = x\n";
+    home.write(".plc/.plcrc", rc);
+    for name in ["voice", "todoist"] {
+        script(&home, &format!("bin/plc-{name}"), ECHO);
+        ok(&mut plc(&home, &["plugin", "enable", name]));
+    }
+    fs::remove_file(home.path("bin/plc-todoist")).unwrap();
+    let doctor = ok(&mut plc(&home, &["doctor"]));
+    for line in [
+        "  ! ~/.plc/.plcrc: `mail.to`: no plugin mail is enabled",
+        "  ! plugin todoist: ~/bin/plc-todoist (missing)",
+    ] {
+        assert!(doctor.contains(line), "{doctor}");
+    }
+    assert!(!doctor.contains("voice"), "{doctor}");
+}
