@@ -138,6 +138,23 @@ fn a_fold_keeps_what_stat_counts() {
 }
 
 #[test]
+fn a_shot_with_two_blocks_folds_whole() {
+    let home = with_rc("fold-two-blocks");
+    note(&home, "2026-11-10", DAILY);
+    let shot = "isg 2026-11-10 14:03:11 +0100\n\none\n\n\
+                isg 2026-11-10 14:03:40 +0100\n\ntwo\n";
+    note(&home, "2026-11-10T14.03", shot);
+    fold(&home, "10 11 26");
+    let want = format!("{DAILY}\n{shot}");
+    let daily = home.path(&format!("{DIR}/2026-11-10.md"));
+    assert_eq!(fs::read_to_string(&daily).unwrap(), want);
+
+    note(&home, "2026-11-10T14.03", shot);
+    fold(&home, "10 11 26");
+    assert_eq!(fs::read_to_string(&daily).unwrap(), want);
+}
+
+#[test]
 fn a_second_fold_changes_nothing() {
     let home = with_rc("fold-again");
     note(&home, "2026-11-10", DAILY);

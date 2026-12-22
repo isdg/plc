@@ -165,3 +165,48 @@ fn the_last_shot_is_where_the_last_one_went() {
     fs::remove_file(&day).unwrap();
     assert_eq!(last(&[]), file);
 }
+
+/// Take two shots into one file, again if the minute turned between them.
+fn same_minute(home: &Home, first: &[&str], second: &[&str]) -> String {
+    loop {
+        let path = shot(home, first);
+        let next = shot(home, second);
+        if next == path {
+            return path;
+        }
+        fs::remove_file(path).unwrap();
+        fs::remove_file(next).unwrap();
+    }
+}
+
+#[test]
+fn a_shot_file_keeps_both_texts_of_a_minute() {
+    let home = with_rc("shot-minute");
+    for to in [&["-n"][..], &["-w", "-n"], &["-p", "@notes/inbox"]] {
+        let one = [to, &["-i", "one"]].concat();
+        let two = [to, &["-i", "two", "-t", "pr"]].concat();
+        let path = same_minute(&home, &one, &two);
+        let want =
+            ["isg <now>", "", "one", "", "isg <now>", "", "[[pr]]", "two"];
+        assert_eq!(shape(&path), want, "{to:?}");
+    }
+    let one = ["-n", "-x", "call", "-i", "one"];
+    let two = ["-n", "-x", "call", "-i", "two"];
+    let path = same_minute(&home, &one, &two);
+    let want = ["isg+call <now>", "", "one", "", "call <now>", "", "two"];
+    assert_eq!(shape(&path), want);
+}
+
+#[test]
+fn a_shot_file_with_no_header_keeps_both_texts_too() {
+    let home = with_rc("shot-minute-bare");
+    let path = same_minute(&home, &["-H", "-i", "one"], &["-H", "-i", "two"]);
+    assert_eq!(fs::read_to_string(path).unwrap(), "one\n\ntwo\n");
+}
+
+#[test]
+fn a_shot_file_with_no_new_text_is_reopened() {
+    let home = with_rc("shot-minute-open");
+    let path = same_minute(&home, &["-n", "-i", "one"], &["-n"]);
+    assert_eq!(shape(&path), ["isg <now>", "", "one"]);
+}

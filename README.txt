@@ -290,6 +290,9 @@ a block of its own.
                        with -w the last weekly one, or with -p the last
                        file in PATH, by its name
 
+A file is named by the minute, so a second one taken with -i within it goes
+into the same file, as a block of its own, or with -H after a blank line.
+
     > plc shot -i "call back"     # into today's note
     > plc shot -w -i "plan trip"  # into this week's
     > plc shot -n                 # a file of its own

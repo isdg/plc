@@ -117,7 +117,8 @@ fn take(palace: &Palace, args: &ShotArgs) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// Write the shot taken `now` as a file in `dir`.
+/// Write the shot taken `now` as a file in `dir`. A file is named by the
+/// minute, so one may hold a shot already: the text then goes below it.
 fn file(
     dir: &Path,
     args: &ShotArgs,
@@ -125,6 +126,15 @@ fn file(
 ) -> std::io::Result<PathBuf> {
     let filename = now.format("%Y-%m-%dT%H.%M.md").to_string();
     let sign = note::SIGNATURE;
+    let (blank, path) = note::would_create(dir, "", &filename);
+    if let (false, Some(text)) = (blank, args.inline.as_deref()) {
+        if args.no_header {
+            note::append_text(&path, text)?;
+        } else {
+            note::leave_block(&path, "shots", None, Some(text))?;
+        }
+        return Ok(path);
+    }
     // The plain shot (stamp + `[[shots]]` tag) is the seeded default; any
     // `-i`/`--no-header` combination assembles its own body instead.
     match (args.inline.as_deref(), args.no_header) {

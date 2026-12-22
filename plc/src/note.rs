@@ -221,17 +221,28 @@ pub fn leave_block(
         if let Some(at) = open_block(&held, &stamp, &tags) {
             return fs::write(note, format!("{}{block}", &held[..at]));
         }
-        let lead = if held.ends_with("\n\n") {
-            ""
-        } else if held.ends_with('\n') {
-            "\n"
-        } else {
-            "\n\n"
-        };
-        block.insert_str(0, lead);
+        block.insert_str(0, gap(&held));
     }
     let mut file = OpenOptions::new().create(true).append(true).open(note)?;
     file.write_all(block.as_bytes())
+}
+
+/// End `note`, which holds something, in `text` alone, under no stamp.
+pub fn append_text(note: &Path, text: &str) -> std::io::Result<()> {
+    let held = fs::read_to_string(note)?;
+    let mut file = OpenOptions::new().append(true).open(note)?;
+    file.write_all(format!("{}{text}\n", gap(&held)).as_bytes())
+}
+
+/// What sets off by a blank line the text appended to `held`.
+fn gap(held: &str) -> &'static str {
+    if held.ends_with("\n\n") {
+        ""
+    } else if held.ends_with('\n') {
+        "\n"
+    } else {
+        "\n\n"
+    }
 }
 
 /// Where the block `stamp` would open starts, when `text` ends in one still
