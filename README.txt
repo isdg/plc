@@ -263,7 +263,7 @@ PLC SHOT
 -------------------------------------------------------------------------------
 
 Usage: plc shot [-w] [-n] [-i TEXT] [-H] | -p PATH [-i TEXT] [-H]
-       plc shot [-w | -p PATH] --last
+       plc shot [-w | -p PATH] --last [--line]
 
 Take a timestamped snapshot: a block in today's daily note, or in this
 week's with -w. The note's path is printed:
@@ -290,6 +290,8 @@ a block of its own.
     --last             write nothing: print the note the last shot went to,
                        with -w the last weekly one, or with -p the last
                        file in PATH, by its name
+    --line             with --last, print <line><TAB><path>: the line the
+                       shot starts on, found by its stamp
 
 A file is named by the minute, so a second one taken with -i within it goes
 into the same file, as a block of its own, or with -H after a blank line.

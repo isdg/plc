@@ -1,13 +1,14 @@
 //! Taking a shot: a block in today's daily note, or this week's, and the
 //! record of where the last one went.
 
-use std::io;
+use std::{fs, io};
 use std::path::{Path, PathBuf};
 
 use chrono::Local;
 
 use crate::dated::{self, Target};
 use crate::note::{self, NoteOpts, LAST_SHOT, LAST_WEEKLY_SHOT};
+use crate::notes;
 use crate::rc;
 use crate::vault::Palace;
 
@@ -42,24 +43,49 @@ pub fn leave(
     Ok(path)
 }
 
-/// Record `path`, in the vault, as the note the last shot went to.
+/// Record `path`, in the vault, as the note the last shot went to, with the
+/// shot's stamp line under it: a shot ends its note, so the last one there.
 pub fn record(palace: &Palace, weekly: bool, path: &Path) -> io::Result<()> {
     let name = path.strip_prefix(palace.root()).unwrap_or(path);
-    let name = name.display().to_string();
+    let mut mark = name.display().to_string();
+    let text = fs::read_to_string(path)?;
+    if let Some(stamp) = text.lines().rfind(is_stamp) {
+        mark = format!("{mark}\n{stamp}");
+    }
     let weekly = weekly.then_some(LAST_WEEKLY_SHOT);
     for pointer in [LAST_SHOT].into_iter().chain(weekly) {
-        note::write_pointer(&note::pointer(palace, pointer)?, &name)?;
+        note::write_pointer(&note::pointer(palace, pointer)?, &mark)?;
     }
     Ok(())
 }
 
-/// The note recorded last, for a weekly shot if `weekly`, while it exists.
+/// The note recorded last, for a weekly shot if `weekly`, while it exists,
+/// and the shot's stamp line when one was recorded.
 pub fn recorded(
     palace: &Palace,
     weekly: bool,
-) -> io::Result<Option<PathBuf>> {
+) -> io::Result<Option<(PathBuf, Option<String>)>> {
     let pointer = if weekly { LAST_WEEKLY_SHOT } else { LAST_SHOT };
-    let name = note::read_pointer(&note::pointer(palace, pointer)?);
-    let path = name.map(|name| palace.root().join(name));
-    Ok(path.filter(|p| p.is_file()))
+    let mark = note::read_pointer(&note::pointer(palace, pointer)?);
+    let found = mark.map(|mark| {
+        let mut lines = mark.lines();
+        let path = palace.root().join(lines.next().unwrap_or_default());
+        (path, lines.next().map(str::to_string))
+    });
+    Ok(found.filter(|(path, _)| path.is_file()))
+}
+
+/// The line, from 1, the shot stamped `stamp` starts on in `text`: the last
+/// stamp's when it does not hold that one, or the first when it holds none.
+pub fn line(text: &str, stamp: Option<&str>) -> usize {
+    let lines: Vec<&str> = text.lines().collect();
+    let at = lines
+        .iter()
+        .rposition(|l| Some(*l) == stamp)
+        .or_else(|| lines.iter().rposition(is_stamp));
+    at.unwrap_or(0) + 1
+}
+
+fn is_stamp(line: &&str) -> bool {
+    notes::stamp(line).is_some()
 }

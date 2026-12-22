@@ -210,3 +210,43 @@ fn a_shot_file_with_no_new_text_is_reopened() {
     let path = same_minute(&home, &["-n", "-i", "one"], &["-n"]);
     assert_eq!(shape(&path), ["isg <now>", "", "one"]);
 }
+
+#[test]
+fn the_last_shot_is_found_by_its_stamp() {
+    let home = with_rc("shot-line");
+    let line = |args: &[&str]| {
+        let out = shot(&home, &[&["--last", "--line"], args].concat());
+        let (line, path) = out.split_once('\t').unwrap();
+        (line.parse::<usize>().unwrap(), path.to_string())
+    };
+    let day = shot(&home, &["-i", "one"]);
+    assert_eq!(line(&[]), (1, day.clone()));
+    shot(&home, &["-i", "two", "-x", "call"]);
+    assert_eq!(line(&[]), (7, day.clone()));
+
+    // A block of another command, and text put above, do not move it.
+    ok(&mut home.plc(&["daily", "-x", "other"]));
+    let text = fs::read_to_string(&day).unwrap();
+    fs::write(&day, text.replacen("one", "one\nmore", 1)).unwrap();
+    assert_eq!(line(&[]), (8, day.clone()));
+
+    let week = shot(&home, &["-w", "-i", "three"]);
+    assert_eq!(line(&[]), (1, week.clone()));
+    shot(&home, &["-i", "four", "-x", "last"]);
+    assert_eq!(line(&["-w"]), (1, week));
+
+    // Its stamp gone, it is the note's last one.
+    let text = fs::read_to_string(&day).unwrap();
+    let (kept, _) = text.split_once("last 20").unwrap();
+    fs::write(&day, kept).unwrap();
+    assert_eq!(line(&[]).0, shape(&day).iter()
+        .position(|l| l == "other <now>").unwrap() + 1);
+
+    let bare = shot(&home, &["-H", "-i", "x", "-x", "h"]);
+    assert_eq!(line(&[]), (1, bare));
+    let path = ["-p", "@notes/inbox"];
+    let file = shot(&home, &path);
+    assert_eq!(line(&path), (1, file));
+    let err = fail(&mut home.plc(&["shot", "--line"]));
+    assert!(err.contains("--last"), "{err}");
+}

@@ -57,6 +57,10 @@ pub struct ShotArgs {
         ]
     )]
     last: bool,
+    /// With `--last`, print `<line><TAB><path>`: the line the shot starts
+    /// on, for the shell to open the note at.
+    #[arg(long = "line", requires = "last")]
+    line: bool,
     #[command(flatten)]
     pub note: note::NoteArgs,
 }
@@ -67,7 +71,7 @@ pub fn run(args: ShotArgs, opts: &NoteOpts) -> Result<String, String> {
         let dir = target_dir(path)?;
         if args.last {
             let found = fold::newest(&dir).map_err(|e| format!("shot: {e}"))?;
-            return found.map(shown).ok_or_else(none_yet);
+            return shown_last(found.ok_or_else(none_yet)?, None, args.line);
         }
         return file(&dir, &args, Local::now(), opts)
             .map(shown)
@@ -75,7 +79,8 @@ pub fn run(args: ShotArgs, opts: &NoteOpts) -> Result<String, String> {
     }
     let palace = Palace::resolve()?;
     if args.last {
-        return last(&palace, args.weekly).map(shown);
+        let (path, stamp) = last(&palace, args.weekly)?;
+        return shown_last(path, stamp.as_deref(), args.line);
     }
     take(&palace, &args, opts).map(shown)
 }
@@ -137,11 +142,15 @@ fn file(
 }
 
 /// The note the last shot went to, the last weekly one if `weekly`: the one
-/// recorded while it exists, else the newest shot file.
-fn last(palace: &Palace, weekly: bool) -> Result<PathBuf, String> {
+/// recorded while it exists, with the shot's stamp line, else the newest
+/// shot file.
+fn last(
+    palace: &Palace,
+    weekly: bool,
+) -> Result<(PathBuf, Option<String>), String> {
     let err = |e: std::io::Error| format!("shot: {e}");
-    if let Some(path) = shot::recorded(palace, weekly).map_err(err)? {
-        return Ok(path);
+    if let Some(found) = shot::recorded(palace, weekly).map_err(err)? {
+        return Ok(found);
     }
     let root = palace.root();
     let found = if weekly {
@@ -149,7 +158,23 @@ fn last(palace: &Palace, weekly: bool) -> Result<PathBuf, String> {
     } else {
         newest_daily(&root.join(dated::DAILY))
     };
-    found.map_err(err)?.ok_or_else(none_yet)
+    Ok((found.map_err(err)?.ok_or_else(none_yet)?, None))
+}
+
+/// What `--last` prints for the note at `path`, with `line` the line of the
+/// shot stamped `stamp` too.
+fn shown_last(
+    path: PathBuf,
+    stamp: Option<&str>,
+    line: bool,
+) -> Result<String, String> {
+    let shown = path.display();
+    if !line {
+        return Ok(shown.to_string());
+    }
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| format!("shot: {shown}: {e}"))?;
+    Ok(format!("{}\t{shown}", shot::line(&text, stamp)))
 }
 
 fn none_yet() -> String {
