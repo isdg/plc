@@ -11,11 +11,12 @@ use std::process::{Command, Stdio};
 
 use common::{display, fail, ok, stderr, stdout, Home};
 
-/// Prints the API, then its arguments one per line, then its stdin.
+/// Prints the API, then its arguments one per line, then its stdin, with
+/// builtins alone: a Nix build has no `cat` in /bin.
 const ECHO: &str = "#!/bin/sh\n\
     echo \"api $PLC_PLUGIN_API\"\n\
     for arg in \"$@\"; do echo \"<$arg>\"; done\n\
-    cat\n";
+    while IFS= read -r line; do echo \"$line\"; done\n";
 
 fn script(home: &Home, rel: &str, text: &str) -> PathBuf {
     let path = home.write(rel, text);
