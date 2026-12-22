@@ -1,0 +1,31 @@
+PLC LEDGER EDIT
+===============
+
+Change a transaction, or print its path:line when given no flag.
+
+    > plc ledger edit 3fa             # where it is
+    > plc ledger edit 3fa --amount 5  # change it in place
+
+    ID                Its ^id, or enough of its start to be unique.
+
+WHAT IT IS
+
+        --amount      Set the amount; its direction stays.
+        --memo        Set the memo; "" clears it.
+    -a, --account     Set the account the money moves through.
+    -c, --category    Set the category, clearing a transfer or split.
+        --to          Make it a transfer to this account.
+    -i, --income      Make it money in.
+        --expense     Make it money out.
+        --assert      Assert this balance after it.
+        --no-assert   Drop the asserted balance.
+
+DETAILS
+
+    -d, --date        Set the date: YYYY-MM-DD, or with a time.
+    -p, --project     Replace the project tags. Repeatable.
+        --no-projects Drop them all.
+        --cur         Set the currency code.
+        --cleared     Mark it cleared (*).
+        --pending     Mark it pending (!).
+        --uncleared   Mark it neither.

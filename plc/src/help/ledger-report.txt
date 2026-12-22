@@ -1,0 +1,23 @@
+PLC LEDGER REPORT
+=================
+
+Total your transactions: net, by category and by account.
+
+    > plc ledger report               # all time
+    > plc ledger report - 7 26        # July 2026
+    > plc ledger report --depth 1     # food/out counted under food
+
+WHICH TRANSACTIONS
+
+    DATE              A day, DD [MM [YY]], a month, - MM YY, or a year,
+                      - - YY (default: all time).
+        --since       From this day on, YYYY-MM-DD, instead of DATE.
+        --until       Up to this day, YYYY-MM-DD, instead of DATE.
+    -g, --grep        Those whose account, category, tag or memo contains
+                      this. Repeat for any of several.
+        --cleared     Cleared ones (*).
+        --pending     Pending ones (!).
+
+HOW IT IS SHOWN
+
+        --depth       Cut nested names to this many levels.

@@ -1,0 +1,20 @@
+PLC LEDGER ACCOUNT
+==================
+
+List the accounts and categories you have declared, or change them.
+
+    > plc ledger account              # list both; or plc ledger acc
+    > plc ledger account -a bnp cash --physical
+    > plc ledger account -r food eating --ephemeral
+
+WHICH
+
+        --physical    Accounts (@), where money is.
+        --ephemeral   Categories (#), what it is for.
+
+WHAT TO DO
+
+    -a, --add         Declare these names.
+    -d, --delete      Remove these names from the declared ones.
+    -r, --rename      OLD NEW: rename it in every ledger too.
+        --import      Declare every name the ledgers already use.

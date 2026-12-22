@@ -5,6 +5,7 @@ mod common;
 use common::{ok, Home};
 
 const DAILY: &str = include_str!("../src/help/daily.txt");
+const LEDGER_ADD: &str = include_str!("../src/help/ledger-add.txt");
 
 #[test]
 fn every_way_to_ask_prints_the_page() {
@@ -13,6 +14,9 @@ fn every_way_to_ask_prints_the_page() {
         (&["daily", "-h"][..], DAILY),
         (&["daily", "--help"], DAILY),
         (&["help", "daily"], DAILY),
+        (&["ledger", "add", "-h"], LEDGER_ADD),
+        (&["lr", "add", "--help"], LEDGER_ADD),
+        (&["help", "ledger", "add"], LEDGER_ADD),
     ] {
         let out = home.plc(args).output().unwrap();
         assert!(out.status.success(), "{args:?}");

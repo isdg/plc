@@ -1,0 +1,19 @@
+PLC LEDGER REG
+==============
+
+List transactions in order, with a running total.
+
+    > plc ledger reg                  # all time
+    > plc ledger reg - 7 26 -g coffee # July's coffee
+
+WHICH TRANSACTIONS
+
+    DATE              A day, DD [MM [YY]], a month, - MM YY, or a year,
+                      - - YY (default: all time).
+        --since       From this day on, YYYY-MM-DD, instead of DATE.
+        --until       Up to this day, YYYY-MM-DD, instead of DATE.
+    -g, --grep        Those whose account, category, tag or memo contains
+                      this. Repeat for any of several.
+        --cleared     Cleared ones (*).
+        --pending     Pending ones (!).
+        --depth       No effect here: it is report's.

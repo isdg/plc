@@ -1,0 +1,8 @@
+PLC LEDGER UNDO
+===============
+
+Remove the last transaction plc ledger add wrote.
+
+    > plc ledger undo
+
+plc ledger rm ID removes any other.

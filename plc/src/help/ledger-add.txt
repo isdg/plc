@@ -1,0 +1,39 @@
+PLC LEDGER ADD
+==============
+
+Record a transaction in today's ledger.
+
+    > plc ledger add 4.50 Blue Bottle -a cash -c coffee
+    > plc ledger add 2400 pay -a bnp -c salary -i
+    > plc ledger add 200 ATM -a bnp --to cash
+    > plc ledger add 4.50 -T "@cash -> coffee"
+
+    AMOUNT            Positive, arithmetic allowed: '3*4.50+1'.
+    MEMO              Who or what it was for: all the words that follow.
+
+WHAT IT IS
+
+    -a, --account     The account the money moves through.
+    -c, --category    What it was spent on, or earned from.
+    -i, --income      Money in; without it, money out.
+        --to          Move it to this account instead.
+        --split       CAT=AMOUNT, repeated: share it among categories.
+        --assert      Record that the account holds AMOUNT.
+    -T, --txn         All of that in one, in place of the flags above:
+                        "bnp -> food"       an expense
+                        "bnp -> cash"       a transfer, cash an account
+                        "bnp <- salary"     income
+                        "bnp = 2300"        an asserted balance
+                      A name is an account if declared; @name forces one,
+                      #name a category.
+
+DETAILS
+
+    -d, --date        YYYY-MM-DD, or "YYYY-MM-DD HH:MM:SS +ZZZZ" (default:
+                      now).
+    -p, --project     Tag a project or event: japan/food. Repeatable.
+        --cur         Currency code (default: $PLC_CURRENCY, else EUR).
+        --cleared     Mark it cleared (*).
+        --pending     Mark it pending (!).
+    -n, --new         Declare names not seen before, rather than refuse
+                      them as typos.

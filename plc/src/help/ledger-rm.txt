@@ -1,0 +1,8 @@
+PLC LEDGER RM
+=============
+
+Remove a transaction.
+
+    > plc ledger rm 3fa
+
+    ID                Its ^id, or enough of its start to be unique.

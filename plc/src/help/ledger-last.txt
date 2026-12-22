@@ -1,0 +1,10 @@
+PLC LEDGER LAST
+===============
+
+Show the latest transactions by date.
+
+    > plc ledger last
+
+FLAGS
+
+    -n, --recent      Show this many (default 10).

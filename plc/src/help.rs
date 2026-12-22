@@ -29,6 +29,19 @@ const PAGES: &[(&str, &str)] = pages! {
     "plc plugin": "plugin",
     "plc plugin enable": "plugin-enable",
     "plc plugin disable": "plugin-disable",
+    "plc ledger": "ledger",
+    "plc ledger add": "ledger-add",
+    "plc ledger edit": "ledger-edit",
+    "plc ledger undo": "ledger-undo",
+    "plc ledger rm": "ledger-rm",
+    "plc ledger report": "ledger-report",
+    "plc ledger reg": "ledger-reg",
+    "plc ledger balance": "ledger-balance",
+    "plc ledger last": "ledger-last",
+    "plc ledger stat": "ledger-stat",
+    "plc ledger account": "ledger-account",
+    "plc ledger check": "ledger-check",
+    "plc ledger fmt": "ledger-fmt",
 };
 
 fn page(command: &str) -> Option<&'static str> {
@@ -96,6 +109,16 @@ mod tests {
             let rest = line.trim_start().strip_prefix(entry);
             rest.is_some_and(|r| r.is_empty() || r.starts_with(' '))
         })
+    }
+
+    #[test]
+    fn every_command_has_a_page_and_every_page_a_command() {
+        let mut names: Vec<_> =
+            commands().into_iter().map(|(name, _)| name).collect();
+        let mut pages: Vec<_> = PAGES.iter().map(|(name, _)| *name).collect();
+        names.sort();
+        pages.sort();
+        assert_eq!(names, pages);
     }
 
     #[test]

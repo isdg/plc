@@ -29,6 +29,8 @@ are shared across every note type — including ledgers.
     plc config     show the vault, notes dir, category or note kind paths
     plc plugin     turn plugins, commands of their own, on and off
 
+plc -h lists them on one screen, and plc COMMAND -h explains each.
+
 
 -------------------------------------------------------------------------------
 THE METHOD

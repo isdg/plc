@@ -1,0 +1,11 @@
+PLC LEDGER FMT
+==============
+
+Reformat every ledger in place: spacing and wrapping.
+
+    > plc ledger fmt
+
+FLAGS
+
+        --check       Change nothing: list the files that would change, and
+                      exit 1 if there are any.

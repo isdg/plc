@@ -1,0 +1,12 @@
+PLC LEDGER CHECK
+================
+
+Verify that every balance you asserted is the one the ledgers add up to.
+
+    > plc ledger check
+
+FLAGS
+
+        --strict      Also report names used but never declared.
+        --mark        Once all is right, assert each account's balance as it
+                      is now, in today's ledger.

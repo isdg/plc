@@ -1,0 +1,32 @@
+PLC LEDGER
+==========
+
+Keep money in plain text, double-entry: one +ledger note a day.
+
+    > plc ledger                # today's ledger; plc lr for short
+    > plc ledger add 4.50 Blue Bottle -a cash -c coffee
+    > plc ledger COMMAND [flags]
+
+WRITING
+
+    add AMOUNT MEMO   Record an expense, income or transfer.
+    edit ID           Change a transaction, or print where it is.
+    undo              Remove the last one added.
+    rm ID             Remove any one.
+
+READING
+
+    report [DATE]     Totals: net, by category, by account.
+    reg [DATE]        Transactions in order, with a running total.
+    balance [DATE]    Net worth and each account; bal for short.
+    last              The latest transactions.
+    stat [DATE]       A heatmap of daily spending, as plc stat.
+
+UPKEEP
+
+    account           The accounts and categories you use; acc for short.
+    check             Verify the balances you asserted.
+    fmt               Reformat every ledger.
+
+ID is a transaction's ^id, or enough of its start to be unique.
+plc ledger COMMAND -h explains a command.

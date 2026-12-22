@@ -1,0 +1,24 @@
+PLC LEDGER STAT
+===============
+
+Show daily spending: a day's transactions, or a heatmap of many days.
+
+    > plc ledger stat                 # today
+    > plc ledger stat -               # this month
+    > plc ledger stat - - 25 -g food  # food in 2025
+
+    DATE              DD [MM [YY]], - for a whole one, as in plc stat.
+
+WHAT IS COUNTED
+
+        --of          expense (default), income or net.
+    -g, --grep        Those whose account, category, tag or memo contains
+                      this. Repeat for any of several.
+        --cleared     Cleared ones (*).
+        --pending     Pending ones (!).
+
+HOW IT IS SHOWN
+
+    -f, --format      grid, rows, plot, list or tsv, as in plc stat.
+        --color       Colour the heatmap: auto (default: on a terminal),
+                      always or never.

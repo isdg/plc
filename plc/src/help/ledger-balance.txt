@@ -1,0 +1,22 @@
+PLC LEDGER BALANCE
+==================
+
+Show net worth, each account's balance and the recent transactions.
+
+    > plc ledger balance              # or plc ledger bal
+
+WHICH TRANSACTIONS
+
+    DATE              A day, DD [MM [YY]], a month, - MM YY, or a year,
+                      - - YY (default: all time).
+        --since       From this day on, YYYY-MM-DD, instead of DATE.
+        --until       Up to this day, YYYY-MM-DD, instead of DATE.
+    -g, --grep        Those whose account, category, tag or memo contains
+                      this. Repeat for any of several.
+        --cleared     Cleared ones (*).
+        --pending     Pending ones (!).
+        --depth       No effect here: it is report's.
+
+HOW IT IS SHOWN
+
+    -n, --recent      List this many recent transactions (default 5).
