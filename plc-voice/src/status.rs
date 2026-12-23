@@ -10,8 +10,6 @@ pub enum Stage {
     Opening,
     Recording,
     Transcribing,
-    Saved,
-    Failed,
 }
 
 #[derive(Debug, PartialEq)]
@@ -72,16 +70,6 @@ pub fn line(
             plain(time),
             "  transcribing the whole recording…".to_string().dim(),
         ],
-        Stage::Saved => vec![
-            mark("✓").green(),
-            plain(time),
-            format!("  saved to {}", into).dim(),
-        ],
-        Stage::Failed => vec![
-            mark("✗").red(),
-            plain(time),
-            "  not saved".to_string().dim(),
-        ],
     }
 }
 
@@ -104,8 +92,6 @@ mod tests {
             line.iter().map(|s| s.content().as_str()).collect()
         };
         assert_eq!(says(Stage::Recording), "  ● 1:14  ▁▅█   daily · voice");
-        assert_eq!(says(Stage::Saved), "  ✓ 1:14  saved to daily · voice");
-        assert_eq!(says(Stage::Failed), "  ✗ 1:14  not saved");
     }
 
     #[test]

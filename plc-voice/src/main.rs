@@ -133,9 +133,8 @@ fn record(ctx: &Context, shot: Shot, into: &str) -> Result<String, String> {
     let mut screen = Screen::open(into)?;
     keep(&wav, || {
         let said = screen.listen(engine, &input, &wav);
-        let left = said.and_then(|text| leave(ctx, shot, &text));
-        screen.end(left.is_ok());
-        left
+        screen.bar.clear().map_err(terminal)?;
+        leave(ctx, shot, &said?)
     })
 }
 
@@ -170,8 +169,7 @@ impl Screen<'_> {
         }
         self.show(Stage::Transcribing, "", &self.text.clone(), &[])?;
         let mut ears = live.finish()?;
-        self.text = ears.hear(&audio::samples(wav)?)?;
-        Ok(self.text.clone())
+        ears.hear(&audio::samples(wav)?)
     }
 
     /// Show what is heard until a key, or until the recorder ends.
@@ -196,12 +194,6 @@ impl Screen<'_> {
                 return Ok(key);
             }
         }
-    }
-
-    fn end(&mut self, saved: bool) {
-        let stage = if saved { Stage::Saved } else { Stage::Failed };
-        // The note is what counts, and it is settled by now.
-        let _ = self.show(stage, &self.text.clone(), "", &[]);
     }
 
     fn show(
