@@ -755,8 +755,8 @@ and in .plcrc:
   - A recording is deleted once its note is written. If anything fails, or
     you press Esc or Ctrl-C, it stays in ~/.plc/<vault>/voice.
   - With no speech, or no text, it fails and writes nothing.
-  - A NAME that is a file here, but no .md, is refused: a recording goes
-    after -f.
+  - A NAME that is a file here, as memo.m4a or ./memo, is refused: a
+    recording goes after -f. One with no extension, or .md, is a note's.
   - plc daily --fold moves the files -n made into the day's note.
 
 -------------------------------------------------------------------------------

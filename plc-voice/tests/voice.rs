@@ -80,11 +80,20 @@ fn a_new_note_is_a_file_beside_the_dated_one() {
 #[test]
 fn a_name_is_no_recording_and_picks_the_note_alone() {
     let home = Home::new("name");
-    let memo = home.write("memo.m4a", "sound");
-    let memo = memo.to_str().unwrap();
-    let err = fail(pipe(home.voice(&[memo]), b"x"));
-    let want = format!("voice: {memo} is a file: plc voice -f '{memo}'");
-    assert_eq!(err, want);
+    for file in ["memo.m4a", "memo", "lease"] {
+        home.write(file, "sound");
+    }
+    let here = |name: &str| {
+        let mut cmd = home.voice(&[name]);
+        cmd.current_dir(&home.0);
+        pipe(cmd, b"x")
+    };
+    for name in ["memo.m4a", " memo.m4a", "./memo"] {
+        let err = fail(here(name));
+        let name = name.trim();
+        let want = format!("voice: {name} is a file: plc voice -f '{name}'");
+        assert_eq!(err, want);
+    }
     for flag in ["-w", "-n"] {
         let out = pipe(home.voice(&["lease", flag]), b"x");
         assert_eq!(out.status.code(), Some(2));
@@ -96,6 +105,7 @@ fn a_name_is_no_recording_and_picks_the_note_alone() {
     }
     let notes = fs::read_dir(home.0.join("palace/notes")).unwrap();
     assert_eq!(notes.count(), 0);
+    assert!(ok(here("lease")).ends_with("/triage/lease.md"));
 }
 
 #[test]

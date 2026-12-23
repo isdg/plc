@@ -99,10 +99,16 @@ impl Cli {
     }
 }
 
-/// The note's `name`, unless it is a recording's, meant for `-f`.
+/// The note's `name`, unless it is a recording's, meant for `-f`. A file
+/// with no extension may well share a note's name, but not when it is a path.
 fn named(name: &str) -> Result<&str, String> {
+    let name = name.trim();
     let path = Path::new(name);
-    if path.is_file() && path.extension().is_some_and(|e| e != "md") {
+    let recording = match path.extension() {
+        Some(extension) => extension != "md",
+        None => name.contains('/'),
+    };
+    if recording && path.is_file() {
         return Err(format!("{name} is a file: plc voice -f '{name}'"));
     }
     Ok(name)
