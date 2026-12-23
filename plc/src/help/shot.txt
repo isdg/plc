@@ -20,7 +20,7 @@ WHAT IT HOLDS
     -i, --inline      This text, under the stamp.
     -H, --no-header   A file with no stamp: empty, or the -i text alone.
     -x, --postfix     Add +TEXT to the stamp, and to a file's name.
-    -t, --tag         Add a [[TAG]] line under the stamp.
+    -t, --tag         Add a @TAG line under the stamp.
 
 THE LAST SHOT
 

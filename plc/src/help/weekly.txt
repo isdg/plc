@@ -14,4 +14,4 @@ FLAGS
                       with +N/-N, that week's only.
     -x, --postfix     Stamp a block with TEXT in the week's note.
     -n, --new         With -x, a note of its own instead: WEEK+TEXT.md.
-    -t, --tag         Add a [[TAG]] line under the new note's stamp.
+    -t, --tag         Add a @TAG line under the new note's stamp.

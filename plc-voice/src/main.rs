@@ -60,7 +60,7 @@ struct Cli {
     /// Add to the signature: `-x call` signs the text `voice+call`.
     #[arg(short = 'x', long = "postfix", value_name = "TEXT")]
     postfix: Option<String>,
-    /// Put a `[[TAG]]` line above the text.
+    /// Put a `@TAG` line above the text.
     #[arg(short = 't', long = "tag", value_name = "TAG")]
     tag: Option<String>,
 }

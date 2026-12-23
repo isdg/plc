@@ -58,7 +58,7 @@ fn modified(path: &Path) -> Option<NaiveDate> {
 
 /// A note's bytes by the day of the stamp above them, in note order. The
 /// stamps and the header plc seeds (a stamp line, blank lines and lone
-/// `[[tag]]` lines, then the name the note's file `stem` was made from)
+/// `@tag` lines, then the name the note's file `stem` was made from)
 /// count for nothing, as do the lone tags under any line that is only a
 /// stamp; text above every stamp is `undated`.
 pub fn note_bytes(
@@ -183,14 +183,14 @@ mod tests {
         NaiveDate::from_ymd_opt(2026, 11, d).unwrap()
     }
 
-    const HEAD: &str = "isg 2026-11-10 09:00:00 +0100\n\n[[daily]]\n";
+    const HEAD: &str = "isg 2026-11-10 09:00:00 +0100\n\n@daily\n";
 
     #[test]
     fn a_seeded_note_is_empty() {
         assert!(note_bytes(HEAD, "n", Some(day(1))).is_empty());
         let shot = "isg 2026-11-10 09:00:00 +0100\n";
         assert!(note_bytes(shot, "n", None).is_empty());
-        let tagged = format!("{HEAD}[[review]]\n\n");
+        let tagged = format!("{HEAD}@review\n\n");
         assert!(note_bytes(&tagged, "n", None).is_empty());
     }
 
@@ -219,7 +219,7 @@ mod tests {
     #[test]
     fn tags_under_a_stamp_line_are_header() {
         let text = format!(
-            "{HEAD}abc\n\nisg+r 2026-11-12 20:00:00 +0100\n[[pr]]\n\n\
+            "{HEAD}abc\n\nisg+r 2026-11-12 20:00:00 +0100\n@pr\n\n\
              [[x]]\nde\n[[y]]\n2026-11-13 08:00:00 +0100 *\n[[z]]\n"
         );
         let got = note_bytes(&text, "n", None);
@@ -229,11 +229,11 @@ mod tests {
     #[test]
     fn a_stamp_in_prose_opens_no_header() {
         let text = format!(
-            "{HEAD}isg 2026-11-12 20:00:00 +0100 ab\n[[pr]]\n\
+            "{HEAD}isg 2026-11-12 20:00:00 +0100 ab\n@pr\n\
              so be 2026-11-13 08:00:00 +0100\n[[x]]\n"
         );
         let got = note_bytes(&text, "n", None);
-        assert_eq!(got, [(day(12), 3 + 6 + 6), (day(13), 5)]);
+        assert_eq!(got, [(day(12), 3 + 3 + 6), (day(13), 5)]);
     }
 
     #[test]
@@ -261,7 +261,7 @@ mod tests {
         fs::create_dir_all(root.join(".plc")).unwrap();
         fs::write(daily.join("2026-11-10.md"), format!("{HEAD}abc\n")).unwrap();
         fs::write(daily.join("2026-11-10T21.00.md"), "de").unwrap();
-        let weekly = "isg 2026-11-09 08:00:00 +0100\n\n[[weekly]]\nx\n\
+        let weekly = "isg 2026-11-09 08:00:00 +0100\n\n@weekly\nx\n\
                       isg 2026-11-10 08:00:00 +0100\nyy\n";
         fs::write(root.join("w.md"), weekly).unwrap();
         fs::write(root.join(".plc/hidden.md"), "zzzz").unwrap();

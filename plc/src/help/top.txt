@@ -8,4 +8,4 @@ Create TOP.md at the vault's root, or find it, and print its path.
 FLAGS
 
     -x, --postfix     Add +TEXT to the new note's file name: TOP+TEXT.md.
-    -t, --tag         Add a [[TAG]] line under the new note's stamp.
+    -t, --tag         Add a @TAG line under the new note's stamp.

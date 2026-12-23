@@ -42,7 +42,7 @@ fn snapshot(home: &Home) -> BTreeMap<String, String> {
         .collect()
 }
 
-const DAILY: &str = "isg 2026-11-10 08:55:02 +0100\n\n[[daily]]\n\n\
+const DAILY: &str = "isg 2026-11-10 08:55:02 +0100\n\n@daily\n\n\
                      plan the day\n";
 
 #[test]
@@ -52,15 +52,15 @@ fn shots_move_into_the_daily_note() {
     note(
         &home,
         "2026-11-10T14.03",
-        "isg 2026-11-10 14:03:11 +0100\n\n[[shots]]\n\nfold idea\n",
+        "isg 2026-11-10 14:03:11 +0100\n\n@shots\n\nfold idea\n",
     );
     note(
         &home,
         "2026-11-10T17.40+review",
-        "isg+review 2026-11-10 17:40:28 +0100\n\n[[shots]]\n[[pr]]\n\n\
+        "isg+review 2026-11-10 17:40:28 +0100\n\n@shots\n@pr\n\n\
          look at PR 42\n\n",
     );
-    let seeded = "isg 2026-11-10 18:00:00 +0100\n\n[[shots]]\n";
+    let seeded = "isg 2026-11-10 18:00:00 +0100\n\n@shots\n";
     note(&home, "2026-11-10T18.00", seeded);
     note(&home, "2026-11-11T09.00", "isg 2026-11-11 09:00:00 +0100\nnext\n");
     note(&home, "2026-11-10+ledger", "isg 2026-11-10 08:00:00 +0100\n");
@@ -69,7 +69,7 @@ fn shots_move_into_the_daily_note() {
     assert_eq!(fold(&home, "10 11 26"), display(&daily));
     let want = format!(
         "{DAILY}\nisg 2026-11-10 14:03:11 +0100\n\nfold idea\n\n\
-         isg+review 2026-11-10 17:40:28 +0100\n\n[[pr]]\nlook at PR 42\n"
+         isg+review 2026-11-10 17:40:28 +0100\n\n@pr\nlook at PR 42\n"
     );
     assert_eq!(fs::read_to_string(&daily).unwrap(), want);
     let left: Vec<String> = snapshot(&home).into_keys().collect();
@@ -88,7 +88,7 @@ fn a_new_daily_note_is_seeded_and_marked() {
     note(&home, "2026-11-10T14.03", "fold idea\n");
     let daily = fold(&home, "10 11 26");
     let text = fs::read_to_string(daily).unwrap();
-    let (head, rest) = text.split_once("\n\n[[daily]]\n\n").unwrap();
+    let (head, rest) = text.split_once("\n\n@daily\n\n").unwrap();
     assert!(head.starts_with("isg ") && head.ends_with(" *"), "{head}");
     let (stamp, body) = rest.split_once('\n').unwrap();
     assert!(stamp.starts_with("isg 2026-11-10 14:03:00 "), "{stamp}");
@@ -104,14 +104,14 @@ fn a_tag_goes_into_the_notes_a_fold_seeds() {
     let daily = home.path(&format!("{DIR}/2026-11-10.md"));
     let text = fs::read_to_string(daily).unwrap();
     let (_, body) = text.split_once('\n').unwrap();
-    assert_eq!(body, format!("\n[[daily]]\n[[pr]]\n\n{shot}"));
+    assert_eq!(body, format!("\n@daily\n@pr\n\n{shot}"));
 
     let weekly = "palace/notes/management/weekly";
     home.write(&format!("{weekly}/2026-11-10T14.03.md"), shot);
     let week = ok(&mut home.plc(&["weekly", "--fold", "-t", "pr"]));
     let text = fs::read_to_string(week).unwrap();
     let (_, body) = text.split_once('\n').unwrap();
-    assert_eq!(body, format!("\n[[weekly]]\n[[pr]]\n\n{shot}"));
+    assert_eq!(body, format!("\n@weekly\n@pr\n\n{shot}"));
 }
 
 #[test]
@@ -141,11 +141,11 @@ fn links_to_a_shot_name_its_daily_note() {
 #[test]
 fn a_fold_keeps_what_stat_counts() {
     let home = with_rc("fold-stat");
-    note(&home, "2026-11-10", "isg 2026-11-12 08:00:00 +0100 *\n\n[[daily]]\n");
+    note(&home, "2026-11-10", "isg 2026-11-12 08:00:00 +0100 *\n\n@daily\n");
     note(
         &home,
         "2026-11-10T14.03+r",
-        "isg+r 2026-11-10 14:03:11 +0100\n\n[[shots]]\n[[pr]]\n\nabc\n\
+        "isg+r 2026-11-10 14:03:11 +0100\n\n@shots\n@pr\n\nabc\n\
          [[x]]\nisg 2026-11-11 09:00:00 +0100\nde\n  \n\n",
     );
     note(&home, "2026-11-10T15.00", "no stamp\n");
@@ -323,7 +323,7 @@ fn weekly_shots_fold_each_into_its_week() {
     weekly_shot(
         &home,
         "2026-11-10T09.00",
-        "isg 2026-11-10 09:00:00 +0100\n\n[[shots]]\n\nan idea\n",
+        "isg 2026-11-10 09:00:00 +0100\n\n@shots\n\nan idea\n",
     );
     weekly_shot(
         &home,
@@ -352,10 +352,10 @@ fn weekly_shots_fold_each_into_its_week() {
         fs::read_to_string(path).unwrap()
     };
     let w46 = read("2026-W46");
-    let want = " *\n\n[[weekly]]\n\nisg 2026-11-10 09:00:00 +0100\n\nan idea\n";
+    let want = " *\n\n@weekly\n\nisg 2026-11-10 09:00:00 +0100\n\nan idea\n";
     assert!(w46.ends_with(want), "{w46}");
     let w47 = read("2026-W47");
-    let want = "[[weekly]]\n\nisg+r 2026-11-16 09:00:00 +0100\n\nnext\n";
+    let want = "@weekly\n\nisg+r 2026-11-16 09:00:00 +0100\n\nnext\n";
     assert!(w47.ends_with(want), "{w47}");
     let gone = ["2026-11-10T09.00.md", "2026-11-16T09.00+r.md"];
     for name in gone {

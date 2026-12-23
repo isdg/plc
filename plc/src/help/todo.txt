@@ -13,4 +13,4 @@ FLAGS
     -L, --mark        Mark this note last, without opening it.
         --last        The last note, as with no flag.
     -x, --postfix     Add +TEXT to the new note's file name.
-    -t, --tag         Add a [[TAG]] line under the new note's stamp.
+    -t, --tag         Add a @TAG line under the new note's stamp.

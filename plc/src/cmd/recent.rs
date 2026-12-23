@@ -44,7 +44,7 @@ pub struct RecentArgs {
     /// Only those with this postfix: `work` for `2026-12-23+work`.
     #[arg(short = 'x', long, value_name = "TEXT")]
     postfix: Option<String>,
-    /// Only those with a `[[TAG]]` line under their stamp.
+    /// Only those with a `@TAG` line under their stamp.
     #[arg(short = 't', long, value_name = "TAG")]
     tag: Option<String>,
 }
@@ -287,7 +287,7 @@ fn tags<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<String> {
         .collect()
 }
 
-/// The first of `lines` with text of its own, not a lone `[[tag]]`.
+/// The first of `lines` with text of its own, not a lone `@tag`.
 fn first_text<'a>(lines: impl Iterator<Item = &'a str>) -> String {
     let mut texts = lines
         .map(str::trim)
@@ -388,7 +388,7 @@ mod tests {
 
     #[test]
     fn blocks_are_the_stamp_lines_below_the_header() {
-        let text = "isg 2026-12-23 08:00:00 +0100\n\n[[daily]]\nmorning\n\n\
+        let text = "isg 2026-12-23 08:00:00 +0100\n\n@daily\nmorning\n\n\
                     isg 2026-12-23 09:31:00 +0100\n\n[[home]]\nlease\nmore\n\n\
                     call 2026-12-23 10:00:00 +0100 *\n\n\
                     isg+a+b 2026-12-23 11:42:00 +0100\n\nback\n\
@@ -408,7 +408,7 @@ mod tests {
 
     #[test]
     fn tags_end_at_the_first_text() {
-        let lines = ["", "[[daily]]", " ", "[[a|b]]", "text", "[[late]]"];
+        let lines = ["", "@daily", " ", "[[a|b]]", "text", "@late"];
         assert_eq!(tags(lines.into_iter()), ["daily", "a|b"]);
     }
 

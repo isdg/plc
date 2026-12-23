@@ -6,7 +6,7 @@
 //! ```text
 //! isg 2026-06-20 14:03:11 +0200
 //!
-//! [[daily]]
+//! @daily
 //! ```
 //!
 //! The editor is intentionally *not* launched here — `plc` prints the path
@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf, MAIN_SEPARATOR};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use chrono::Local;
+use crate::at::link;
 use crate::vault::Palace;
 use crate::{fold_name, normalize_target, notes};
 
@@ -30,7 +31,7 @@ pub const SIGNATURE: &str = "isg";
 pub const TRIAGE: &str = "00_triage";
 
 /// What a run adds to the notes it writes: a postfix, which joins their file
-/// names and stamps, and an extra `[[tag]]` line. The default adds nothing.
+/// names and stamps, and an extra `@tag` line. The default adds nothing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NoteOpts {
     postfix: Option<String>,
@@ -38,7 +39,7 @@ pub struct NoteOpts {
 }
 
 impl NoteOpts {
-    /// Check and clean both, so they fit a file name and a `[[…]]` link.
+    /// Check and clean both, so they fit a file name and a link.
     pub fn new(
         postfix: Option<String>,
         tag: Option<String>,
@@ -110,7 +111,7 @@ fn validate_postfix(postfix: Option<String>) -> Result<Option<String>, String> {
 }
 
 /// Validate `--tag`: trim it, and reject a blank value or one whose
-/// characters would break the `[[…]]` wikilink it is seeded into (brackets or
+/// characters would break the link it is seeded into (brackets or
 /// a newline). Returns the cleaned tag (or `None` when the flag was absent).
 fn validate_tag(tag: Option<String>) -> Result<Option<String>, String> {
     let Some(raw) = tag else {
@@ -181,7 +182,7 @@ pub fn named_like(
 }
 
 /// Ensure a note exists at `<root>/<subdir>/<filename>`, seeding the header
-/// (stamped with the current local time and the `[[tag]]` line) only when the
+/// (stamped with the current local time and the `@tag` line) only when the
 /// file is absent or empty. Returns the note's path.
 ///
 /// `stamp_prefix` leads the stamp line (`<prefix> <date>`): usually
@@ -266,7 +267,7 @@ pub fn leave_block(
     let stamp = stamp_with(opts.postfix.as_deref().unwrap_or(SIGNATURE), None);
     let stamp = marked(stamp, marker);
     let tags: Vec<String> =
-        opts.tag.iter().map(|t| format!("[[{t}]]")).collect();
+        opts.tag.iter().map(|t| link(t)).collect();
     let mut block = format!("{stamp}\n\n");
     tags.iter().for_each(|t| block.push_str(&format!("{t}\n")));
     if let Some(text) = text {
@@ -425,8 +426,8 @@ fn stamp_with(prefix: &str, postfix: Option<&str>) -> String {
     }
 }
 
-/// The seeded file contents: `<prefix> <date>[ <marker>]`, blank line, `[[tag]]`,
-/// plus a trailing `[[…]]` line when `opts` holds a tag.
+/// The seeded file contents: `<prefix> <date>[ <marker>]`, blank line, `@tag`,
+/// plus a trailing link line when `opts` holds a tag.
 fn seed_body(
     stamp_prefix: &str,
     tag: &str,
@@ -445,12 +446,12 @@ fn marked(stamp: String, marker: Option<&str>) -> String {
     }
 }
 
-/// Assemble a seeded body: the stamp line, a blank line, the `[[tag]]`, and an
-/// optional extra `[[extra]]` line beneath it.
+/// Assemble a seeded body: the stamp line, a blank line, the `@tag`, and an
+/// optional extra tag line beneath it.
 fn body_with_tags(stamp: &str, tag: &str, extra: Option<&str>) -> String {
-    let mut body = format!("{stamp}\n\n[[{tag}]]\n");
+    let mut body = format!("{stamp}\n\n{}\n", link(tag));
     if let Some(extra) = extra {
-        body.push_str(&format!("[[{extra}]]\n"));
+        body.push_str(&format!("{}\n", link(extra)));
     }
     body
 }
@@ -658,10 +659,10 @@ mod tests {
 
     #[test]
     fn body_with_tags_appends_extra_link() {
-        assert_eq!(body_with_tags("isg 2026", "shots", None), "isg 2026\n\n[[shots]]\n");
+        assert_eq!(body_with_tags("isg 2026", "shots", None), "isg 2026\n\n@shots\n");
         assert_eq!(
             body_with_tags("isg 2026", "shots", Some("review")),
-            "isg 2026\n\n[[shots]]\n[[review]]\n"
+            "isg 2026\n\n@shots\n@review\n"
         );
     }
 
@@ -697,17 +698,17 @@ mod tests {
 
         // First append seeds the header + tag, sets the transaction off with a
         // blank line, and writes the line.
-        let path = append_line(&dir, "sub", "l.md", "ledger", "$ -4.50 EUR  @[[cash]]").unwrap();
+        let path = append_line(&dir, "sub", "l.md", "ledger", "$ -4.50 EUR  @cash").unwrap();
         let after_first = fs::read_to_string(&path).unwrap();
-        assert!(after_first.contains("[[ledger]]\n"), "header seeded: {after_first:?}");
-        assert!(after_first.ends_with("[[ledger]]\n\n$ -4.50 EUR  @[[cash]]\n"), "{after_first:?}");
+        assert!(after_first.contains("@ledger\n"), "header seeded: {after_first:?}");
+        assert!(after_first.ends_with("@ledger\n\n$ -4.50 EUR  @cash\n"), "{after_first:?}");
 
         // Second append lands on a new consecutive line — header written once.
-        append_line(&dir, "sub", "l.md", "ledger", "$ +7.00 EUR  @[[cash]]").unwrap();
+        append_line(&dir, "sub", "l.md", "ledger", "$ +7.00 EUR  @cash").unwrap();
         let after_second = fs::read_to_string(&path).unwrap();
-        assert_eq!(after_second.matches("[[ledger]]").count(), 1);
+        assert_eq!(after_second.matches("@ledger").count(), 1);
         assert!(
-            after_second.ends_with("$ -4.50 EUR  @[[cash]]\n$ +7.00 EUR  @[[cash]]\n"),
+            after_second.ends_with("$ -4.50 EUR  @cash\n$ +7.00 EUR  @cash\n"),
             "{after_second:?}"
         );
 

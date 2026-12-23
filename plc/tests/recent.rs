@@ -37,7 +37,7 @@ fn note(home: &Home, rel: &str, text: &str, time: &str) -> PathBuf {
 fn sample(tag: &str) -> (Home, PathBuf) {
     let home = with_vault(tag);
     let daily = format!(
-        "{}\n\n[[daily]]\n\n{}\n\ncall back\n",
+        "{}\n\n@daily\n\n{}\n\ncall back\n",
         stamp("2026-12-23 08:00"),
         stamp("2026-12-23 11:42"),
     );
@@ -86,7 +86,7 @@ fn tsv_has_the_path_line_and_text_of_a_shot() {
 #[test]
 fn a_shot_file_is_dated_by_its_last_change() {
     let home = with_vault("recent-file");
-    let text = format!("{}\n\n[[shots]]\nidea\n", stamp("2026-12-20 09:00"));
+    let text = format!("{}\n\n@shots\nidea\n", stamp("2026-12-20 09:00"));
     let rel = format!("{DAY}/2026-12-20T09.00.md");
     note(&home, &rel, &text, "2026-12-23 12:00");
     let want = "2026-12-23 12:00  sd  2026-12-20T09.00  idea";
@@ -117,7 +117,7 @@ fn triage_is_where_add_puts_notes() {
 fn a_postfix_or_a_tag_keeps_only_what_has_it() {
     let home = with_vault("recent-marks");
     let daily = format!(
-        "{}\n\n[[daily]]\n[[home]]\n\n{}\n\n[[work]]\ncall back\n\n\
+        "{}\n\n@daily\n[[home]]\n\n{}\n\n[[work]]\ncall back\n\n\
          {}\n\nlease\n",
         stamp("2026-12-23 08:00"),
         stamp("2026-12-23 11:42").replace("isg", "isg+a+b"),
@@ -125,7 +125,7 @@ fn a_postfix_or_a_tag_keeps_only_what_has_it() {
     );
     let rel = format!("{DAY}/2026-12-23.md");
     note(&home, &rel, &daily, "2026-12-23 12:00");
-    let own = format!("{}\n\n[[daily]]\n", stamp("2026-12-22 08:00"));
+    let own = format!("{}\n\n@daily\n", stamp("2026-12-22 08:00"));
     let rel = format!("{DAY}/2026-12-22+b.md");
     note(&home, &rel, &own, "2026-12-22 08:00");
     let project = "palace/notes/a+b/plc.md";

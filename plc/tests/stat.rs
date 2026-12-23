@@ -86,7 +86,7 @@ fn days_count_the_bytes_under_each_stamp_across_the_vault() {
     let a = "a".repeat(100);
     let b = "b".repeat(300);
     let weekly = format!(
-        "isg 2026-11-02 08:00:00 +0100\n\n[[weekly]]\n{a}\n\
+        "isg 2026-11-02 08:00:00 +0100\n\n@weekly\n{a}\n\
          isg 2026-11-05 08:00:00 +0100\n{b}\n"
     );
     home.write("palace/notes/w.md", &weekly);
@@ -104,7 +104,7 @@ fn days_count_the_bytes_under_each_stamp_across_the_vault() {
 #[test]
 fn day_lists_the_notes_written_on_it() {
     let home = with_vault("stat-day");
-    let weekly = "isg 2026-11-02 08:00:00 +0100\n\n[[weekly]]\nabc\n\
+    let weekly = "isg 2026-11-02 08:00:00 +0100\n\n@weekly\nabc\n\
                   isg 2026-11-05 08:00:00 +0100\nde\n";
     home.write("palace/notes/w.md", weekly);
     home.write("palace/notes/x.md", "isg 2026-11-05 09:00:00 +0100\nxyzw\n");

@@ -26,7 +26,7 @@ WHAT IT HOLDS
     -f, --file        The speech in this recording, in any format ffmpeg
                       reads; it stays as it is.
     -x, --postfix     Add +TEXT to the signature.
-    -t, --tag         Add a [[TAG]] line above the text.
+    -t, --tag         Add a @TAG line above the text.
 
     -h, --help        This page.
     -V, --version     Print the version.

@@ -20,16 +20,16 @@ fn piped_texts_are_blocks_signed_voice() {
     assert_eq!(say(&["-x", "call"], "\n  two\nlines \n\n"), day);
     assert_eq!(say(&["-x", " code  review", "-t", "pr"], "three"), day);
     let want = [
-        "isg <now>", "", "[[daily]]", "",
+        "isg <now>", "", "@daily", "",
         "voice <now>", "", "позвонить Анне", "",
         "voice+call <now>", "", "two", "lines", "",
-        "voice+code+review <now>", "", "[[pr]]", "three",
+        "voice+code+review <now>", "", "@pr", "three",
     ];
     assert_eq!(shape(&day), want);
 
     let week = say(&["-w"], "plan");
     assert!(week.contains("/management/weekly/"), "{week}");
-    let want = ["isg <now>", "", "[[weekly]]", "", "voice <now>", "", "plan"];
+    let want = ["isg <now>", "", "@weekly", "", "voice <now>", "", "plan"];
     assert_eq!(shape(&week), want);
 }
 
@@ -43,9 +43,9 @@ fn a_name_takes_the_text_into_that_note() {
     assert!(made.ends_with("/palace/notes/triage/lease.md"), "{made}");
     assert_eq!(say(&["-x", "call", "-t", "home", "lease"], "two"), made);
     let want = [
-        "isg <now>", "", "[[00_triage]]", "", "lease", "",
+        "isg <now>", "", "@00_triage", "", "lease", "",
         "voice <now>", "", "one", "",
-        "voice+call <now>", "", "[[home]]", "two",
+        "voice+call <now>", "", "@home", "two",
     ];
     assert_eq!(shape(&made), want);
 
@@ -71,7 +71,7 @@ fn a_new_note_is_a_file_beside_the_dated_one() {
         assert_eq!(shape(&note), [sign, "", "one"]);
     }
     let note = say(&["-nx", "tagged", "-t", "pr"]);
-    assert_eq!(shape(&note)[2..], ["[[pr]]", "one"]);
+    assert_eq!(shape(&note)[2..], ["@pr", "one"]);
     let last = home.0.join(".plc/palace/last-shot");
     let last = fs::read_to_string(last).unwrap();
     assert!(note.ends_with(last.lines().next().unwrap()), "{last}");

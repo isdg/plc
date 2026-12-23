@@ -204,7 +204,7 @@ pub fn shot_name(stem: &str) -> Option<(NaiveDate, NaiveTime, Option<&str>)> {
 }
 
 /// The block `shot`, holding `text`, leaves in its daily note: its stamp
-/// line, a blank line, the tags under it but `[[shots]]`, then its text.
+/// line, a blank line, the tags under it but `@shots`, then its text.
 /// `None` when it holds no text, as `plc stat` counts it.
 fn block(text: &str, shot: &Shot) -> Option<String> {
     if activity::note_bytes(text, &shot.stem, Some(shot.day)).is_empty() {
@@ -316,11 +316,11 @@ mod tests {
 
     #[test]
     fn a_block_is_the_stamp_the_tags_and_the_text() {
-        let text = "isg+r 2026-11-10 14:03:11 +0100\n\n[[shots]]\n\
-                    [[pr]]\n\nlook at\n\n[[shots]]\nPR 42\n\n\n";
+        let text = "isg+r 2026-11-10 14:03:11 +0100\n\n@shots\n\
+                    @pr\n\nlook at\n\n@shots\nPR 42\n\n\n";
         let got = block(text, &shot("2026-11-10T14.03+r"));
-        let want = "isg+r 2026-11-10 14:03:11 +0100\n\n[[pr]]\n\
-                    look at\n\n[[shots]]\nPR 42";
+        let want = "isg+r 2026-11-10 14:03:11 +0100\n\n@pr\n\
+                    look at\n\n@shots\nPR 42";
         assert_eq!(got.as_deref(), Some(want));
         let inline = "isg 2026-11-10 14:03:11 +0100\n\nabc\n";
         let got = block(inline, &shot("2026-11-10T14.03"));
@@ -330,7 +330,7 @@ mod tests {
 
     #[test]
     fn a_shot_with_no_text_leaves_no_block() {
-        let seeded = "isg 2026-11-10 14:03:11 +0100\n\n[[shots]]\n[[pr]]\n";
+        let seeded = "isg 2026-11-10 14:03:11 +0100\n\n@shots\n@pr\n";
         assert_eq!(block(seeded, &shot("2026-11-10T14.03")), None);
         assert_eq!(block("", &shot("2026-11-10T14.03")), None);
     }

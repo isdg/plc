@@ -10,7 +10,7 @@ use common::{display, fail, ok, Home, NO_VAULT};
 /// The stamp line, e.g. `isg 2026-11-12 19:42:00 +0100`, the tag, then
 /// the note's `name`.
 fn seeded(text: &str, name: &str) -> bool {
-    let tail = format!("\n\n[[00_triage]]\n\n{name}\n");
+    let tail = format!("\n\n@00_triage\n\n{name}\n");
     text.starts_with("isg 20") && text.ends_with(&tail)
 }
 
@@ -103,7 +103,7 @@ fn global_tag_and_postfix_apply() {
     assert!(out.ends_with("/notes/triage/idea+v2.md"), "{out}");
     let text = fs::read_to_string(&out).unwrap();
     assert!(text.starts_with("isg+v2 20"), "{text:?}");
-    let tail = "\n\n[[00_triage]]\n[[review]]\n\nidea\n";
+    let tail = "\n\n@00_triage\n@review\n\nidea\n";
     assert!(text.ends_with(tail), "{text:?}");
 }
 

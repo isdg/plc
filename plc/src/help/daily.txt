@@ -20,4 +20,4 @@ FLAGS
                       or FROM .. TO, as in plc stat.
     -x, --postfix     Stamp a block with TEXT in the day's note.
     -n, --new         With -x, a note of its own instead: DATE+TEXT.md.
-    -t, --tag         Add a [[TAG]] line under the new note's stamp.
+    -t, --tag         Add a @TAG line under the new note's stamp.

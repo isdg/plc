@@ -9,7 +9,7 @@ pub struct NoteArgs {
     /// (e.g. `--postfix review` → `2026-07-14T20.28+review.md`).
     #[arg(short = 'x', long = "postfix", value_name = "TEXT")]
     pub postfix: Option<String>,
-    /// Seed an extra `[[TAG]]` wikilink line into the new note's body (e.g.
+    /// Seed an extra `@TAG` wikilink line into the new note's body (e.g.
     /// `--tag review`). Only under a stamp, so not with
     /// `shot --no-header`.
     #[arg(short = 't', long = "tag", value_name = "TAG")]

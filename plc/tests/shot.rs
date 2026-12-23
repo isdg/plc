@@ -98,10 +98,10 @@ fn a_shot_is_a_block_in_the_daily_or_weekly_note() {
         take(&["-i", "two", "-x", "call", "-t", "pr"]);
         take(&[]);
         take(&[]);
-        let tag = format!("[[{cmd}]]");
+        let tag = format!("@{cmd}");
         let want = [
             "isg <now>", "", &tag, "", "isg <now>", "", "one", "",
-            "call <now>", "", "[[pr]]", "two", "", "isg <now>", "", "",
+            "call <now>", "", "@pr", "two", "", "isg <now>", "", "",
         ];
         assert_eq!(shape(&note), want);
     }
@@ -111,12 +111,12 @@ fn a_shot_is_a_block_in_the_daily_or_weekly_note() {
 fn with_no_note_a_shot_just_creates_it() {
     let cases: [(&[&str], &[&str]); 4] = [
         (&[], &[]),
-        (&["-t", "pr"], &["[[pr]]"]),
+        (&["-t", "pr"], &["@pr"]),
         (&["-i", "one"], &["", "one"]),
         (&["-i", "one", "-x", "call"], &["", "call <now>", "", "one"]),
     ];
     for (n, (args, rest)) in cases.iter().enumerate() {
-        for (flag, tag) in [(None, "[[daily]]"), (Some("-w"), "[[weekly]]")] {
+        for (flag, tag) in [(None, "@daily"), (Some("-w"), "@weekly")] {
             let home = with_rc(&format!("shot-seed-{n}{}", flag.is_some()));
             let args: Vec<&str> =
                 flag.into_iter().chain(args.iter().copied()).collect();
@@ -171,7 +171,7 @@ fn a_shot_file_with_text_has_its_tag() {
     let home = with_rc("shot-file-tag");
     for to in [&["-n"][..], &["-w", "-n"], &["-p", "@notes/inbox"]] {
         let path = shot(&home, &[to, &["-i", "one", "-t", "pr"]].concat());
-        assert_eq!(shape(&path), ["isg <now>", "", "[[pr]]", "one"], "{to:?}");
+        assert_eq!(shape(&path), ["isg <now>", "", "@pr", "one"], "{to:?}");
     }
     let found = ok(&mut home.plc(&["recent", "-t", "pr"]));
     assert_eq!(found.lines().count(), 3, "{found}");
@@ -198,7 +198,7 @@ fn a_shot_file_keeps_both_texts_of_a_minute() {
         let two = [to, &["-i", "two", "-t", "pr"]].concat();
         let path = same_minute(&home, &one, &two);
         let want =
-            ["isg <now>", "", "one", "", "isg <now>", "", "[[pr]]", "two"];
+            ["isg <now>", "", "one", "", "isg <now>", "", "@pr", "two"];
         assert_eq!(shape(&path), want, "{to:?}");
     }
     let one = ["-n", "-x", "call", "-i", "one"];

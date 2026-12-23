@@ -245,7 +245,7 @@ impl Shot {
         NoteOpts::new(self.postfix.clone(), self.tag.clone())
     }
 
-    /// A `[[tag]]` line above the text, as `plc shot -t`.
+    /// A `@tag` line above the text, as `plc shot -t`.
     pub fn tag(mut self, tag: impl Into<String>) -> Shot {
         self.tag = Some(tag.into());
         self

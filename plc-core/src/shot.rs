@@ -138,7 +138,7 @@ fn build_body(
     inline: Option<&str>,
     header: bool,
 ) -> String {
-    let tag = tag.filter(|_| header).map(|tag| format!("[[{tag}]]"));
+    let tag = tag.filter(|_| header).map(crate::at::link);
     let below: Vec<&str> = tag.as_deref().into_iter().chain(inline).collect();
     let below: String = below.iter().map(|l| format!("{l}\n")).collect();
     match (header, below.is_empty()) {
@@ -203,7 +203,7 @@ mod tests {
     fn body_header_and_text() {
         let body = |tag| build_body("isg 2026", tag, Some("note"), true);
         assert_eq!(body(None), "isg 2026\n\nnote\n");
-        assert_eq!(body(Some("pr")), "isg 2026\n\n[[pr]]\nnote\n");
+        assert_eq!(body(Some("pr")), "isg 2026\n\n@pr\nnote\n");
     }
 
     #[test]

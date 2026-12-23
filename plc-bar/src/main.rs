@@ -40,7 +40,7 @@ struct Cli {
     /// Sign the shot TEXT rather than isg.
     #[arg(short = 'x', long = "postfix", value_name = "TEXT")]
     postfix: Option<String>,
-    /// Put a `[[TAG]]` line above the text.
+    /// Put a `@TAG` line above the text.
     #[arg(short = 't', long = "tag", value_name = "TAG")]
     tag: Option<String>,
 }

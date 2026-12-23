@@ -10,7 +10,7 @@ use plc_core::notes;
 use common::{display, fail, ok, Home};
 
 const DIR: &str = "palace/notes/management/daily/2026/11";
-const DAILY: &str = "isg 2026-11-10 08:55:02 +0100\n\n[[daily]]\nplan\n";
+const DAILY: &str = "isg 2026-11-10 08:55:02 +0100\n\n@daily\nplan\n";
 
 fn with_daily(tag: &str) -> Home {
     let home = Home::new(tag);
@@ -55,7 +55,7 @@ fn a_postfix_folds_into_the_daily_note() {
     assert!(stamp.starts_with("code+review 20"), "{stamp}");
     assert!(stamp.ends_with(" *"), "{stamp}");
     assert!(notes::stamp(stamp).is_some(), "{stamp}");
-    assert_eq!(rest, "\n[[pr]]\n");
+    assert_eq!(rest, "\n@pr\n");
 }
 
 #[test]
@@ -80,7 +80,7 @@ fn an_empty_block_is_replaced_and_a_written_one_is_not() {
     daily(&home, &["-x", "r", "-t", "pr"]);
     let added = added(&home);
     assert_eq!(added.matches("\nr 20").count(), 3, "{added}");
-    assert!(added.contains("[[pr]]\nabc\n\nr 20"), "{added}");
+    assert!(added.contains("@pr\nabc\n\nr 20"), "{added}");
 }
 
 #[test]
@@ -112,8 +112,8 @@ fn with_no_daily_note_one_is_seeded_for_the_block() {
         for stamp in [lines[0], lines[4]] {
             assert!(stamp.ends_with(" *"), "{text}");
         }
-        assert_eq!(lines[1..4], ["", "[[daily]]", ""]);
-        assert_eq!(lines[5..], ["", "[[pr]]"]);
+        assert_eq!(lines[1..4], ["", "@daily", ""]);
+        assert_eq!(lines[5..], ["", "@pr"]);
         daily(&home, &["-x", "r", "-t", "pr"]);
         let again = fs::read_to_string(&path).unwrap();
         assert_eq!(again.lines().count(), lines.len(), "{again}");
@@ -132,7 +132,7 @@ fn new_makes_a_note_of_its_own() {
     assert_eq!(daily(&home, &["--new", "-x", "r"]), own);
     let text = fs::read_to_string(&own).unwrap();
     assert!(text.starts_with("isg+r 20"), "{text}");
-    assert!(text.ends_with(" *\n\n[[daily]]\n"), "{text}");
+    assert!(text.ends_with(" *\n\n@daily\n"), "{text}");
     for args in [&["-n", "-x", "r"][..], &["-x", "r"]] {
         assert_eq!(daily(&home, args), own);
     }

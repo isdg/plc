@@ -134,7 +134,7 @@ fn a_shot_into_a_named_note_finds_or_makes_it() {
     let note = PathBuf::from(stdout(&home.jot(None, &["one"])));
     assert_eq!(note, home.0.join("palace/notes/triage/idea.md"));
     let text = fs::read_to_string(&note).unwrap();
-    let head = "\n\n[[00_triage]]\n\nidea\n\njot ";
+    let head = "\n\n@00_triage\n\nidea\n\njot ";
     assert!(text.starts_with("isg 20") && text.contains(head), "{text}");
     assert!(text.ends_with("\n\none\n"), "{text}");
 

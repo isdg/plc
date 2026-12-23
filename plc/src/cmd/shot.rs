@@ -11,7 +11,7 @@
 //! Only a filesystem `-p` does without the vault.
 //!
 //! `-i/--inline TEXT` gives the text inline (in a file, in place of the
-//! `[[shots]]` tag). `--no-header` drops the stamp; the two are independent,
+//! `@shots` tag). `--no-header` drops the stamp; the two are independent,
 //! so `--no-header` alone creates an empty note and `-i … --no-header`
 //! writes just the text.
 
@@ -40,7 +40,7 @@ pub struct ShotArgs {
     #[arg(short = 'n', long = "new")]
     new: bool,
     /// Inline text, written under the stamp; in a file, in place of the
-    /// `[[shots]]` tag.
+    /// `@shots` tag.
     #[arg(short = 'i', long = "inline", value_name = "TEXT")]
     inline: Option<String>,
     /// Make a file with no stamp header: an empty note, or with `-i` just

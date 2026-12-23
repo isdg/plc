@@ -16,7 +16,7 @@ FLAGS
                                     shot's text, for scripts
     -x, --postfix     Only those with +TEXT in their name or stamp; of
                       several words, each, in any order.
-    -t, --tag         Only those with a [[TAG]] line under their stamp.
+    -t, --tag         Only those with a @TAG line under their stamp.
 
 TYPES
 

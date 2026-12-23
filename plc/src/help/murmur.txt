@@ -13,4 +13,4 @@ FLAGS
     -l, --list        List the notes, newest first.
     -n, --new         The name, as a flag: -n rain.
     -x, --postfix     Add +TEXT to the new note's file name: rain+TEXT.md.
-    -t, --tag         Add a [[TAG]] line under the new note's stamp.
+    -t, --tag         Add a @TAG line under the new note's stamp.
