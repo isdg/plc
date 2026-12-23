@@ -207,12 +207,15 @@ pub fn shot_name(stem: &str) -> Option<(NaiveDate, NaiveTime, Option<&str>)> {
 /// line, a blank line, the tags under it but `@shots`, then its text.
 /// `None` when it holds nothing but its own stamp and that tag.
 fn block(text: &str, shot: &Shot) -> Option<String> {
+    // To the minute, which the name holds, and with nothing after it.
+    let synthesized = stamp(shot);
     let own = |line: &str| {
-        notes::stamp(line).is_some_and(|at| {
-            let clock = at.time().format("%H.%M").to_string();
-            at.date_naive() == shot.day
-                && clock == shot.time.format("%H.%M").to_string()
-        })
+        let line = line.trim_end();
+        let line = line.strip_suffix(" *").unwrap_or(line);
+        let minute = &synthesized[..synthesized.len() - ":00 +0000".len()];
+        line.starts_with(minute)
+            && line.len() == synthesized.len()
+            && notes::stamp(line).is_some()
     };
     let mut held = text.lines().peekable();
     held.next_if(|l| own(l));
@@ -221,7 +224,6 @@ fn block(text: &str, shot: &Shot) -> Option<String> {
     }
     let mut lines = text.lines().peekable();
     let first = lines.next_if(|l| notes::stamp(l).is_some());
-    let synthesized = stamp(shot);
     let mut out = vec![first.unwrap_or(&synthesized), ""];
     while let Some(line) = lines.next_if(|l| first.is_some() && header(l)) {
         if !line.trim().is_empty() && !shots_tag(line) {
@@ -370,6 +372,14 @@ mod tests {
             let got = block(&format!("{head}{text}\n"), &shot);
             assert!(got.is_some_and(|b| b.ends_with(text)), "{text}");
         }
+        for line in ["isg 2026-11-10 14:03:11 +0100 call Bob back",
+            "dentist 2026-11-10 14:03:00 +0100"]
+        {
+            let got = block(&format!("{line}\n\n@shots\n"), &shot);
+            assert!(got.is_some_and(|b| b.starts_with(line)), "{line}");
+        }
+        let marked = "isg 2026-11-10 14:03:11 +0100 *\n\n@shots\n";
+        assert_eq!(block(marked, &shot), None);
         let alone = "dentist 2026-11-20 15:00:00 +0100\n";
         let got = block(alone, &shot).unwrap();
         assert!(got.starts_with(alone.trim_end()), "{got}");
