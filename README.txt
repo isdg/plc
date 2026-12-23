@@ -517,7 +517,7 @@ a git pull that writes it. A shot in a daily or weekly note is dated by its
 stamp: any line below the note's header that is only a stamp is one, a -x
 block of plc daily too. A shot that began its note is the note's header, and
 shows as the note. When a note last changed within a minute of a shot in it,
-only the shot is listed.
+only the shot is listed, unless -x or -t leaves that shot out.
 
     -n, --number N   how many to show (default: 10)
     -f, --format     list (default), cut to the terminal's width, or tsv:
