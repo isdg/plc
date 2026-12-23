@@ -659,6 +659,14 @@ To set it up:
 
     > cargo install --path plc-bar && plc plugin enable bar
 
+and in .plcrc, if you like, how the bar looks, in plc voice too:
+
+    bar.style = fx            # or claude, the one above, by default
+
+    ┃ call Anna about the lease
+
+    daily · enter save · shift-enter line · esc cancel
+
   - Tab switches between today's note and this week's, and the status line
     says which.
   - Shift-Enter starts a new line; Alt-Enter and Ctrl-J do too, in a

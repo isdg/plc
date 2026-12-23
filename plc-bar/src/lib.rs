@@ -1,5 +1,5 @@
-//! A bar in place in the terminal: text between two rules, and a status
-//! line below. It is drawn on stderr, so stdout has only what a command
+//! A bar in place in the terminal: a text, and a status line below, in one
+//! of two styles. It is drawn on stderr, so stdout has only what a command
 //! returns.
 
 pub mod input;
@@ -17,12 +17,12 @@ use crossterm::event::{
 };
 use crossterm::style::{Print, StyledContent, Stylize as _};
 use crossterm::{cursor, execute, queue, terminal};
+use plc_plugin::Context;
 use unicode_segmentation::UnicodeSegmentation as _;
 use unicode_width::UnicodeWidthStr as _;
 
-const PROMPT: &str = "> ";
-/// The rows that are not text: two rules, the status and the cursor's.
-const FRAME: usize = 4;
+/// The width of what leads each row of the text, in either style.
+const LEAD: usize = 2;
 
 /// Has xterm, and tmux, which knows no keyboard flags, tell Shift-Enter from
 /// Enter; and the way back.
@@ -32,6 +32,46 @@ const NO_OTHER_KEYS: Print<&str> = Print("\x1b[>4m");
 /// A piece of a line, in one style.
 pub type Span = StyledContent<String>;
 
+/// How the bar looks: `bar.style` in `.plcrc`, for every plugin with one.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Look {
+    /// The text between two rules, the keys at the right.
+    #[default]
+    Claude,
+    /// A line down the left of the text, the keys after the status.
+    Fx,
+}
+
+impl Look {
+    pub fn of(ctx: &Context) -> Result<Look, String> {
+        match ctx.setting_of("bar", "style")?.as_deref() {
+            None | Some("claude") => Ok(Look::Claude),
+            Some("fx") => Ok(Look::Fx),
+            Some(other) => {
+                Err(format!("bar.style: no style {other}: claude or fx"))
+            }
+        }
+    }
+
+    /// What leads row `i` of the text.
+    fn lead(self, i: usize) -> Span {
+        match self {
+            Look::Claude if i == 0 => "> ".to_string().bold(),
+            Look::Claude => " ".repeat(LEAD).stylize(),
+            Look::Fx => "┃ ".to_string().blue(),
+        }
+    }
+
+    /// The lines above the text, and those between it and the status.
+    fn frame(self, width: usize) -> (Vec<Vec<Span>>, Vec<Vec<Span>>) {
+        let rule = || vec![vec!["─".repeat(width).dark_grey()]];
+        match self {
+            Look::Claude => (rule(), rule()),
+            Look::Fx => (vec![], vec![vec![]]),
+        }
+    }
+}
+
 /// All the bar shows at one moment.
 #[derive(Default)]
 pub struct View<'a> {
@@ -40,13 +80,15 @@ pub struct View<'a> {
     pub cursor: Option<usize>,
     /// Shown dim after `text`: a guess, or what to do when there is none.
     pub dim: &'a str,
-    pub status: Vec<Span>,
-    /// Shown dim at the right of the status, where there is room.
-    pub keys: &'a str,
+    /// The parts of the status, which the style sets apart.
+    pub status: Vec<Vec<Span>>,
+    /// Shown dim after the status, as many as there is room for.
+    pub keys: &'a [&'a str],
 }
 
 /// The terminal in raw mode, until dropped.
 pub struct Bar {
+    look: Look,
     shown: bool,
     drawn: Drawn,
 }
@@ -60,10 +102,10 @@ struct Drawn {
 }
 
 impl Bar {
-    pub fn open() -> io::Result<Bar> {
+    pub fn open(look: Look) -> io::Result<Bar> {
         terminal::enable_raw_mode()?;
         let shown = io::stderr().is_terminal();
-        let bar = Bar { shown, drawn: Drawn::default() };
+        let bar = Bar { look, shown, drawn: Drawn::default() };
         if shown {
             // Shift-Enter is plain Enter without the keyboard flags.
             let flags = KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES;
@@ -84,7 +126,7 @@ impl Bar {
         }
         let (width, height) = terminal::size()?;
         let (width, height) = (usize::from(width), usize::from(height));
-        let (lines, at) = lines(view, width, height);
+        let (lines, at) = lines(self.look, view, width, height);
         let mut err = io::stderr().lock();
         queue!(err, terminal::BeginSynchronizedUpdate, cursor::Hide)?;
         self.erase(&mut err, width)?;
@@ -172,7 +214,7 @@ fn cells(n: usize) -> u16 {
 
 /// How wide the text can be in a terminal of `width`.
 fn room(width: usize) -> usize {
-    width.saturating_sub(PROMPT.len()).max(1)
+    width.saturating_sub(LEAD).max(1)
 }
 
 /// The width of the text in this terminal, which decides where it wraps.
@@ -182,27 +224,27 @@ pub fn text_width() -> io::Result<usize> {
 
 /// The lines to draw, and the row and column of the cursor in them.
 fn lines(
+    look: Look,
     view: &View,
     width: usize,
     height: usize,
 ) -> (Vec<Vec<Span>>, Option<(usize, usize)>) {
-    let rule = || vec!["─".repeat(width).dark_grey()];
     let both = !view.text.is_empty() && !view.dim.is_empty();
     let gap = if both { " " } else { "" };
     let text = format!("{}{gap}{}", view.text, view.dim);
     let room = room(width);
     let rows = wrap(&text, room);
     let at = view.cursor.map(|at| place(&text, &rows, at));
-    let tall = height.saturating_sub(FRAME).max(1);
+    let (mut lines, below) = look.frame(width);
+    let above = lines.len();
+    // The status and the row the cursor ends on take one each.
+    let framed = above + below.len() + 2;
+    let tall = height.saturating_sub(framed).max(1);
     // The end of the text, unless the cursor is above it.
     let end = rows.len().saturating_sub(tall);
     let first = at.map_or(end, |(row, _)| end.min(row));
-    let mut lines = vec![rule()];
     for (i, row) in rows.iter().enumerate().skip(first).take(tall) {
-        let mut line = vec![match i {
-            0 => PROMPT.to_string().bold(),
-            _ => " ".repeat(PROMPT.len()).stylize(),
-        }];
+        let mut line = vec![look.lead(i)];
         let shown = &text[row.clone()];
         // Spaces at a wrap hang past the edge, where nobody misses them.
         let shown = match shown.width() > room {
@@ -215,10 +257,11 @@ fn lines(
         line.push(guess.to_string().dim());
         lines.push(line);
     }
-    lines.extend([rule(), status(view, width)]);
+    lines.extend(below);
+    lines.push(status(look, view, width));
     let at = at.map(|(row, column)| {
         let edge = width.saturating_sub(1);
-        (row - first + 1, (column + PROMPT.len()).min(edge))
+        (row - first + above, (column + LEAD).min(edge))
     });
     (lines, at)
 }
@@ -257,16 +300,42 @@ fn place(text: &str, rows: &[Range<usize>], at: usize) -> (usize, usize) {
     (row, text[rows[row].start..at].width())
 }
 
-fn status(view: &View, width: usize) -> Vec<Span> {
-    let mut line = view.status.clone();
-    let taken = width_of(&line) + view.keys.width() + 2;
-    let gap = width.saturating_sub(taken);
-    if !view.keys.is_empty() && gap >= 2 {
-        line.push(format!("{}{}", " ".repeat(gap), view.keys).dim());
+fn status(look: Look, view: &View, width: usize) -> Vec<Span> {
+    let (indent, between) = match look {
+        Look::Claude => ("  ", "   "),
+        Look::Fx => ("", " · "),
+    };
+    let mut line = vec![indent.to_string().stylize()];
+    for (i, part) in view.status.iter().enumerate() {
+        if i > 0 {
+            line.push(between.to_string().dim());
+        }
+        line.extend(part.iter().cloned());
     }
     // One too long would wrap, and the next draw would miss a row.
     while width_of(&line) > width {
         line.pop();
+    }
+    let left = width - width_of(&line);
+    match look {
+        Look::Claude => {
+            let keys = view.keys.join(" · ");
+            let gap = left.saturating_sub(keys.width() + 2);
+            if !keys.is_empty() && gap >= 2 {
+                line.push(format!("{}{keys}", " ".repeat(gap)).dim());
+            }
+        }
+        Look::Fx => {
+            let mut keys = String::new();
+            for key in view.keys {
+                let more = format!("{between}{key}");
+                if keys.width() + more.width() > left {
+                    break;
+                }
+                keys += &more;
+            }
+            line.push(keys.dim());
+        }
     }
     line
 }
@@ -282,8 +351,10 @@ mod tests {
     use super::*;
 
     fn view<'a>(text: &'a str, dim: &'a str) -> View<'a> {
-        let status = vec!["  ●".to_string().red(), " 1:14".to_string().dim()];
-        View { text, dim, status, keys: "enter save", cursor: None }
+        let time = vec!["●".to_string().red(), " 1:14".to_string().dim()];
+        let status = vec![time, vec!["daily".to_string().dim()]];
+        let keys = &["enter save", "esc cancel"];
+        View { text, dim, status, keys, cursor: None }
     }
 
     fn plain(lines: &[Vec<Span>]) -> Vec<String> {
@@ -296,11 +367,11 @@ mod tests {
     #[test]
     fn the_text_is_between_rules_over_the_status() {
         let view = view("позвонить Анне", "завтра");
-        let (lines, at) = lines(&view, 30, 24);
+        let (lines, at) = lines(Look::Claude, &view, 43, 24);
         assert_eq!(at, None);
-        let rule = "─".repeat(30);
-        let status = format!("  ● 1:14{}enter save", " ".repeat(10));
-        let want = [&rule, "> позвонить Анне завтра", &rule, &status];
+        let rule = "─".repeat(43);
+        let status = "  ● 1:14   daily  enter save · esc cancel";
+        let want = [&rule, "> позвонить Анне завтра", &rule, status];
         assert_eq!(plain(&lines), want);
         let dim = |s: &Span| s.style().attributes.has(Attribute::Dim);
         let guess: Vec<_> = lines[1].iter().filter(|s| dim(s)).collect();
@@ -309,10 +380,37 @@ mod tests {
     }
 
     #[test]
+    fn fx_has_a_line_down_the_text_and_no_rules() {
+        let shown = |width, height| {
+            let view = view("one two abcdefghijkl", "end");
+            plain(&lines(Look::Fx, &view, width, height).0)
+        };
+        let status = "● 1:14 · daily · enter save · esc cancel";
+        assert_eq!(shown(40, 24), ["┃ one two abcdefghijkl end", "", status]);
+        // The keys give way from the right, and the text from the top.
+        let status = "● 1:14 · daily · enter save";
+        assert_eq!(shown(39, 24)[2], status);
+        assert_eq!(shown(26, 24)[2], "● 1:14 · daily");
+        assert_eq!(shown(15, 4), ["┃ end", "", "● 1:14 · daily"]);
+    }
+
+    #[test]
+    fn in_fx_the_cursor_is_on_its_row() {
+        let at = |cursor, height| {
+            let text = "1\n2\n3\n4";
+            let view = View { text, cursor: Some(cursor), ..View::default() };
+            lines(Look::Fx, &view, 10, height).1.unwrap()
+        };
+        assert_eq!(at(0, 24), (0, 2));
+        assert_eq!(at(7, 24), (3, 3));
+        assert_eq!(at(7, 5), (1, 3));
+    }
+
+    #[test]
     fn long_text_wraps_and_keeps_its_end_in_view() {
         let shown = |h| {
             let view = view("one two abcdefghijkl", "end");
-            let lines = plain(&lines(&view, 10, h).0);
+            let lines = plain(&lines(Look::Claude, &view, 10, h).0);
             lines[1..lines.len() - 2].to_vec()
         };
         assert_eq!(shown(24), ["> one two ", "  abcdefgh", "  ijkl end"]);
@@ -323,9 +421,11 @@ mod tests {
     #[test]
     fn no_line_is_wider_than_the_terminal() {
         let view = view("слово за словом", "日本語日本語");
-        for width in 4..80 {
-            for line in lines(&view, width, 24).0 {
-                assert!(width_of(&line) <= width, "{width}: {line:?}");
+        for look in [Look::Claude, Look::Fx] {
+            for width in 4..80 {
+                for line in lines(look, &view, width, 24).0 {
+                    assert!(width_of(&line) <= width, "{width}: {line:?}");
+                }
             }
         }
     }
@@ -335,7 +435,7 @@ mod tests {
         let at = |text: &str, cursor, height| {
             let cursor = Some(cursor);
             let view = View { text, cursor, ..View::default() };
-            lines(&view, 10, height).1.unwrap()
+            lines(Look::Claude, &view, 10, height).1.unwrap()
         };
         assert_eq!(at("", 0, 24), (1, 2));
         assert_eq!(at("да", 2, 24), (1, 3));

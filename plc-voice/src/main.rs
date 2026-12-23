@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use chrono::Local;
 use clap::{Args, CommandFactory as _, Parser, Subcommand};
-use plc_bar::{Bar, View};
+use plc_bar::{Bar, Look, View};
 use plc_plugin::{Context, Shot};
 
 use audio::{Ffmpeg, Recording, Temp, RATE};
@@ -127,10 +127,11 @@ fn record(ctx: &Context, shot: Shot, into: &str) -> Result<String, String> {
     if !io::stdin().is_terminal() {
         return Err("rec needs a terminal: Enter stops it".into());
     }
+    let look = Look::of(ctx)?;
     let input = ctx.setting("input")?.unwrap_or(":0".to_string());
     let name = Local::now().format("%Y-%m-%dT%H.%M.%S.wav").to_string();
     let wav = state_dir(ctx)?.join(name);
-    let mut screen = Screen::open(into)?;
+    let mut screen = Screen::open(look, into)?;
     keep(&wav, || {
         let said = screen.listen(engine, &input, &wav);
         screen.bar.clear().map_err(terminal)?;
@@ -147,8 +148,8 @@ struct Screen<'a> {
 }
 
 impl Screen<'_> {
-    fn open(into: &str) -> Result<Screen<'_>, String> {
-        let bar = Bar::open().map_err(terminal)?;
+    fn open(look: Look, into: &str) -> Result<Screen<'_>, String> {
+        let bar = Bar::open(look).map_err(terminal)?;
         Ok(Screen { bar, into, seconds: 0, text: String::new() })
     }
 

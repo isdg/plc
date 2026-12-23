@@ -9,11 +9,11 @@ use clap::Parser;
 use plc_bar::event::{Event, KeyCode, KeyEventKind};
 use plc_bar::input::{Asked, Input};
 use plc_bar::style::Stylize as _;
-use plc_bar::{Bar, Span, View};
+use plc_bar::{Bar, Look, View};
 use plc_plugin::{Context, Shot};
 
-const KEYS: &str = "enter save · shift-enter line · esc cancel";
-const AGAIN: &str = "  esc again to discard the text";
+const KEYS: [&str; 3] = ["enter save", "shift-enter line", "esc cancel"];
+const AGAIN: &str = "esc again to discard the text";
 /// How long to wait for a key; the bar only changes on one.
 const WAIT: Duration = Duration::from_secs(3600);
 
@@ -68,10 +68,11 @@ fn main() -> ExitCode {
 /// found before it is.
 fn take(ctx: &Context, mut cli: Cli) -> Result<String, String> {
     ctx.check(&cli.shot())?;
+    let look = Look::of(ctx)?;
     if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
         return Err("needs a terminal; plc shot -i TEXT does not".into());
     }
-    let mut bar = Bar::open().map_err(terminal)?;
+    let mut bar = Bar::open(look).map_err(terminal)?;
     let text = typed(&mut bar, &mut cli).map_err(terminal)?;
     bar.clear().map_err(terminal)?;
     drop(bar);
@@ -90,13 +91,13 @@ fn typed(bar: &mut Bar, cli: &mut Cli) -> io::Result<Option<String>> {
     loop {
         let status = match leaving {
             true => vec![AGAIN.to_string().yellow()],
-            false => vec![dim(" ", &cli.label())],
+            false => vec![cli.label().dim()],
         };
         bar.draw(&View {
             text: input.text(),
             cursor: Some(input.cursor()),
-            status,
-            keys: if leaving { "" } else { KEYS },
+            status: vec![status],
+            keys: if leaving { &[] } else { &KEYS },
             ..View::default()
         })?;
         let Some(event) = bar.event(WAIT)? else { continue };
@@ -116,10 +117,6 @@ fn typed(bar: &mut Bar, cli: &mut Cli) -> io::Result<Option<String>> {
 fn is_tab(event: &Event) -> bool {
     matches!(event, Event::Key(key)
         if key.code == KeyCode::Tab && key.kind == KeyEventKind::Press)
-}
-
-fn dim(what: &str, into: &str) -> Span {
-    format!("{what} {into}").dim()
 }
 
 fn terminal(e: io::Error) -> String {

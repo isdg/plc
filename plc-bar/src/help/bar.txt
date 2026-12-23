@@ -16,6 +16,12 @@ FLAGS
     -h, --help        This page.
     -V, --version     Print the version.
 
+SETTINGS
+
+    bar.style         How the bar looks, that of plc voice too: claude, the
+                      text between two rules (default), or fx, a line down
+                      its left. It goes in .plcrc, as key = value.
+
 KEYS
 
     enter             Save the shot.

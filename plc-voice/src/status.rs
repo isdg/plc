@@ -36,10 +36,12 @@ impl Key {
 
 impl Stage {
     /// The keys that do something now.
-    pub fn keys(self) -> &'static str {
+    pub fn keys(self) -> &'static [&'static str] {
         match self {
-            Stage::Opening | Stage::Recording => "enter save · esc cancel",
-            _ => "",
+            Stage::Opening | Stage::Recording => {
+                &["enter save", "esc cancel"]
+            }
+            Stage::Transcribing => &[],
         }
     }
 }
@@ -51,24 +53,18 @@ pub fn line(
     seconds: usize,
     levels: &[f32],
     into: &str,
-) -> Vec<Span> {
-    let time = format!(" {}:{:02}", seconds / 60, seconds % 60);
-    let plain = |s: String| s.stylize();
-    let mark = |s: &str| format!("  {s}");
+) -> Vec<Vec<Span>> {
+    let time = format!(" {}:{:02}", seconds / 60, seconds % 60).stylize();
+    let say = |s: &str| vec![s.to_string().dim()];
     match stage {
-        Stage::Opening => {
-            vec![mark("◌ opening the microphone…").dim()]
+        Stage::Opening => vec![say("◌ opening the microphone…")],
+        Stage::Recording => {
+            let level = format!(" {}", meter(levels)).green();
+            vec![vec!["●".to_string().red(), time, level], say(into)]
         }
-        Stage::Recording => vec![
-            mark("●").red(),
-            plain(time),
-            format!("  {}", meter(levels)).green(),
-            format!("   {}", into).dim(),
-        ],
         Stage::Transcribing => vec![
-            mark("◌").yellow(),
-            plain(time),
-            "  transcribing the whole recording…".to_string().dim(),
+            vec!["◌".to_string().yellow(), time],
+            say("transcribing the whole recording…"),
         ],
     }
 }
@@ -87,11 +83,13 @@ mod tests {
 
     #[test]
     fn a_recording_shows_its_time_level_and_note() {
-        let says = |stage| -> String {
-            let line = line(stage, 74, &[0.0, 0.5, 1.0], "daily · voice");
-            line.iter().map(|s| s.content().as_str()).collect()
+        let into = "daily · voice";
+        let parts = line(Stage::Recording, 74, &[0.0, 0.5, 1.0], into);
+        let says = |part: &Vec<Span>| -> String {
+            part.iter().map(|s| s.content().as_str()).collect()
         };
-        assert_eq!(says(Stage::Recording), "  ● 1:14  ▁▅█   daily · voice");
+        let says: Vec<_> = parts.iter().map(says).collect();
+        assert_eq!(says, ["● 1:14 ▁▅█", into]);
     }
 
     #[test]

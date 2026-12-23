@@ -146,8 +146,17 @@ impl Context {
     /// The plugin's own setting `key`, `<name>.<key> = …` in `.plcrc`, as
     /// written. A path in it may need [`expand_tilde`].
     pub fn setting(&self, key: &str) -> Result<Option<String>, String> {
+        self.setting_of(&self.name, key)
+    }
+
+    /// The setting `key` of another `plugin`, for what the two share.
+    pub fn setting_of(
+        &self,
+        plugin: &str,
+        key: &str,
+    ) -> Result<Option<String>, String> {
         let rc = Rc::read(&rc::path()?)?;
-        Ok(rc.plugins.get(&format!("{}.{key}", self.name)).cloned())
+        Ok(rc.plugins.get(&format!("{plugin}.{key}")).cloned())
     }
 
     /// The dir for what the plugin keeps on this machine for the vault, not
