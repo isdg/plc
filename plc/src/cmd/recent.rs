@@ -16,6 +16,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::cmd::{fold, isg, murmur, todo};
 use crate::config::Palace;
+use crate::note::NoteOpts;
 
 /// How long after a shot its note's mtime still stands for taking it.
 const SAME: TimeDelta = TimeDelta::minutes(1);
@@ -40,6 +41,12 @@ pub struct RecentArgs {
         default_value_t = Format::List
     )]
     format: Format,
+    /// Only those with this postfix: `work` for `2026-12-23+work`.
+    #[arg(short = 'x', long, value_name = "TEXT")]
+    postfix: Option<String>,
+    /// Only those with a `[[TAG]]` line under their stamp.
+    #[arg(short = 't', long, value_name = "TAG")]
+    tag: Option<String>,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -113,18 +120,20 @@ struct Block {
     at: DateTime<FixedOffset>,
     name: String,
     text: String,
+    tags: Vec<String>,
     line: usize,
 }
 
 pub fn run(palace: &Palace, args: RecentArgs) -> Result<String, String> {
     let err = |e: String| format!("plc recent: {e}");
+    let marks = NoteOpts::new(args.postfix, args.tag).map_err(err)?;
     let root = palace.root();
     let triage = rc::path()
         .and_then(|path| Rc::read(&path))
         .and_then(|rc| rc.notes_dir(|| Ok(root.to_path_buf())))
         .map_err(err)?;
     let mut found: Vec<Entry> = notes::walk(root)
-        .flat_map(|path| entries(root, &triage, path))
+        .flat_map(|path| entries(root, &triage, &marks, path))
         .collect();
     found.sort_by(|a, b| {
         (b.at, &a.path, b.line).cmp(&(a.at, &b.path, a.line))
@@ -136,26 +145,39 @@ pub fn run(palace: &Palace, args: RecentArgs) -> Result<String, String> {
     })
 }
 
-/// The note at `path` and the shots in it. The note itself is left out when
-/// a shot was its last change. One that can't be read has no entry.
-fn entries(root: &Path, triage: &Path, path: PathBuf) -> Vec<Entry> {
+/// The note at `path` and the shots in it, those `marks` fits. The note
+/// itself is left out when one of these shots was its last change. One that
+/// can't be read has no entry.
+fn entries(
+    root: &Path,
+    triage: &Path,
+    marks: &NoteOpts,
+    path: PathBuf,
+) -> Vec<Entry> {
     let Ok(modified) = fs::metadata(&path).and_then(|m| m.modified()) else {
         return Vec::new();
     };
     let (kind, name) = classify(root, triage, &path);
-    let read = |path: &Path| {
-        let bytes = fs::read(path).unwrap_or_default();
+    let takes_shots = kind.shot().is_some();
+    let held = if takes_shots || kind.is_shot() || marks.has_tag() {
+        let bytes = fs::read(&path).unwrap_or_default();
         String::from_utf8_lossy(&bytes).into_owned()
-    };
-    let text = if kind.is_shot() {
-        first_text(read(&path).lines().skip_while(|l| is_stamp(l)))
     } else {
         String::new()
     };
-    let blocks = match kind.shot() {
-        Some(_) => blocks(&read(&path)),
-        None => Vec::new(),
+    let text = if kind.is_shot() {
+        first_text(held.lines().skip_while(|l| is_stamp(l)))
+    } else {
+        String::new()
     };
+    let mut lines = held.lines().peekable();
+    lines.next_if(|l| notes::stamp(l).is_some());
+    let mut tags = tags(lines);
+    let mut blocks = blocks(&held);
+    if !takes_shots {
+        tags.extend(blocks.drain(..).flat_map(|b| b.tags));
+    }
+    blocks.retain(|b| marks.fits(&b.name, &b.tags));
     let at = DateTime::<Local>::from(modified);
     let by_shot = blocks.iter().any(|b| is_same(modified, b.at));
     let mut found: Vec<Entry> = blocks
@@ -169,7 +191,8 @@ fn entries(root: &Path, triage: &Path, path: PathBuf) -> Vec<Entry> {
             line: b.line,
         })
         .collect();
-    if !by_shot {
+    let stem = notes::stem(&path).unwrap_or_default();
+    if !by_shot && marks.fits(stem, &tags) {
         found.push(Entry { at, kind, name, text, path, line: 1 });
     }
     found
@@ -224,11 +247,13 @@ fn blocks(text: &str) -> Vec<Block> {
         .filter(|(_, line)| is_stamp(line))
         .filter_map(|(i, line)| {
             let at = notes::stamp(line)?;
-            let body = lines[i + 1..].iter().copied();
+            let below = lines[i + 1..].iter().copied();
+            let body = below.take_while(|l| !is_stamp(l));
             Some(Block {
                 at,
                 name: shot_name(line, at),
-                text: first_text(body.take_while(|l| !is_stamp(l))),
+                text: first_text(body.clone()),
+                tags: tags(body),
                 line: i + 1,
             })
         })
@@ -251,6 +276,15 @@ fn shot_name(line: &str, at: DateTime<FixedOffset>) -> String {
         _ => format!("+{sign}"),
     };
     format!("{}{postfix}", at.format("%Y-%m-%dT%H.%M"))
+}
+
+/// The tags `lines` open with, each alone on its line, blank ones between.
+fn tags<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<String> {
+    lines
+        .filter(|l| !l.trim().is_empty())
+        .map_while(lone_link)
+        .map(str::to_string)
+        .collect()
 }
 
 /// The first of `lines` with text of its own, not a lone `[[tag]]`.
@@ -370,6 +404,12 @@ mod tests {
         ];
         let want = want.map(|(n, t, l)| (n.to_string(), t.to_string(), l));
         assert_eq!(got, want);
+    }
+
+    #[test]
+    fn tags_end_at_the_first_text() {
+        let lines = ["", "[[daily]]", " ", "[[a|b]]", "text", "[[late]]"];
+        assert_eq!(tags(lines.into_iter()), ["daily", "a|b"]);
     }
 
     #[test]

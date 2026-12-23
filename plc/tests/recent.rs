@@ -114,6 +114,52 @@ fn triage_is_where_add_puts_notes() {
 }
 
 #[test]
+fn a_postfix_or_a_tag_keeps_only_what_has_it() {
+    let home = with_vault("recent-marks");
+    let daily = format!(
+        "{}\n\n[[daily]]\n[[home]]\n\n{}\n\n[[work]]\ncall back\n\n\
+         {}\n\nlease\n",
+        stamp("2026-12-23 08:00"),
+        stamp("2026-12-23 11:42").replace("isg", "isg+a+b"),
+        stamp("2026-12-23 12:00"),
+    );
+    let rel = format!("{DAY}/2026-12-23.md");
+    note(&home, &rel, &daily, "2026-12-23 12:00");
+    let own = format!("{}\n\n[[daily]]\n", stamp("2026-12-22 08:00"));
+    let rel = format!("{DAY}/2026-12-22+b.md");
+    note(&home, &rel, &own, "2026-12-22 08:00");
+    let project = "palace/notes/a+b/plc.md";
+    note(&home, project, "[[Work]]\n\nx [[home]]\n", "2026-12-21 20:15");
+    let file = format!(
+        "{0}\n\none\n\n{0}\n\n[[work]]\ntwo\n",
+        stamp("2026-12-20 09:00"),
+    );
+    let rel = format!("{DAY}/2026-12-20T09.00.md");
+    note(&home, &rel, &file, "2026-12-20 09:00");
+
+    let shot = "2026-12-23 11:42  sd  2026-12-23T11.42+a+b  call back";
+    let day = "2026-12-23 12:00  dl  2026-12-23";
+    let own = "2026-12-22 08:00  dl  2026-12-22+b";
+    let project = "2026-12-21 20:15  --  a+b/plc";
+    let file = "2026-12-20 09:00  sd  2026-12-20T09.00";
+    let recent = |args: &[&str]| {
+        ok(&mut home.plc(&[&["recent"], args].concat()))
+    };
+    assert_eq!(recent(&["-x", "b"]), [shot, own].join("\n"));
+    assert_eq!(recent(&["-x", "b a"]), shot);
+    assert_eq!(recent(&["-x", "b", "-n", "1"]), shot);
+    assert_eq!(recent(&["--postfix", "none"]), "");
+    // The untagged shot at 12:00 was the day's last change, yet it shows.
+    assert_eq!(recent(&["-t", "daily"]), [day, own].join("\n"));
+    assert_eq!(recent(&["-t", "home"]), day);
+    let file = format!("{file}{}  one", " ".repeat(4));
+    assert_eq!(recent(&["-t", "work"]), [shot, project, &file].join("\n"));
+    assert_eq!(recent(&["-x", "b", "--tag", "daily"]), own);
+    let blank = fail(&mut home.plc(&["recent", "-x", " "]));
+    assert_eq!(blank, "plc recent: --postfix must not be blank");
+}
+
+#[test]
 fn an_empty_vault_lists_nothing() {
     let home = with_vault("recent-empty");
     assert_eq!(ok(&mut home.plc(&["recent"])), "");

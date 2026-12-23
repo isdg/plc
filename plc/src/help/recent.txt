@@ -5,6 +5,7 @@ List the notes changed and the shots taken last, newest first.
 
     > plc recent                # the last 10
     > plc recent -n 30
+    > plc recent -x work        # the last 10 with +work
 
 FLAGS
 
@@ -13,6 +14,9 @@ FLAGS
                         list        a row each, cut to the terminal (default)
                         tsv         time, type, name, path, line and the
                                     shot's text, for scripts
+    -x, --postfix     Only those with +TEXT in their name or stamp; of
+                      several words, each, in any order.
+    -t, --tag         Only those with a [[TAG]] line under their stamp.
 
 TYPES
 

@@ -491,7 +491,7 @@ error:
 PLC RECENT
 -------------------------------------------------------------------------------
 
-Usage: plc recent [-n N] [-f list|tsv]
+Usage: plc recent [-n N] [-f list|tsv] [-x TEXT] [-t TAG]
 
 The notes changed and the shots taken last, newest first, each with when,
 its type and its name; a shot's first line of text follows:
@@ -523,6 +523,18 @@ only the shot is listed.
     -f, --format     list (default), cut to the terminal's width, or tsv:
                      time, type, name, path, the line it starts on and a
                      shot's text, empty for a note, for scripts
+    -x, --postfix    only those plc daily -x TEXT, plc shot -x TEXT and the
+                     like made: +TEXT in a note's file name or a shot's
+                     stamp; -x "a b" asks for both, in any order
+    -t, --tag        only those with a [[TAG]] line under their stamp, or
+                     at the top of a note with none
+
+-x and -t filter before -n counts, and match whole names, in any case. With
+both, an entry has to have both. A shot and the note it is in are matched
+apart, each by its own postfix and tags:
+
+    > plc recent -x work -n 5   # the last 5 with +work
+    > plc recent -t daily       # daily notes, without their shots
 
 -------------------------------------------------------------------------------
 PLC LEDGER

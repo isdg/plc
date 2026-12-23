@@ -20,7 +20,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use chrono::Local;
 use crate::vault::Palace;
-use crate::{fold_name, notes};
+use crate::{fold_name, normalize_target, notes};
 
 /// Default stamp prefix — the author's handle, used by every note type except
 /// `isg` notes (which lead with their own index, e.g. `isg20`).
@@ -58,6 +58,26 @@ impl NoteOpts {
     pub fn is_ledger(&self) -> bool {
         let postfix = self.postfix.as_deref();
         postfix.is_some_and(|p| p == "ledger" || p.ends_with("+ledger"))
+    }
+
+    /// Whether these hold a tag, so [`NoteOpts::mark`] looks at a note's.
+    pub fn has_tag(&self) -> bool {
+        self.tag.is_some()
+    }
+
+    /// Whether a note named `stem`, under `tags`, has what these add: each
+    /// `+` part of the postfix, in any order, and the tag, as links match.
+    pub fn fits(&self, stem: &str, tags: &[String]) -> bool {
+        let stem = fold_name(stem);
+        let parts: Vec<&str> = stem.split('+').skip(1).collect();
+        let postfixed = self.postfix.as_deref().is_none_or(|postfix| {
+            fold_name(postfix).split('+').all(|p| parts.contains(&p))
+        });
+        let tagged = self.tag.as_deref().is_none_or(|tag| {
+            let tag = normalize_target(tag);
+            tags.iter().any(|t| normalize_target(t) == tag)
+        });
+        postfixed && tagged
     }
 
     /// The stamp line leading a seeded note: `<prefix> <local datetime>`,
@@ -515,6 +535,27 @@ mod tests {
 
     fn postfix(raw: &str) -> Result<Option<String>, String> {
         validate_postfix(Some(raw.to_string()))
+    }
+
+    #[test]
+    fn a_note_is_marked_by_its_postfix_and_tag() {
+        let marks = |postfix: Option<&str>, tag: Option<&str>, stem| {
+            let own = |s: &str| s.to_string();
+            let opts = NoteOpts::new(postfix.map(own), tag.map(own));
+            let tags = ["daily", "Дом|home"].map(own);
+            opts.unwrap().fits(stem, &tags)
+        };
+        assert!(marks(None, None, "a"));
+        assert!(marks(Some("call"), None, "2026-12-23+work+Call"));
+        assert!(marks(Some("call work"), None, "2026-12-23+work+call"));
+        assert!(!marks(Some("call home"), None, "2026-12-23+work+call"));
+        assert!(!marks(Some("wor"), None, "2026-12-23+work"));
+        assert!(!marks(Some("work"), None, "work"));
+        assert!(marks(None, Some("дом"), "a"));
+        assert!(!marks(None, Some("home"), "a"));
+        assert!(marks(Some("x"), Some("daily"), "a+x"));
+        assert!(!marks(Some("x"), Some("daily"), "a"));
+        assert!(!marks(Some("x"), Some("work"), "a+x"));
     }
 
     #[test]
