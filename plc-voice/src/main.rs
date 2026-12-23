@@ -109,9 +109,15 @@ fn named(name: &str) -> Result<&str, String> {
         None => name.contains('/'),
     };
     if recording && path.is_file() {
-        return Err(format!("{name} is a file: plc voice -f '{name}'"));
+        return Err(format!("{name} is a file: {}", again(path)));
     }
     Ok(name)
+}
+
+/// The command that transcribes `recording`, to paste in a shell.
+fn again(recording: &Path) -> String {
+    let path = recording.display().to_string().replace('\'', r"'\''");
+    format!("plc voice -f '{path}'")
 }
 
 fn main() -> ExitCode {
@@ -264,7 +270,7 @@ where
     if result.is_ok() {
         let _ = fs::remove_file(wav);
     } else if wav.exists() {
-        let again = format!("plc voice -f '{}'", wav.display());
+        let again = again(wav);
         return result.map_err(|e| format!("{e}\nIt is kept: {again}"));
     }
     result
@@ -312,6 +318,12 @@ mod tests {
         have.sort();
         assert_eq!(have, want);
         assert!(HELP.lines().all(|l| l.chars().count() <= 80));
+    }
+
+    #[test]
+    fn a_quote_in_a_path_can_be_pasted() {
+        let again = again(Path::new("it's.m4a"));
+        assert_eq!(again, r"plc voice -f 'it'\''s.m4a'");
     }
 
     #[test]
