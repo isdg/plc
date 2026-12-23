@@ -80,7 +80,7 @@ fn a_new_note_is_a_file_beside_the_dated_one() {
 #[test]
 fn a_name_is_no_recording_and_picks_the_note_alone() {
     let home = Home::new("name");
-    for file in ["memo.m4a", "memo", "lease"] {
+    for file in ["memo.m4a", "memo", "lease", " a.m4a", "b.m4a "] {
         home.write(file, "sound");
     }
     let here = |name: &str| {
@@ -93,6 +93,10 @@ fn a_name_is_no_recording_and_picks_the_note_alone() {
         let name = name.trim();
         let want = format!("voice: {name} is a file: plc voice -f '{name}'");
         assert_eq!(err, want);
+    }
+    for name in [" a.m4a", "b.m4a "] {
+        let want = format!("voice: {name} is a file: plc voice -f '{name}'");
+        assert_eq!(fail(here(name)), want);
     }
     for flag in ["-w", "-n"] {
         let out = pipe(home.voice(&["lease", flag]), b"x");

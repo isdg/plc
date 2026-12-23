@@ -99,19 +99,26 @@ impl Cli {
     }
 }
 
-/// The note's `name`, unless it is a recording's, meant for `-f`. A file
-/// with no extension may well share a note's name, but not when it is a path.
+/// The note's `name`, unless it is a recording's, meant for `-f`.
 fn named(name: &str) -> Result<&str, String> {
-    let name = name.trim();
+    let trimmed = name.trim();
+    match [name, trimmed].into_iter().find(|name| is_recording(name)) {
+        Some(file) => {
+            Err(format!("{file} is a file: {}", again(Path::new(file))))
+        }
+        None => Ok(trimmed),
+    }
+}
+
+/// Whether `name` is a file here that is no note's. One with no extension
+/// may well share a note's name, but not when it is a path.
+fn is_recording(name: &str) -> bool {
     let path = Path::new(name);
-    let recording = match path.extension() {
+    let foreign = match path.extension() {
         Some(extension) => extension != "md",
         None => name.contains('/'),
     };
-    if recording && path.is_file() {
-        return Err(format!("{name} is a file: {}", again(path)));
-    }
-    Ok(name)
+    foreign && path.is_file()
 }
 
 /// The command that transcribes `recording`, to paste in a shell.
