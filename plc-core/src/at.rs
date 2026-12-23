@@ -172,7 +172,8 @@ fn code_spans(content: &str) -> Vec<Range<usize>> {
     let mut fence: Option<(&str, usize)> = None;
     let mut start = 0;
     for line in content.split_inclusive('\n') {
-        let body = line.trim();
+        let quote = |c: char| c == '>' || c.is_whitespace();
+        let body = line.trim_start_matches(quote).trim_end();
         let mark = fence_mark(body);
         match fence {
             Some((open, from)) => {
@@ -237,9 +238,12 @@ pub struct Bared {
 
 /// Rewrite the `[[link]]`s of `content` as `@name`, dropping an alias, and a
 /// heading or block that can't stand bare. A link stays when it would not
-/// read back as the same name. Ledger entries' heads are `plc ledger fmt`'s.
+/// read back as the same name, or is none: an unclosed `[[` that swallowed
+/// prose, a citation's `[[1]](url)`, a shell test, YAML front matter. Ledger
+/// entries' heads are `plc ledger fmt`'s.
 pub fn to_bare(content: &str) -> Bared {
     let code = code_spans(content);
+    let matter = front_matter(content);
     let mut out = Bared::default();
     let mut at = 0;
     for link in links(content) {
@@ -257,7 +261,19 @@ pub fn to_bare(content: &str) -> Bared {
         let reads = |s: &&str| {
             fits(s) && name_len(&format!("{s}{near}")) == s.len()
         };
-        let free = opens(&content[..start]) && !holds(&code, start);
+        let before = &content[..start];
+        // A quote inside a word would run on into the new link.
+        let quoted = before.strip_suffix('\'').is_none_or(|b| {
+            b.is_empty() || b.ends_with(char::is_whitespace)
+        });
+        let plain = !link.inner.contains(['\n', '[', '`'])
+            && !link.inner.contains("||")
+            && !after.starts_with(['(', '[']);
+        let free = plain
+            && quoted
+            && start >= matter
+            && opens(before)
+            && !holds(&code, start);
         let new = [full, name].into_iter().find(reads).filter(|_| free);
         let Some(new) = new else {
             out.kept.push(link.inner.to_string());
@@ -273,6 +289,22 @@ pub fn to_bare(content: &str) -> Bared {
     }
     out.text.push_str(&content[at..]);
     out
+}
+
+/// Where `content`'s YAML front matter ends, 0 when it has none.
+fn front_matter(content: &str) -> usize {
+    let mut lines = content.split_inclusive('\n');
+    let mut end = match lines.next() {
+        Some(first) if first.trim_end() == "---" => first.len(),
+        _ => return 0,
+    };
+    for line in lines {
+        end += line.len();
+        if line.trim_end() == "---" {
+            return end;
+        }
+    }
+    0
 }
 
 #[cfg(test)]
@@ -328,6 +360,24 @@ mod tests {
         let lost = [("a|b c", "a"), ("a#Two words", "a")];
         assert_eq!(got.lost, lost.map(|(a, b)| (a.into(), b.into())));
         assert_eq!(to_bare(&got.text).count, 0);
+    }
+
+    #[test]
+    fn to_bare_leaves_what_is_no_plain_link() {
+        for text in [
+            "Open [[a|the plan\n\nCall him.\n\nThen see [[b]] now.",
+            "[[a#open\n\ntext [[b]]",
+            "See [[1]](https://x.com/p.pdf), [[2]][src]",
+            "---\nup: [[a]]\n---\n",
+            "if [[ foo || bar ]]; then",
+            "[[a|`x]]*[[a]]`",
+            "> ```\n> [[a]]\n> ```",
+            "@d'[[a]]",
+        ] {
+            assert_eq!(to_bare(text).text, text);
+        }
+        assert_eq!(to_bare("---\na\n---\n[[b]]").text, "---\na\n---\n@b");
+        assert_eq!(to_bare("'[[a]]'").text, "'@a'");
     }
 
     #[test]
