@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, FixedOffset, Local, NaiveDate};
 
+use crate::lone_link;
 use crate::notes::{self, TIMESTAMP_FMT};
 
 /// The notes of the vault at `root` with their bytes by day, leaving out
@@ -121,9 +122,7 @@ fn stamp_line(
 }
 
 fn seeded(line: &str) -> bool {
-    let line = line.trim();
-    let link = line.starts_with("[[") && line.ends_with("]]");
-    line.is_empty() || (link && line.matches("[[").count() == 1)
+    line.trim().is_empty() || lone_link(line).is_some()
 }
 
 /// Whether `line` holds the name a note was created under: its file `stem`,

@@ -107,6 +107,12 @@ impl<'a> Iterator for Links<'a> {
     }
 }
 
+/// The inner text of the link that is all `line` holds, as a tag's line is.
+pub fn lone_link(line: &str) -> Option<&str> {
+    let inner = line.trim().strip_prefix("[[")?.strip_suffix("]]")?;
+    (!inner.contains("[[")).then_some(inner)
+}
+
 /// Rename the targets of `content`'s links: `rename` gets each target's name
 /// as written (compare it with [`fold_name`]) and may return a new one,
 /// which replaces it, keeping any path, `|alias`, `#heading` or `^block`.
@@ -155,6 +161,14 @@ pub fn scan_content(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lone_link_is_all_its_line_holds() {
+        assert_eq!(lone_link(" [[a b|c]] "), Some("a b|c"));
+        for line in ["", "[[a]] [[b]]", "see [[a]]", "[[a]].", "[[a"] {
+            assert_eq!(lone_link(line), None, "{line}");
+        }
+    }
 
     #[test]
     fn normalize_plain() {

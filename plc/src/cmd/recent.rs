@@ -11,7 +11,7 @@ use chrono::{DateTime, FixedOffset, Local, TimeDelta};
 use clap::{Args, ValueEnum};
 use plc_core::note::SIGNATURE;
 use plc_core::rc::{self, Rc};
-use plc_core::{dated, notes};
+use plc_core::{dated, lone_link, notes};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::cmd::{fold, isg, murmur, todo};
@@ -255,12 +255,9 @@ fn shot_name(line: &str, at: DateTime<FixedOffset>) -> String {
 
 /// The first of `lines` with text of its own, not a lone `[[tag]]`.
 fn first_text<'a>(lines: impl Iterator<Item = &'a str>) -> String {
-    let tag = |l: &str| {
-        l.starts_with("[[")
-            && l.ends_with("]]")
-            && l.matches("[[").count() == 1
-    };
-    let mut texts = lines.map(str::trim).filter(|l| !l.is_empty() && !tag(l));
+    let mut texts = lines
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && lone_link(l).is_none());
     texts.next().unwrap_or_default().to_string()
 }
 
