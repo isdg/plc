@@ -94,7 +94,7 @@ fn fmt_check_fails_when_files_would_change() {
     let args = ["add", "5", "-a", "cash", "-c", "food", "-n"];
     let path = ok(&mut home.ledger(&args)).split_whitespace().next().unwrap().to_string();
     let text = std::fs::read_to_string(&path).unwrap();
-    std::fs::write(&path, text.replace("  @[[cash]]", "   @[[cash]]")).unwrap();
+    std::fs::write(&path, text.replace("  @cash", "   @cash")).unwrap();
     let err = fail(&mut home.ledger(&["fmt", "--check"]));
     assert!(err.contains("would reformat"), "{err}");
     ok(&mut home.ledger(&["fmt"]));
@@ -107,7 +107,7 @@ fn doctor_reports_unformatted_ledgers() {
     let args = ["add", "5", "-a", "cash", "-c", "food", "-n"];
     let path = ok(&mut home.ledger(&args)).split_whitespace().next().unwrap().to_string();
     let text = std::fs::read_to_string(&path).unwrap();
-    std::fs::write(&path, text.replace("  @[[cash]]", "   @[[cash]]")).unwrap();
+    std::fs::write(&path, text.replace("  @cash", "   @cash")).unwrap();
     let doctor = |args: &[&str]| {
         ok(home.ledger(args).env(API_ENV, doctor_api()))
     };
@@ -165,7 +165,7 @@ fn check_mark_records_current_balances_once_books_pass() {
     add(&["30", "atm", "-a", "cash", "--to", "bnp", "-d", "2026-07-03"]);
     add(&["30", "back", "-a", "bnp", "--to", "cash", "-d", "2026-07-04"]);
     let out = ok(&mut home.ledger(&["check", "--mark"]));
-    assert!(out.contains("@[[cash]] = 90.00 EUR"), "{out}");
+    assert!(out.contains("@cash = 90.00 EUR"), "{out}");
     assert!(!out.contains("bnp"), "a zero balance is not marked: {out}");
     assert!(ok(&mut home.ledger(&["check"])).contains("1 balance assertion(s) OK"));
 

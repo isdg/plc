@@ -1,7 +1,7 @@
 //! `plc ledger` — plain-text ledger tracking, kept beside your daily notes.
 //!
 //! Transactions live in a per-day ledger file next to the daily note but marked
-//! by a `+ledger` filename postfix and tagged `[[ledger]]`:
+//! by a `+ledger` filename postfix and tagged `@ledger`:
 //!
 //! ```text
 //! notes/management/daily/2026/07/2026-07-19+ledger.md
@@ -11,11 +11,11 @@
 //! one shot (seeding the header first if the file is new). A transaction line is:
 //!
 //! ```text
-//! $ <±amount> [CUR]  @[[account]]  (#[[category]] | > @[[account2]])  [memo…]
+//! $ <±amount> [CUR]  @account  (#category | > @account2)  [memo…]
 //! ```
 //!
-//! `-` is an expense (outflow), `+` income (inflow), and `> @[[dest]]` a transfer;
-//! accounts/categories stay `[[wikilinks]]` so the link/orphans engine still sees
+//! `-` is an expense (outflow), `+` income (inflow), and `> @dest` a transfer;
+//! accounts/categories are links, so the link/orphans engine still sees
 //! them. See `plc_ledger` for the full grammar. Bare `plc ledger` just seeds
 //! and prints today's ledger path so you can open it by hand.
 
@@ -1629,11 +1629,11 @@ pub fn doctor(palace: &Palace, fix: bool) -> Result<String, String> {
     }
 
     // Ledgers not in canonical form — e.g. old redundant zero-amount assertions
-    // that `fmt` rewrites to the clean `@[[acct]] = X` checkpoint line.
+    // that `fmt` rewrites to the clean `@acct = X` checkpoint line.
     if !ledger::fmt(&root, &cur, true)?.contains("already formatted") {
         fixable += 1;
         findings.push(
-            "  ! some ledgers aren't canonically formatted (e.g. old zero-amount assertions)"
+            "  ! some ledgers aren't canonically formatted (e.g. old `[[ ]]` names)"
                 .to_string(),
         );
         findings.push("      clean them: plc ledger fmt".to_string());
@@ -1991,12 +1991,12 @@ fn at_local(naive: chrono::NaiveDateTime) -> Option<DateTime<FixedOffset>> {
     }
 }
 
-/// A validated `[[wikilink]]` value in the normalized form the file stores.
+/// A validated link name in the normalized form the file stores.
 fn link_name(label: &str, raw: &str) -> Result<String, String> {
     clean_link(label, raw).map(|n| normalize_name(&n))
 }
 
-/// Validate a value destined for a `[[wikilink]]`: non-blank and free of the
+/// Validate a value destined for a link: non-blank and free of the
 /// brackets/newline that would break the link (mirrors the global `--tag` check).
 fn clean_link(label: &str, raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
@@ -2173,17 +2173,17 @@ mod tests {
         let recs = vec![
             LogRecord {
                 path: "a/b+ledger.md".into(),
-                entry: "$ -4.50 EUR  @[[cash]] #[[coffee]]\n    coffee".into(),
+                entry: "$ -4.50 EUR  @cash #coffee\n    coffee".into(),
             },
             LogRecord {
                 path: "a/c+ledger.md".into(),
-                entry: "$ -11.00 EUR  @[[revolut]] #[[food/out]]".into(),
+                entry: "$ -11.00 EUR  @revolut #food/out".into(),
             },
         ];
         assert_eq!(
             render_log(&recs),
-            "==== a/b+ledger.md\n$ -4.50 EUR  @[[cash]] #[[coffee]]\n    coffee\n\
-             ==== a/c+ledger.md\n$ -11.00 EUR  @[[revolut]] #[[food/out]]\n"
+            "==== a/b+ledger.md\n$ -4.50 EUR  @cash #coffee\n    coffee\n\
+             ==== a/c+ledger.md\n$ -11.00 EUR  @revolut #food/out\n"
         );
     }
 

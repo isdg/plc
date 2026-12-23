@@ -1,7 +1,7 @@
 PLC LEDGER FMT
 ==============
 
-Reformat every ledger in place: spacing and wrapping.
+Reformat every ledger in place: spacing, wrapping, and @[[name]] as @name.
 
     > plc ledger fmt
 

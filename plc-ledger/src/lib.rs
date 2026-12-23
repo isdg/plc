@@ -1,10 +1,10 @@
 //! Plain-text transaction parsing and formatting — the ledger data contract.
 //!
-//! A ledger is an ordinary palace note (header + `[[ledger]]` tag) whose body
+//! A ledger is an ordinary palace note (header + `@ledger` tag) whose body
 //! carries transaction lines. A transaction line has the shape:
 //!
 //! ```text
-//! $ <±amount> [CUR]  @[[account]]  (#[[category]] | > @[[account2]])  [memo…]
+//! $ <±amount> [CUR]  @account  (#category | > @account2)  [memo…]
 //! ```
 //!
 //!   * A leading `$` (then whitespace) marks the line as a transaction; any
@@ -15,10 +15,12 @@
 //!   * `CUR` is an optional ISO-ish code (2–5 uppercase letters); when omitted the
 //!     caller's default currency is used. Reports subtotal per currency — there is
 //!     no FX conversion in a text vault.
-//!   * `@[[account]]` names the account and `#[[category]]` the category (role
-//!     sigils, so order does not matter). Both stay `[[wikilinks]]`, so the
-//!     existing link/orphans engine still sees `account`/`category` as targets.
-//!   * `> @[[account2]]` marks a transfer: the amount moves from `account` to
+//!   * `@account` names the account and `#category` the category. Both are
+//!     links, so the graph and orphans see `account`/`category` as targets.
+//!   * `@[[account]]`, `#[[category]]` and `~[[tag]]`, the older form, still
+//!     parse, and hold a name that can't stand bare. An entry whose account
+//!     is bracketed takes no bare `#` or `~`: there they are memo.
+//!   * `> @account2` marks a transfer: the amount moves from `account` to
 //!     `account2` and there is no category.
 //!   * Anything after the structured part is a free-text payee/memo.
 //!
@@ -32,6 +34,7 @@ use std::path::Path;
 
 use chrono::{DateTime, Datelike, FixedOffset, NaiveDate};
 use plc_core::ascii_lower;
+use plc_core::at::fits_ledger;
 use plc_core::calendar::last_day_of_month;
 use plc_core::notes::TIMESTAMP_FMT;
 use plc_core::settings::normalize_name;
@@ -285,7 +288,7 @@ pub enum Kind {
     /// Movement of `amount` from `account` to the destination account.
     Transfer,
     /// A balance checkpoint: asserts `account`'s balance (held in `assert`) with
-    /// no money movement — no amount, no category. Rendered `@[[account]] = X CUR`.
+    /// no money movement — no amount, no category. Rendered `@account = X CUR`.
     Assertion,
 }
 
@@ -313,7 +316,7 @@ pub struct Transaction {
     pub date: Option<DateTime<FixedOffset>>,
     /// Reconciliation state (`*`/`!`/none).
     pub state: State,
-    /// Cross-cutting project/event tags (`~[[japan-trip/work]]`); a grouping
+    /// Cross-cutting project/event tags (`~japan-trip/work`); a grouping
     /// attribute, not a money leg — excluded from the balance.
     pub projects: Vec<String>,
     /// Split legs: `(category, magnitude)` pairs distributing one payment across
@@ -326,6 +329,8 @@ pub struct Transaction {
 /// Render a transaction as its canonical line (always two decimal places).
 pub fn format_line(t: &Transaction) -> String {
     let signed = signed_amount(t);
+    let bare = fits_ledger(&t.account);
+    let account = sigil_link('@', &t.account, bare);
     let mut line = String::from("$ ");
     if let Some(id) = &t.id {
         line.push_str(&format!("^{id} "));
@@ -341,12 +346,18 @@ pub fn format_line(t: &Transaction) -> String {
     }
     if matches!(t.kind, Kind::Assertion) {
         // A pure checkpoint: just the account (no amount / category).
-        line.push_str(&format!("@[[{}]]", t.account));
+        line.push_str(&account);
     } else {
-        line.push_str(&format!("{signed} {}  @[[{}]]", t.currency, t.account));
+        line.push_str(&format!("{signed} {}  {account}", t.currency));
         match (t.kind, &t.other) {
-            (Kind::Transfer, Some(dest)) => line.push_str(&format!(" > @[[{dest}]]")),
-            (_, Some(cat)) => line.push_str(&format!(" #[[{cat}]]")),
+            (Kind::Transfer, Some(dest)) => {
+                line.push_str(" > ");
+                line.push_str(&sigil_link('@', dest, bare));
+            }
+            (_, Some(cat)) => {
+                line.push(' ');
+                line.push_str(&sigil_link('#', cat, bare));
+            }
             (_, None) => {}
         }
     }
@@ -355,12 +366,23 @@ pub fn format_line(t: &Transaction) -> String {
         line.push_str(&format!(" = {sign}{} {}", format_amount(a), t.currency));
     }
     for p in &t.projects {
-        line.push_str(&format!(" ~[[{p}]]"));
+        line.push(' ');
+        line.push_str(&sigil_link('~', p, bare));
     }
     if !t.memo.is_empty() {
         line.push_str(&format!("  {}", t.memo));
     }
     line
+}
+
+/// `name` after its `sigil`, bracketed when it can't stand bare or `bare`,
+/// whether its entry's account does, is false.
+fn sigil_link(sigil: char, name: &str, bare: bool) -> String {
+    if bare && fits_ledger(name) {
+        format!("{sigil}{name}")
+    } else {
+        format!("{sigil}[[{name}]]")
+    }
 }
 
 /// Render a transaction for the ledger file. The `$` head line carries the whole
@@ -423,7 +445,7 @@ fn to_hex(bytes: &[u8]) -> String {
 
 /// Render a split transaction as a block: a head line carrying the (signed)
 /// total on its `@account` — with the `~` tags trailing the account, as in a
-/// simple entry — then one `#[[category]] ±amount` posting line per split leg
+/// simple entry — then one `#category ±amount` posting line per split leg
 /// (signed like the total), then the wrapped memo.
 fn format_split(t: &Transaction) -> String {
     // Head: the total on the account, tags trailing it; no category/split/memo.
@@ -436,8 +458,10 @@ fn format_split(t: &Transaction) -> String {
     };
     let sign = if matches!(t.kind, Kind::Income) { "+" } else { "-" };
     let mut lines = vec![format_line(&head)];
+    let bare = fits_ledger(&t.account);
     for (cat, amt) in &t.split {
-        lines.push(format!("    #[[{cat}]]  {sign}{} {}", format_amount(*amt), t.currency));
+        let cat = sigil_link('#', cat, bare);
+        lines.push(format!("    {cat}  {sign}{} {}", format_amount(*amt), t.currency));
     }
     wrap_into(&mut lines, t.memo.split_whitespace().map(str::to_string));
     lines.join("\n")
@@ -467,10 +491,10 @@ fn wrap_into(lines: &mut Vec<String>, tokens: impl Iterator<Item = String>) {
 }
 
 /// A memo line opening with a token the parser reads as structure (a `$` head,
-/// `=` assertion, `#[[` leg, `~[[` tag) or with the escape itself gets a `\`,
+/// `=` assertion, `#` leg, `~` tag) or with the escape itself gets a `\`,
 /// which [`parse_spans`] strips again.
 fn escape_memo_start(tok: &str) -> String {
-    let structural = ["$", "=", "#[[", "~[[", "\\"];
+    let structural = ["$", "=", "#", "~", "\\"];
     if structural.iter().any(|p| tok.starts_with(p)) {
         format!("\\{tok}")
     } else {
@@ -482,6 +506,7 @@ fn escape_memo_start(tok: &str) -> String {
 /// transaction line (prose, blank, missing `$`/amount/account, malformed amount).
 /// `default_currency` is used when the line carries no explicit code.
 pub fn parse_line(line: &str, default_currency: &str) -> Option<Transaction> {
+    let bare = is_bare_entry(line);
     let mut rest = line.trim_start().strip_prefix('$')?;
     // The `$` must be a standalone sigil, not the first char of some `$word`.
     if !rest.starts_with(|c: char| c.is_whitespace()) {
@@ -512,11 +537,11 @@ pub fn parse_line(line: &str, default_currency: &str) -> Option<Transaction> {
         }
     }
 
-    // Assertion-only line: `@[[account]] = <±balance> [CUR]` — no amount, no
+    // Assertion-only line: `@account = <±balance> [CUR]` — no amount, no
     // category. Recognized by the account coming right after the state (a normal
     // line has an amount there first).
-    if rest.trim_start().starts_with("@[[") {
-        return parse_assertion(rest, default_currency, id, date, state);
+    if rest.trim_start().starts_with('@') {
+        return parse_assertion(rest, default_currency, id, date, state, bare);
     }
 
     let (amount_tok, rest) = next_token(rest)?;
@@ -529,14 +554,14 @@ pub fn parse_line(line: &str, default_currency: &str) -> Option<Transaction> {
     };
 
     // The account is mandatory; a line without one is not a transaction.
-    let (acct_raw, rest) = take_sigil_link(rest, '@')?;
+    let (acct_raw, rest) = take_sigil_link(rest, '@', bare)?;
     let account = normalize_name(acct_raw);
 
     let rest = rest.trim_start();
     let (kind, other, mut rest) = if let Some(after_gt) = rest.strip_prefix('>') {
-        let (dest_raw, after) = take_sigil_link(after_gt, '@')?;
+        let (dest_raw, after) = take_sigil_link(after_gt, '@', bare)?;
         (Kind::Transfer, Some(normalize_name(dest_raw)), after)
-    } else if let Some((cat_raw, after)) = take_sigil_link(rest, '#') {
+    } else if let Some((cat_raw, after)) = take_sigil_link(rest, '#', bare) {
         let kind = if neg { Kind::Expense } else { Kind::Income };
         (kind, Some(normalize_name(cat_raw)), after)
     } else {
@@ -558,21 +583,21 @@ pub fn parse_line(line: &str, default_currency: &str) -> Option<Transaction> {
         }
     }
 
-    // Zero or more `~[[tag]]` project tags sit between the account section and
+    // Zero or more `~tag` project tags sit between the account section and
     // the memo. (On a block head line there are none — they arrive on the
     // continuation lines handled by `parse_entries`.)
     let mut projects = Vec::new();
-    while let Some(after) = take_project(rest.trim_start(), &mut projects) {
+    while let Some(after) = take_project(rest.trim_start(), bare, &mut projects) {
         rest = after;
     }
 
     let memo = rest.trim().to_string();
-    let split = Vec::new(); // populated from `#[[cat]] amount` continuation lines
+    let split = Vec::new(); // populated from `#cat amount` continuation lines
     Some(Transaction { id, amount, currency, kind, account, other, assert, date, state, projects, split, memo })
 }
 
 /// Parse an assertion-only line body (already past `$`/id/timestamp/state):
-/// `@[[account]] = <±balance> [CUR]  [~tags] [memo]`. The `= balance` is
+/// `@account = <±balance> [CUR]  [~tags] [memo]`. The `= balance` is
 /// mandatory — without it there is no assertion and the line is not a checkpoint.
 fn parse_assertion(
     rest: &str,
@@ -580,8 +605,9 @@ fn parse_assertion(
     id: Option<String>,
     date: Option<DateTime<FixedOffset>>,
     state: State,
+    bare: bool,
 ) -> Option<Transaction> {
-    let (acct_raw, rest) = take_sigil_link(rest, '@')?;
+    let (acct_raw, rest) = take_sigil_link(rest, '@', bare)?;
     let account = normalize_name(acct_raw);
     let after_eq = rest.trim_start().strip_prefix('=')?;
     let (bal_tok, after) = next_token(after_eq)?;
@@ -592,7 +618,7 @@ fn parse_assertion(
         _ => (default_currency.to_string(), after),
     };
     let mut projects = Vec::new();
-    while let Some(after) = take_project(rest.trim_start(), &mut projects) {
+    while let Some(after) = take_project(rest.trim_start(), bare, &mut projects) {
         rest = after;
     }
     let memo = rest.trim().to_string();
@@ -612,13 +638,14 @@ fn parse_assertion(
     })
 }
 
-/// If `s` begins with a `~[[tag]]`, push its normalized tag onto `projects` and
+/// If `s` begins with a `~tag`, push its normalized tag onto `projects` and
 /// return the remainder; else `None`.
-fn take_project<'a>(s: &'a str, projects: &mut Vec<String>) -> Option<&'a str> {
-    if !s.starts_with("~[[") {
-        return None;
-    }
-    let (tag_raw, after) = take_sigil_link(s, '~')?;
+fn take_project<'a>(
+    s: &'a str,
+    bare: bool,
+    projects: &mut Vec<String>,
+) -> Option<&'a str> {
+    let (tag_raw, after) = take_sigil_link(s, '~', bare)?;
     projects.push(normalize_name(tag_raw));
     Some(after)
 }
@@ -650,13 +677,14 @@ fn parse_spans(content: &str, default_currency: &str) -> Vec<Span> {
             i += 1;
             continue;
         };
+        let bare = is_bare_entry(lines[i]);
         let start = i;
         i += 1;
         let mut memo_parts: Vec<String> = Vec::new();
         if !txn.memo.is_empty() {
             memo_parts.push(std::mem::take(&mut txn.memo));
         }
-        // Absorb continuation lines (`#[[cat]] amount` split legs, `~[[tag]]`s,
+        // Absorb continuation lines (`#cat amount` split legs, `~tag`s,
         // then memo) until a blank line or the next `$` transaction.
         while i < lines.len()
             && !lines[i].trim().is_empty()
@@ -678,9 +706,9 @@ fn parse_spans(content: &str, default_currency: &str) -> Vec<Span> {
                     }
                 }
             }
-            // Category continuation: `#[[cat]] amount` (a split leg) or a bare
-            // `#[[cat]]` (the single category of an overflow-wrapped expense).
-            if let Some((cat_raw, after)) = take_split_leg(line) {
+            // Category continuation: `#cat amount` (a split leg) or a lone
+            // `#cat` (the single category of an overflow-wrapped expense).
+            if let Some((cat_raw, after)) = take_split_leg(line, bare) {
                 match next_token(after).and_then(|(tok, _)| parse_amount(tok)) {
                     Some((_, mag)) => txn.split.push((normalize_name(cat_raw), mag)),
                     None => txn.other = Some(normalize_name(cat_raw)),
@@ -689,7 +717,7 @@ fn parse_spans(content: &str, default_currency: &str) -> Vec<Span> {
                 continue;
             }
             let mut rest = line;
-            while let Some(after) = take_project(rest.trim_start(), &mut txn.projects) {
+            while let Some(after) = take_project(rest.trim_start(), bare, &mut txn.projects) {
                 rest = after;
             }
             let m = rest.trim();
@@ -762,19 +790,19 @@ fn write_atomic(path: &Path, content: &str) -> Result<(), String> {
     })
 }
 
-/// A split-leg continuation `#[[cat]] amount`: return the raw category and the
-/// remainder (the amount), or `None` if the line isn't a `#[[…]]` posting.
-fn take_split_leg(line: &str) -> Option<(&str, &str)> {
-    if !line.starts_with("#[[") {
-        return None;
-    }
-    take_sigil_link(line, '#')
+/// A split-leg continuation `#cat amount`: return the raw category and the
+/// remainder (the amount), or `None` if the line isn't a posting. A bare
+/// `#word` before anything but an amount is memo.
+fn take_split_leg(line: &str, bare: bool) -> Option<(&str, &str)> {
+    let (cat, after) = take_sigil_link(line, '#', bare)?;
+    let posts = next_token(after).is_none_or(|(t, _)| parse_amount(t).is_some());
+    (posts || line.starts_with("#[[")).then_some((cat, after))
 }
 
 /// If `s` begins with a full timestamp (`date time ±offset`, three
 /// whitespace-separated tokens in [`TIMESTAMP_FMT`]), parse and consume it,
 /// returning the instant and the remainder. Otherwise `None` (no consumption) —
-/// so a normal `-4.50 EUR @[[…]]` head is left untouched.
+/// so a normal `-4.50 EUR @…` head is left untouched.
 fn take_timestamp(s: &str) -> Option<(DateTime<FixedOffset>, &str)> {
     let (d, r1) = next_token(s)?;
     let (t, r2) = next_token(r1)?;
@@ -888,13 +916,24 @@ fn describe(t: &Transaction) -> String {
     }
 }
 
+/// Whether an entry's head `line` has its account bare, as `@name`.
+fn is_bare_entry(line: &str) -> bool {
+    line.split_whitespace()
+        .find(|t| t.starts_with('@'))
+        .is_some_and(|t| !t.starts_with("@[["))
+}
+
 /// Consume a `<sigil>[[inner]]` token at the start of `s` (after trimming
-/// leading whitespace). Returns the **raw** inner text and the remaining string,
-/// or `None` if the sigil/brackets are not there. Callers normalize (`@`/`#`
+/// leading whitespace), or `<sigil>name` if its entry is `bare`. Returns the **raw** inner text and the remaining string,
+/// or `None` if there is none. Callers normalize (`@`/`#`
 /// all via `normalize_name`).
-fn take_sigil_link(s: &str, sigil: char) -> Option<(&str, &str)> {
-    let s = s.trim_start();
-    let inner_and_rest = s.strip_prefix(sigil)?.strip_prefix("[[")?;
+fn take_sigil_link(s: &str, sigil: char, bare: bool) -> Option<(&str, &str)> {
+    let s = s.trim_start().strip_prefix(sigil)?;
+    let Some(inner_and_rest) = s.strip_prefix("[[") else {
+        let end = s.find(char::is_whitespace).unwrap_or(s.len());
+        let (name, rest) = s.split_at(end);
+        return (bare && fits_ledger(name)).then_some((name, rest));
+    };
     let end = inner_and_rest.find("]]")?;
     Some((&inner_and_rest[..end], &inner_and_rest[end + 2..]))
 }
@@ -1480,7 +1519,7 @@ fn chrono_key(item: &Dated) -> (Option<NaiveDate>, Option<DateTime<FixedOffset>>
     (item.0, item.1.date)
 }
 
-/// Verify every balance assertion (`… @[[acct]] = X`) across all ledgers: replay
+/// Verify every balance assertion (`… @acct = X`) across all ledgers: replay
 /// transactions in time order, tracking each `@` account's running balance per
 /// currency, and check that the asserted balance matches after the asserting
 /// transaction. Lines opening with `$` that do not parse also fail. `Ok` with a
@@ -1562,7 +1601,7 @@ pub fn balances_at(root: &Path, default_currency: &str, at: DateTime<FixedOffset
 }
 
 /// Lines that open with the `$` sigil but do not parse as a transaction (a
-/// typo'd amount or currency, a missing `[[ ]]`): read as prose, their money
+/// typo'd amount or currency, a missing `@`): read as prose, their money
 /// would silently drop out of every total.
 fn unparsed_lines(root: &Path, default_currency: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -1931,7 +1970,7 @@ mod tests {
     #[test]
     fn round_trip_expense() {
         let t = expense();
-        assert_eq!(format_line(&t), "$ -4.50 EUR  @[[cash]] #[[coffee]]  Blue Bottle");
+        assert_eq!(format_line(&t), "$ -4.50 EUR  @cash #coffee  Blue Bottle");
         assert_eq!(parse_line(&format_line(&t), EUR).as_ref(), Some(&t));
     }
 
@@ -1951,7 +1990,7 @@ mod tests {
             split: Vec::new(),
             memo: "July pay".into(),
         };
-        assert_eq!(format_line(&t), "$ +2400.00 EUR  @[[checking]] #[[salary]]  July pay");
+        assert_eq!(format_line(&t), "$ +2400.00 EUR  @checking #salary  July pay");
         assert_eq!(parse_line(&format_line(&t), EUR).as_ref(), Some(&t));
     }
 
@@ -1971,7 +2010,7 @@ mod tests {
             split: Vec::new(),
             memo: "ATM".into(),
         };
-        assert_eq!(format_line(&t), "$ 200.00 EUR  @[[checking]] > @[[cash]]  ATM");
+        assert_eq!(format_line(&t), "$ 200.00 EUR  @checking > @cash  ATM");
         assert_eq!(parse_line(&format_line(&t), EUR).as_ref(), Some(&t));
     }
 
@@ -1991,7 +2030,7 @@ mod tests {
             split: Vec::new(),
             memo: String::new(),
         };
-        assert_eq!(format_line(&t), "$ -10.00 EUR  @[[cash]]");
+        assert_eq!(format_line(&t), "$ -10.00 EUR  @cash");
         assert_eq!(parse_line(&format_line(&t), EUR).as_ref(), Some(&t));
     }
 
@@ -2044,7 +2083,7 @@ mod tests {
 
     #[test]
     fn custom_currency_kept() {
-        let t = parse_line("$ -12.00 USD  @[[card]] #[[software]]  JetBrains", EUR).unwrap();
+        let t = parse_line("$ -12.00 USD  @card #software  JetBrains", EUR).unwrap();
         assert_eq!(t.currency, "USD");
         assert_eq!(t.amount, 1200);
         assert_eq!(t.kind, Kind::Expense);
@@ -2052,7 +2091,7 @@ mod tests {
 
     #[test]
     fn default_currency_used_when_omitted() {
-        let t = parse_line("$ -4.50 @[[cash]] #[[coffee]]", EUR).unwrap();
+        let t = parse_line("$ -4.50 @cash #coffee", EUR).unwrap();
         assert_eq!(t.currency, "EUR");
         assert_eq!(t.other.as_deref(), Some("coffee"));
         assert_eq!(t.memo, "");
@@ -2060,13 +2099,13 @@ mod tests {
 
     #[test]
     fn one_decimal_and_integer_amounts() {
-        assert_eq!(parse_line("$ -4.5 @[[cash]]", EUR).unwrap().amount, 450);
-        assert_eq!(parse_line("$ +7 @[[cash]]", EUR).unwrap().amount, 700);
+        assert_eq!(parse_line("$ -4.5 @cash", EUR).unwrap().amount, 450);
+        assert_eq!(parse_line("$ +7 @cash", EUR).unwrap().amount, 700);
     }
 
     #[test]
     fn positive_without_sign_is_income() {
-        assert_eq!(parse_line("$ 7 @[[cash]]", EUR).unwrap().kind, Kind::Income);
+        assert_eq!(parse_line("$ 7 @cash", EUR).unwrap().kind, Kind::Income);
     }
 
     #[test]
@@ -2078,7 +2117,7 @@ mod tests {
 
     #[test]
     fn leading_whitespace_tolerated() {
-        assert!(parse_line("    $ -4.50 @[[cash]]", EUR).is_some());
+        assert!(parse_line("    $ -4.50 @cash", EUR).is_some());
     }
 
     #[test]
@@ -2091,14 +2130,14 @@ mod tests {
     #[test]
     fn missing_account_rejected() {
         assert!(parse_line("$ -4.50 EUR", EUR).is_none());
-        assert!(parse_line("$ -4.50 #[[coffee]]", EUR).is_none());
+        assert!(parse_line("$ -4.50 #coffee", EUR).is_none());
     }
 
     #[test]
     fn malformed_amount_rejected() {
-        assert!(parse_line("$ abc @[[cash]]", EUR).is_none());
-        assert!(parse_line("$ 4.500 @[[cash]]", EUR).is_none()); // >2 decimals
-        assert!(parse_line("$ . @[[cash]]", EUR).is_none());
+        assert!(parse_line("$ abc @cash", EUR).is_none());
+        assert!(parse_line("$ 4.500 @cash", EUR).is_none()); // >2 decimals
+        assert!(parse_line("$ . @cash", EUR).is_none());
     }
 
     #[test]
@@ -2119,7 +2158,7 @@ mod tests {
         };
         assert_eq!(
             format_line(&t),
-            "$ 2026-07-18 09:30:00 +0200 * -4.50 EUR  @[[cash]] #[[coffee]]  Blue Bottle"
+            "$ 2026-07-18 09:30:00 +0200 * -4.50 EUR  @cash #coffee  Blue Bottle"
         );
         assert_eq!(parse_line(&format_line(&t), EUR).as_ref(), Some(&t));
     }
@@ -2130,7 +2169,7 @@ mod tests {
         let t = Transaction { id: Some("a1b2c3d4e5f6".into()), ..expense() };
         assert_eq!(
             format_line(&t),
-            "$ ^a1b2c3d4e5f6 -4.50 EUR  @[[cash]] #[[coffee]]  Blue Bottle"
+            "$ ^a1b2c3d4e5f6 -4.50 EUR  @cash #coffee  Blue Bottle"
         );
         assert_eq!(parse_line(&format_line(&t), EUR).as_ref(), Some(&t));
     }
@@ -2153,31 +2192,31 @@ mod tests {
     #[test]
     fn legacy_line_has_no_id_and_reprints_identically() {
         // A line without a `^id` parses to id: None and reprints byte-identically.
-        let t = parse_line("$ -4.50 EUR  @[[cash]] #[[coffee]]  Blue Bottle", EUR).unwrap();
+        let t = parse_line("$ -4.50 EUR  @cash #coffee  Blue Bottle", EUR).unwrap();
         assert_eq!(t.id, None);
-        assert_eq!(format_line(&t), "$ -4.50 EUR  @[[cash]] #[[coffee]]  Blue Bottle");
+        assert_eq!(format_line(&t), "$ -4.50 EUR  @cash #coffee  Blue Bottle");
         // A stray caret in a memo is not mistaken for an id.
-        let t = parse_line("$ -4.50 @[[cash]] #[[coffee]]  cost ^ up", EUR).unwrap();
+        let t = parse_line("$ -4.50 @cash #coffee  cost ^ up", EUR).unwrap();
         assert_eq!(t.id, None);
         assert_eq!(t.memo, "cost ^ up");
     }
 
     #[test]
     fn pending_marker_round_trips() {
-        let t = parse_line("$ ! -4.50 @[[cash]] #[[coffee]]", EUR).unwrap();
+        let t = parse_line("$ ! -4.50 @cash #coffee", EUR).unwrap();
         assert_eq!(t.state, State::Pending);
         assert_eq!(t.date, None);
-        assert_eq!(format_line(&t), "$ ! -4.50 EUR  @[[cash]] #[[coffee]]");
+        assert_eq!(format_line(&t), "$ ! -4.50 EUR  @cash #coffee");
     }
 
     #[test]
     fn no_date_no_state_is_backward_compatible() {
         // Existing lines (no date/state) parse to None/Uncleared and reprint
         // byte-identically — nothing before the amount.
-        let t = parse_line("$ -4.50 EUR  @[[cash]] #[[coffee]]  Blue Bottle", EUR).unwrap();
+        let t = parse_line("$ -4.50 EUR  @cash #coffee  Blue Bottle", EUR).unwrap();
         assert_eq!(t.date, None);
         assert_eq!(t.state, State::Uncleared);
-        assert_eq!(format_line(&t), "$ -4.50 EUR  @[[cash]] #[[coffee]]  Blue Bottle");
+        assert_eq!(format_line(&t), "$ -4.50 EUR  @cash #coffee  Blue Bottle");
     }
 
     #[test]
@@ -2188,7 +2227,7 @@ mod tests {
         fs::create_dir_all(&sub).unwrap();
         fs::write(
             sub.join("2026-07-19+ledger.md"),
-            "isg\n\n[[ledger]]\n\n$ * -4.50 EUR @[[cash]] #[[coffee]]\n$ -9.00 EUR @[[cash]] #[[lunch]]\n",
+            "isg\n\n@ledger\n\n$ * -4.50 EUR @cash #coffee\n$ -9.00 EUR @cash #lunch\n",
         )
         .unwrap();
 
@@ -2219,19 +2258,19 @@ mod tests {
         let dir = ledger_dir(
             "finfmt",
             "2026-07-19+ledger.md",
-            "isg 2026-07-19 10:00:00 +0200\n\n[[ledger]]\n\n\
-             $ -11.00 EUR   @[[revolut]] #[[food/out]]   takos\n\
-             $ -2.20 EUR @[[cash]] #[[savings]]  cash balance\n",
+            "isg 2026-07-19 10:00:00 +0200\n\n@ledger\n\n\
+             $ -11.00 EUR   @revolut #food/out   takos\n\
+             $ -2.20 EUR @cash #savings  cash balance\n",
         );
         let file = dir.join("2026/07/2026-07-19+ledger.md");
 
         let out = fmt(&dir, EUR, false).unwrap();
         assert!(out.contains("reformatted"), "{out}");
         let after = fs::read_to_string(&file).unwrap();
-        assert!(after.contains("[[ledger]]"), "header dropped: {after}");
+        assert!(after.contains("@ledger"), "header dropped: {after}");
         // Memo dropped to its own indented line; account + category stay on head.
-        assert!(after.contains("@[[revolut]] #[[food/out]]\n    takos"), "{after}");
-        assert!(after.contains("@[[cash]] #[[savings]]\n    cash balance"), "{after}");
+        assert!(after.contains("@revolut #food/out\n    takos"), "{after}");
+        assert!(after.contains("@cash #savings\n    cash balance"), "{after}");
         // Transactions survive the round-trip unchanged.
         assert_eq!(parse_entries(&after, EUR).len(), 2);
 
@@ -2247,12 +2286,12 @@ mod tests {
     fn memo_that_looks_like_syntax_round_trips() {
         let filler = "word ".repeat(14);
         let memos = [
-            "$ 500 @[[cash]] #[[x]] fake".to_string(),
+            "$ 500 @cash #x fake".to_string(),
             "= 5 guests".to_string(),
-            "#[[rent]] was split".to_string(),
-            "~[[trip]] souvenirs".to_string(),
+            "#rent was split".to_string(),
+            "~trip souvenirs".to_string(),
             r"\ leading backslash".to_string(),
-            format!("{filler}= 5 guests {filler}#[[rent]] and $ 9 @[[cash]]"),
+            format!("{filler}= 5 guests {filler}#rent and $ 9 @cash"),
         ];
         for memo in memos {
             let mut t = expense();
@@ -2270,11 +2309,11 @@ mod tests {
     #[test]
     fn rewrites_keep_prose_directives_and_untouched_entries() {
         let prose = "A paragraph of prose.\naccount bank";
-        let messy = "$ ^bbb000000000 -2.00 EUR   @[[cash]]  #[[coffee]]";
+        let messy = "$ ^bbb000000000 -2.00 EUR   @cash  #coffee";
         let body = format!(
-            "isg 2026-07-19 10:00:00 +0200\n\n[[ledger]]\n\n\
-             $ ^aaa000000000 -1.00 EUR  @[[cash]] #[[tea]]\n\n{prose}\n\n\
-             {messy}\n$ -3.00 EUR  @[[cash]] #[[lunch]]\n"
+            "isg 2026-07-19 10:00:00 +0200\n\n@ledger\n\n\
+             $ ^aaa000000000 -1.00 EUR  @cash #tea\n\n{prose}\n\n\
+             {messy}\n$ -3.00 EUR  @cash #lunch\n"
         );
         let dir = ledger_dir("finprose", "2026-07-19+ledger.md", &body);
         let file = dir.join("2026/07/2026-07-19+ledger.md");
@@ -2293,8 +2332,8 @@ mod tests {
         fmt(&dir, EUR, false).unwrap();
         let after = read();
         assert!(after.contains(prose), "{after}");
-        assert!(after.contains("-1.50 EUR  @[[cash]] #[[tea]]"), "{after}");
-        assert!(after.contains("#[[food]]") && !after.contains("coffee"), "{after}");
+        assert!(after.contains("-1.50 EUR  @cash #tea"), "{after}");
+        assert!(after.contains("#food") && !after.contains("coffee"), "{after}");
         assert_eq!(parse_entries(&after, EUR).len(), 2);
         fs::remove_dir_all(&dir).ok();
     }
@@ -2306,8 +2345,8 @@ mod tests {
         let dir = ledger_dir(
             "finfmtid",
             "2026-07-19+ledger.md",
-            "isg 2026-07-19 10:00:00 +0200\n\n[[ledger]]\n\n\
-             $ ^a1b2c3d4e5f6 -4.50 EUR   @[[cash]] #[[coffee]]   latte\n",
+            "isg 2026-07-19 10:00:00 +0200\n\n@ledger\n\n\
+             $ ^a1b2c3d4e5f6 -4.50 EUR   @cash #coffee   latte\n",
         );
         let file = dir.join("2026/07/2026-07-19+ledger.md");
         fmt(&dir, EUR, false).unwrap();
@@ -2324,10 +2363,10 @@ mod tests {
         let dir = ledger_dir(
             "finbackfill",
             "2026-07-19+ledger.md",
-            "isg 2026-07-19 10:00:00 +0200\n\n[[ledger]]\n\n\
-             $ ^deadbeef0001 -1.00 EUR  @[[cash]] #[[tea]]\n\
-             $ -4.50 EUR  @[[cash]] #[[coffee]]\n\
-             $ -9.00 EUR  @[[cash]] #[[lunch]]\n",
+            "isg 2026-07-19 10:00:00 +0200\n\n@ledger\n\n\
+             $ ^deadbeef0001 -1.00 EUR  @cash #tea\n\
+             $ -4.50 EUR  @cash #coffee\n\
+             $ -9.00 EUR  @cash #lunch\n",
         );
         let file = dir.join("2026/07/2026-07-19+ledger.md");
 
@@ -2358,11 +2397,11 @@ mod tests {
         assert_eq!(second, unique_txn_id(&t, &taken), "deterministic");
         assert_eq!(unique_txn_id(&t, &HashSet::new()), first);
 
-        let line = "$ -4.50 EUR  @[[cash]] #[[coffee]]\n";
+        let line = "$ -4.50 EUR  @cash #coffee\n";
         let dir = ledger_dir(
             "finbackfilldup",
             "2026-07-19+ledger.md",
-            &format!("isg 2026-07-19 10:00:00 +0200\n\n[[ledger]]\n\n{line}{line}"),
+            &format!("isg 2026-07-19 10:00:00 +0200\n\n@ledger\n\n{line}{line}"),
         );
         assert_eq!(backfill_ids(&dir, EUR, true).unwrap(), 2);
         assert!(duplicate_ids(&dir, EUR).unwrap().is_empty());
@@ -2374,10 +2413,10 @@ mod tests {
         let dir = ledger_dir(
             "findupids",
             "2026-07-19+ledger.md",
-            "isg 2026-07-19 10:00:00 +0200\n\n[[ledger]]\n\n\
-             $ ^cafef00d1234 -1.00 EUR  @[[cash]] #[[tea]]\n\
-             $ ^cafef00d1234 -2.00 EUR  @[[cash]] #[[coffee]]\n\
-             $ ^0000feedbead -3.00 EUR  @[[cash]] #[[lunch]]\n",
+            "isg 2026-07-19 10:00:00 +0200\n\n@ledger\n\n\
+             $ ^cafef00d1234 -1.00 EUR  @cash #tea\n\
+             $ ^cafef00d1234 -2.00 EUR  @cash #coffee\n\
+             $ ^0000feedbead -3.00 EUR  @cash #lunch\n",
         );
         assert_eq!(duplicate_ids(&dir, EUR).unwrap(), vec!["cafef00d1234".to_string()]);
         fs::remove_dir_all(&dir).ok();
@@ -2388,10 +2427,10 @@ mod tests {
         let dir = ledger_dir(
             "finfind",
             "2026-07-19+ledger.md",
-            "isg 2026-07-19 10:00:00 +0200\n\n[[ledger]]\n\n\
-             $ ^abc111000000 -1.00 EUR  @[[cash]] #[[tea]]\n\
-             $ ^abc222000000 -2.00 EUR  @[[cash]] #[[coffee]]\n\
-             $ ^def333000000 -3.00 EUR  @[[cash]] #[[lunch]]\n",
+            "isg 2026-07-19 10:00:00 +0200\n\n@ledger\n\n\
+             $ ^abc111000000 -1.00 EUR  @cash #tea\n\
+             $ ^abc222000000 -2.00 EUR  @cash #coffee\n\
+             $ ^def333000000 -3.00 EUR  @cash #lunch\n",
         );
         // A unique prefix resolves to exactly one; case-insensitive.
         let one = find_by_id(&dir, EUR, "DEF").unwrap();
@@ -2409,9 +2448,9 @@ mod tests {
         let dir = ledger_dir(
             "finrewrite",
             "2026-07-19+ledger.md",
-            "isg 2026-07-19 10:00:00 +0200\n\n[[ledger]]\n\n\
-             $ ^aaa000000000 -1.00 EUR  @[[cash]] #[[tea]]\n\
-             $ ^bbb000000000 -2.00 EUR  @[[cash]] #[[coffee]]\n",
+            "isg 2026-07-19 10:00:00 +0200\n\n@ledger\n\n\
+             $ ^aaa000000000 -1.00 EUR  @cash #tea\n\
+             $ ^bbb000000000 -2.00 EUR  @cash #coffee\n",
         );
         let file = dir.join("2026/07/2026-07-19+ledger.md");
 
@@ -2421,7 +2460,7 @@ mod tests {
         edited.memo = "latte".into();
         assert!(rewrite_txn(&file, EUR, Match::Id("bbb000000000"), Some(&edited)).unwrap());
         let after = fs::read_to_string(&file).unwrap();
-        assert!(after.contains("$ ^bbb000000000 -5.00 EUR  @[[cash]] #[[coffee]]\n    latte"), "{after}");
+        assert!(after.contains("$ ^bbb000000000 -5.00 EUR  @cash #coffee\n    latte"), "{after}");
         assert!(after.contains("^aaa000000000"), "sibling kept: {after}");
 
         // Drop by value: remove the tea entry (robust when matching without id).
@@ -2440,9 +2479,9 @@ mod tests {
         let dir = ledger_dir(
             "finrecent",
             "2026-07-19+ledger.md",
-            "isg 2026-07-19 10:00:00 +0200\n\n[[ledger]]\n\n\
-             $ ^aaa000000000 2026-07-19 08:00:00 +0200 -1.00 EUR  @[[cash]] #[[tea]]\n\
-             $ ^bbb000000000 2026-07-19 09:00:00 +0200 -2.00 EUR  @[[cash]] #[[coffee]]\n",
+            "isg 2026-07-19 10:00:00 +0200\n\n@ledger\n\n\
+             $ ^aaa000000000 2026-07-19 08:00:00 +0200 -1.00 EUR  @cash #tea\n\
+             $ ^bbb000000000 2026-07-19 09:00:00 +0200 -2.00 EUR  @cash #coffee\n",
         );
         // Oldest→newest: the last is the most recent instant (what `undo` targets).
         let recent = recent_entries(&dir, EUR, 10).unwrap();
@@ -2459,19 +2498,19 @@ mod tests {
         let dir = ledger_dir(
             "finrenameacct",
             "2026-07-19+ledger.md",
-            "isg 2026-07-19 10:00:00 +0200\n\n[[ledger]]\n\n\
-             $ ^aaa000000000 -4.50 EUR  @[[revolut]] #[[coffee]]\n\
-             $ ^bbb000000000 200.00 EUR  @[[revolut]] > @[[cash]]\n\
-             $ ^ccc000000000 -9.00 EUR  @[[cash]] #[[coffee]]\n",
+            "isg 2026-07-19 10:00:00 +0200\n\n@ledger\n\n\
+             $ ^aaa000000000 -4.50 EUR  @revolut #coffee\n\
+             $ ^bbb000000000 200.00 EUR  @revolut > @cash\n\
+             $ ^ccc000000000 -9.00 EUR  @cash #coffee\n",
         );
         let file = dir.join("2026/07/2026-07-19+ledger.md");
         // Renames the account leg AND the transfer source; leaves @cash alone.
         assert_eq!(rename_name(&dir, EUR, true, "revolut", "rev").unwrap(), 2);
         let after = fs::read_to_string(&file).unwrap();
-        assert!(after.contains("^aaa000000000 -4.50 EUR  @[[rev]] #[[coffee]]"), "{after}");
-        assert!(after.contains("^bbb000000000 200.00 EUR  @[[rev]] > @[[cash]]"), "{after}");
+        assert!(after.contains("^aaa000000000 -4.50 EUR  @rev #coffee"), "{after}");
+        assert!(after.contains("^bbb000000000 200.00 EUR  @rev > @cash"), "{after}");
         assert!(!after.contains("revolut"), "old name gone: {after}");
-        assert!(after.contains("^ccc000000000 -9.00 EUR  @[[cash]]"), "unrelated txn kept: {after}");
+        assert!(after.contains("^ccc000000000 -9.00 EUR  @cash"), "unrelated txn kept: {after}");
         fs::remove_dir_all(&dir).ok();
     }
 
@@ -2480,19 +2519,19 @@ mod tests {
         let dir = ledger_dir(
             "finrenamecat",
             "2026-07-19+ledger.md",
-            "isg 2026-07-19 10:00:00 +0200\n\n[[ledger]]\n\n\
-             $ ^aaa000000000 -4.50 EUR  @[[cash]] #[[coffee]]\n\
-             $ ^bbb000000000 -90.00 EUR  @[[cash]]\n\
-             \x20   #[[coffee]]  -60.00 EUR\n\
-             \x20   #[[food]]  -30.00 EUR\n",
+            "isg 2026-07-19 10:00:00 +0200\n\n@ledger\n\n\
+             $ ^aaa000000000 -4.50 EUR  @cash #coffee\n\
+             $ ^bbb000000000 -90.00 EUR  @cash\n\
+             \x20   #coffee  -60.00 EUR\n\
+             \x20   #food  -30.00 EUR\n",
         );
         let file = dir.join("2026/07/2026-07-19+ledger.md");
         // Renames the expense category AND the split leg; the account is not touched.
         assert_eq!(rename_name(&dir, EUR, false, "coffee", "cafe").unwrap(), 2);
         let after = fs::read_to_string(&file).unwrap();
-        assert!(after.contains("#[[cafe]]"), "{after}");
+        assert!(after.contains("#cafe"), "{after}");
         assert!(!after.contains("coffee"), "old category gone: {after}");
-        assert!(after.contains("#[[food]]") && after.contains("@[[cash]]"), "others kept: {after}");
+        assert!(after.contains("#food") && after.contains("@cash"), "others kept: {after}");
         fs::remove_dir_all(&dir).ok();
     }
 
@@ -2501,9 +2540,9 @@ mod tests {
         let dir = ledger_dir(
             "finhier",
             "2026-07-19+ledger.md",
-            "$ -60 EUR @[[bank/checking]] #[[food/groceries]]\n\
-             $ -25 EUR @[[bank/checking]] #[[food/dining]]\n\
-             $ -900 EUR @[[bank/checking]] #[[rent]]\n",
+            "$ -60 EUR @bank/checking #food/groceries\n\
+             $ -25 EUR @bank/checking #food/dining\n\
+             $ -900 EUR @bank/checking #rent\n",
         );
         // Full depth: parent `food` sums its children, which also appear.
         let full = report(&dir, EUR, &Filter::default()).unwrap();
@@ -2524,7 +2563,7 @@ mod tests {
         let dir = ledger_dir(
             "finpat",
             "2026-07-19+ledger.md",
-            "$ -4.50 EUR @[[cash]] #[[coffee]]\n$ -900 EUR @[[bnp]] #[[rent]]\n",
+            "$ -4.50 EUR @cash #coffee\n$ -900 EUR @bnp #rent\n",
         );
         let f = Filter { patterns: vec!["coffee".into()], ..Filter::default() };
         let out = report(&dir, EUR, &f).unwrap();
@@ -2537,8 +2576,8 @@ mod tests {
         let dir = ledger_dir(
             "findate",
             "2026-07-19+ledger.md",
-            "$ 2026-07-01 00:00:00 +0200 -900 EUR @[[bnp]] #[[rent]]\n\
-             $ 2026-07-18 00:00:00 +0200 -4.50 EUR @[[cash]] #[[coffee]]\n",
+            "$ 2026-07-01 00:00:00 +0200 -900 EUR @bnp #rent\n\
+             $ 2026-07-18 00:00:00 +0200 -4.50 EUR @cash #coffee\n",
         );
         let f = Filter { since: NaiveDate::from_ymd_opt(2026, 7, 10), ..Filter::default() };
         let out = report(&dir, EUR, &f).unwrap();
@@ -2552,9 +2591,9 @@ mod tests {
         let dir = ledger_dir(
             "finreg",
             "2026-07-19+ledger.md",
-            "$ 2026-07-18 00:00:00 +0200 -4.50 EUR @[[cash]] #[[coffee]]\n\
-             $ 2026-07-01 00:00:00 +0200 +2000 EUR @[[bnp]] #[[salary]]\n\
-             $ 2026-07-10 00:00:00 +0200 200 EUR @[[bnp]] > @[[cash]]\n",
+            "$ 2026-07-18 00:00:00 +0200 -4.50 EUR @cash #coffee\n\
+             $ 2026-07-01 00:00:00 +0200 +2000 EUR @bnp #salary\n\
+             $ 2026-07-10 00:00:00 +0200 200 EUR @bnp > @cash\n",
         );
         let out = register(&dir, EUR, &Filter::default()).unwrap();
         let dates: Vec<&str> = out
@@ -2570,7 +2609,7 @@ mod tests {
     #[test]
     fn effective_date_falls_back_to_file_day() {
         // No explicit timestamp → the entry's date is the file's day (2026-07-05).
-        let dir = ledger_dir("finfday", "2026-07-05+ledger.md", "$ -4.50 EUR @[[cash]] #[[coffee]]\n");
+        let dir = ledger_dir("finfday", "2026-07-05+ledger.md", "$ -4.50 EUR @cash #coffee\n");
         let after = Filter { since: NaiveDate::from_ymd_opt(2026, 7, 10), ..Filter::default() };
         assert!(!report(&dir, EUR, &after).unwrap().contains("coffee"));
         let upto = Filter { until: NaiveDate::from_ymd_opt(2026, 7, 6), ..Filter::default() };
@@ -2582,10 +2621,10 @@ mod tests {
     fn split_block_round_trips_and_balances() {
         // A split expense: card pays 90, distributed across three categories.
         // Canonical block form: total on the head, split legs then memo indented.
-        let content = "$ 2026-07-19 00:00:00 +0200 -90.00 EUR  @[[card]]\n\
-                       \x20   #[[food]]  -60.00 EUR\n\
-                       \x20   #[[household]]  -25.00 EUR\n\
-                       \x20   #[[tax]]  -5.00 EUR\n\
+        let content = "$ 2026-07-19 00:00:00 +0200 -90.00 EUR  @card\n\
+                       \x20   #food  -60.00 EUR\n\
+                       \x20   #household  -25.00 EUR\n\
+                       \x20   #tax  -5.00 EUR\n\
                        \x20   Costco";
         let txns = parse_entries(content, EUR);
         assert_eq!(txns.len(), 1);
@@ -2630,9 +2669,9 @@ mod tests {
         let block = format_entry(&t);
         assert_eq!(
             block,
-            "$ -90.00 EUR  @[[cash]] ~[[japan-trip/work]]\n\
-             \x20   #[[food]]  -60.00 EUR\n\
-             \x20   #[[household]]  -30.00 EUR\n\
+            "$ -90.00 EUR  @cash ~japan-trip/work\n\
+             \x20   #food  -60.00 EUR\n\
+             \x20   #household  -30.00 EUR\n\
              \x20   Costco"
         );
         assert_eq!(parse_entries(&block, EUR), vec![t]);
@@ -2660,7 +2699,7 @@ mod tests {
         };
         let block = format_entry(&t);
         let lines: Vec<&str> = block.lines().collect();
-        assert!(lines[0].contains("@[[rev/eur]] #[[food/dining]]"), "acc+cat split: {}", lines[0]);
+        assert!(lines[0].contains("@rev/eur #food/dining"), "acc+cat split: {}", lines[0]);
         assert!(lines[0].contains("= 3583.53 EUR"), "assertion off head: {}", lines[0]);
         for line in &lines[1..] {
             assert!(line.chars().count() <= MAX_LINE, "continuation over {MAX_LINE}: {line:?}");
@@ -2672,9 +2711,9 @@ mod tests {
     fn survives_formatter_reflow() {
         // What a 66-col markdown formatter leaves: continuation lines
         // de-indented to column 0 and the `EUR  @[[` double space collapsed.
-        let reflowed = "$ 2026-07-19 13:01:56 +0200 +3694.76 EUR @[[rev/eur]] #[[opening]]\n\
+        let reflowed = "$ 2026-07-19 13:01:56 +0200 +3694.76 EUR @rev/eur #opening\n\
                         hello world\n\
-                        $ 2026-07-19 13:02:00 +0200 -21.23 EUR @[[rev/eur]] #[[food]]\n\
+                        $ 2026-07-19 13:02:00 +0200 -21.23 EUR @rev/eur #food\n\
                         goodbye world\n";
         let txns = parse_entries(reflowed, EUR);
         assert_eq!(txns.len(), 2);
@@ -2687,9 +2726,9 @@ mod tests {
 
     #[test]
     fn deindented_split_block_parses() {
-        let reflowed = "$ -90.00 EUR @[[card]]\n\
-                        #[[food]] -60.00 EUR\n\
-                        #[[household]] -30.00 EUR\n\
+        let reflowed = "$ -90.00 EUR @card\n\
+                        #food -60.00 EUR\n\
+                        #household -30.00 EUR\n\
                         Costco\n";
         let t = &parse_entries(reflowed, EUR)[0];
         assert_eq!(t.split, vec![("food".into(), 6000), ("household".into(), 3000)]);
@@ -2698,26 +2737,26 @@ mod tests {
 
     #[test]
     fn round_trip_with_assertion() {
-        let t = parse_line("$ -4.50 @[[cash]] #[[coffee]] = 480 EUR  Blue Bottle", EUR).unwrap();
+        let t = parse_line("$ -4.50 @cash #coffee = 480 EUR  Blue Bottle", EUR).unwrap();
         assert_eq!(t.assert, Some(48000));
         assert_eq!(t.other.as_deref(), Some("coffee"));
         assert_eq!(t.memo, "Blue Bottle");
         assert_eq!(
             format_line(&t),
-            "$ -4.50 EUR  @[[cash]] #[[coffee]] = 480.00 EUR  Blue Bottle"
+            "$ -4.50 EUR  @cash #coffee = 480.00 EUR  Blue Bottle"
         );
     }
 
     #[test]
     fn round_trip_assertion_only_line() {
-        // An amount-less checkpoint: `@[[account]] = balance CUR`, memo below.
-        let t = parse_line("$ ^b20919fe513b 2026-08-01 21:15:24 +0200 @[[edenred]] = 212.94 EUR  balance check", EUR).unwrap();
+        // An amount-less checkpoint: `@account = balance CUR`, memo below.
+        let t = parse_line("$ ^b20919fe513b 2026-08-01 21:15:24 +0200 @edenred = 212.94 EUR  balance check", EUR).unwrap();
         assert_eq!(t.kind, Kind::Assertion);
         assert_eq!((t.amount, t.assert, t.other.as_deref()), (0, Some(21294), None));
         assert_eq!(t.memo, "balance check");
         assert_eq!(
             format_entry(&t),
-            "$ ^b20919fe513b 2026-08-01 21:15:24 +0200 @[[edenred]] = 212.94 EUR\n    balance check"
+            "$ ^b20919fe513b 2026-08-01 21:15:24 +0200 @edenred = 212.94 EUR\n    balance check"
         );
     }
 
@@ -2728,16 +2767,16 @@ mod tests {
         let dir = ledger_dir(
             "finassert0",
             "2026-08-01+ledger.md",
-            "isg 2026-08-01 10:00:00 +0200\n\n[[ledger]]\n\n\
-             $ ^b20919fe513b 2026-08-01 21:15:24 +0200 +0.00 EUR @[[edenred]] = 212.94 EUR\n    balance check\n",
+            "isg 2026-08-01 10:00:00 +0200\n\n@ledger\n\n\
+             $ ^b20919fe513b 2026-08-01 21:15:24 +0200 +0.00 EUR @edenred = 212.94 EUR\n    balance check\n",
         );
         let file = dir.join("2026/07/2026-08-01+ledger.md");
         let t = &parse_entries(&fs::read_to_string(&file).unwrap(), EUR)[0];
         assert_eq!(t.kind, Kind::Assertion);
         fmt(&dir, EUR, false).unwrap();
         let after = fs::read_to_string(&file).unwrap();
-        assert!(after.contains("@[[edenred]] = 212.94 EUR\n    balance check"), "{after}");
-        assert!(!after.contains("0.00 EUR @[[edenred]]"), "zero amount dropped: {after}");
+        assert!(after.contains("@edenred = 212.94 EUR\n    balance check"), "{after}");
+        assert!(!after.contains("0.00 EUR @edenred"), "zero amount dropped: {after}");
         assert!(after.contains("^b20919fe513b"), "id preserved: {after}");
         fs::remove_dir_all(&dir).ok();
     }
@@ -2758,12 +2797,12 @@ mod tests {
         let dir = ledger_dir(
             "finorder",
             "2026-07-05+ledger.md",
-            "isg 2026-07-05 10:00:00 +0200\n\n[[ledger]]\n\n\
-             $ 2026-07-05 18:00:00 +0200 -20.00 EUR  @[[cash]] #[[food]]\n\
-             $ 2026-07-05 10:00:00 +0200 +100.00 EUR  @[[cash]] #[[pay]]\n\
-             $ 2026-07-05 12:00:00 +0200 -10.00 EUR  @[[cash]] #[[food]]\n\
-             $ 2026-07-05 12:30:00 +0200 @[[cash]] = 90.00 EUR\n\
-             $ 2026-07-05 09:00:00 +0200 @[[cash]] = 0.00 EUR\n",
+            "isg 2026-07-05 10:00:00 +0200\n\n@ledger\n\n\
+             $ 2026-07-05 18:00:00 +0200 -20.00 EUR  @cash #food\n\
+             $ 2026-07-05 10:00:00 +0200 +100.00 EUR  @cash #pay\n\
+             $ 2026-07-05 12:00:00 +0200 -10.00 EUR  @cash #food\n\
+             $ 2026-07-05 12:30:00 +0200 @cash = 90.00 EUR\n\
+             $ 2026-07-05 09:00:00 +0200 @cash = 0.00 EUR\n",
         );
         assert!(check(&dir, EUR, false, &[], &[]).is_ok(), "{:?}", check(&dir, EUR, false, &[], &[]));
         let reg = register(&dir, EUR, &Filter::default()).unwrap();
@@ -2777,9 +2816,9 @@ mod tests {
         let dir = ledger_dir(
             "finunparsed",
             "2026-07-19+ledger.md",
-            "isg 2026-07-19 10:00:00 +0200\n\n[[ledger]]\n\n\
-             $ -4,50 EUR  @[[cash]] #[[coffee]]\n\
-             $ -2.00 EUR  @[[cash]] #[[tea]]\n\
+            "isg 2026-07-19 10:00:00 +0200\n\n@ledger\n\n\
+             $ -4,50 EUR  @cash #coffee\n\
+             $ -2.00 EUR  @cash #tea\n\
              $ -1.00 eur @cash\n\
              \\$ 5 escaped memo text\n\
              $5 is prose, not a sigil\n",
@@ -2796,11 +2835,11 @@ mod tests {
         let dir = ledger_dir(
             "finbalat",
             "2026-07-19+ledger.md",
-            "$ 2026-07-19 10:00:00 +0200 +100.00 EUR  @[[cash]] #[[pay]]\n\
-             $ 2026-07-19 12:00:00 +0200 -10.00 EUR  @[[cash]] #[[food]]\n\
-             $ 2026-07-19 13:00:00 +0200 20.00 EUR  @[[cash]] > @[[bnp]]\n\
-             $ 2026-07-19 13:30:00 +0200 -5.00 USD  @[[cash]] #[[food]]\n\
-             $ 2026-07-19 18:00:00 +0200 -1.00 EUR  @[[cash]] #[[food]]\n",
+            "$ 2026-07-19 10:00:00 +0200 +100.00 EUR  @cash #pay\n\
+             $ 2026-07-19 12:00:00 +0200 -10.00 EUR  @cash #food\n\
+             $ 2026-07-19 13:00:00 +0200 20.00 EUR  @cash > @bnp\n\
+             $ 2026-07-19 13:30:00 +0200 -5.00 USD  @cash #food\n\
+             $ 2026-07-19 18:00:00 +0200 -1.00 EUR  @cash #food\n",
         );
         let at = DateTime::parse_from_str("2026-07-19 15:00:00 +0200", TIMESTAMP_FMT).unwrap();
         let bal = balances_at(&dir, EUR, at).unwrap();
@@ -2818,8 +2857,8 @@ mod tests {
         let good = ledger_dir(
             "finchk-ok",
             "2026-07-19+ledger.md",
-            "$ 2026-07-10 00:00:00 +0200 200 EUR @[[bnp]] > @[[cash]]\n\
-             $ 2026-07-18 00:00:00 +0200 -4.50 EUR @[[cash]] #[[coffee]] = 195.50 EUR\n",
+            "$ 2026-07-10 00:00:00 +0200 200 EUR @bnp > @cash\n\
+             $ 2026-07-18 00:00:00 +0200 -4.50 EUR @cash #coffee = 195.50 EUR\n",
         );
         assert!(check(&good, EUR, false, &[], &[]).unwrap().contains("1 balance assertion(s) OK"));
         fs::remove_dir_all(&good).ok();
@@ -2828,7 +2867,7 @@ mod tests {
         let bad = ledger_dir(
             "finchk-bad",
             "2026-07-19+ledger.md",
-            "$ 2026-07-18 00:00:00 +0200 -4.50 EUR @[[cash]] #[[coffee]] = 999 EUR\n",
+            "$ 2026-07-18 00:00:00 +0200 -4.50 EUR @cash #coffee = 999 EUR\n",
         );
         let err = check(&bad, EUR, false, &[], &[]).unwrap_err();
         assert!(err.contains("failed") && err.contains("@cash"), "{err}");
@@ -2840,9 +2879,9 @@ mod tests {
         let dir = ledger_dir(
             "finspend",
             "2026-07-19+ledger.md",
-            "$ 2026-07-02 00:00:00 +0200 -4.50 EUR @[[cash]] #[[coffee]]\n\
-             $ 2026-07-02 00:00:00 +0200 -12.00 EUR @[[card]] #[[food]]\n\
-             $ 2026-07-05 00:00:00 +0200 -60.00 EUR @[[card]] #[[food]]\n",
+            "$ 2026-07-02 00:00:00 +0200 -4.50 EUR @cash #coffee\n\
+             $ 2026-07-02 00:00:00 +0200 -12.00 EUR @card #food\n\
+             $ 2026-07-05 00:00:00 +0200 -60.00 EUR @card #food\n",
         );
         // All expenses in July: day 2 = 4.50 + 12 = 16.50 (1650), day 5 = 60 (6000).
         let all = daily_spend(&dir, EUR, &Filter::default(), 2026, Some(7), Measure::Expense).unwrap();
@@ -2865,7 +2904,7 @@ mod tests {
         let dir = ledger_dir(
             "finstrict",
             "2026-07-19+ledger.md",
-            "account cash\ncommodity EUR\n\n$ -4.50 EUR @[[cash]] #[[coffee]]\n",
+            "account cash\ncommodity EUR\n\n$ -4.50 EUR @cash #coffee\n",
         );
         // Non-strict: only assertions checked → passes.
         assert!(check(&dir, EUR, false, &[], &[]).is_ok());
@@ -2881,7 +2920,7 @@ mod tests {
         let dir = ledger_dir(
             "finstrictcur",
             "2026-07-19+ledger.md",
-            "$ -4.50 EUR @[[cash]] #[[coffee]]\n$ -1.00 USD @[[cash]] #[[coffee]]\n",
+            "$ -4.50 EUR @cash #coffee\n$ -1.00 USD @cash #coffee\n",
         );
         let names = (["cash".to_string()], ["coffee".to_string()]);
         let err = check(&dir, EUR, true, &names.0, &names.1).unwrap_err();
@@ -2906,18 +2945,18 @@ mod tests {
             split: Vec::new(),
             memo: "ramen".into(),
         };
-        assert_eq!(format_line(&t), "$ -80.00 EUR  @[[card]] #[[food]] ~[[trip]]  ramen");
+        assert_eq!(format_line(&t), "$ -80.00 EUR  @card #food ~trip  ramen");
         // Head carries the accounting (incl. tags); only the memo drops below.
         assert_eq!(
             format_entry(&t),
-            "$ -80.00 EUR  @[[card]] #[[food]] ~[[trip]]\n    ramen"
+            "$ -80.00 EUR  @card #food ~trip\n    ramen"
         );
         assert_eq!(parse_entries(&format_entry(&t), EUR), vec![t]);
     }
 
     #[test]
     fn tags_preserve_slash_hierarchy() {
-        let t = parse_line("$ -80 @[[card]] #[[food]] ~[[Japan-Trip/Work]]  x", EUR).unwrap();
+        let t = parse_line("$ -80 @card #food ~Japan-Trip/Work  x", EUR).unwrap();
         assert_eq!(t.projects, vec!["japan-trip/work"]); // lowercased, `/` kept
         assert_eq!(t.memo, "x");
     }
@@ -2942,7 +2981,7 @@ mod tests {
         assert!(block.contains('\n'), "should wrap: {block}");
         // Head keeps account + category together; tags/memo wrap within MAX_LINE.
         let lines: Vec<&str> = block.lines().collect();
-        assert!(lines[0].contains("@[[cash]] #[[coffee]]"), "acc+cat split: {}", lines[0]);
+        assert!(lines[0].contains("@cash #coffee"), "acc+cat split: {}", lines[0]);
         for line in &lines[1..] {
             assert!(line.chars().count() <= MAX_LINE, "continuation over {MAX_LINE}: {line:?}");
         }
@@ -3020,11 +3059,11 @@ mod tests {
         fs::create_dir_all(&sub).unwrap();
         fs::write(
             sub.join("2026-07-19+ledger.md"),
-            "isg\n\n[[ledger]]\n\n$ -4.50 EUR  @[[cash]] #[[coffee]]  x\n$ +100 EUR @[[cash]] #[[gift]]\n",
+            "isg\n\n@ledger\n\n$ -4.50 EUR  @cash #coffee  x\n$ +100 EUR @cash #gift\n",
         )
         .unwrap();
         // A normal daily note (no +ledger) must be ignored, even if it holds a `$` line.
-        fs::write(sub.join("2026-07-19.md"), "$ -999 EUR @[[cash]]\n").unwrap();
+        fs::write(sub.join("2026-07-19.md"), "$ -999 EUR @cash\n").unwrap();
 
         let out = report(&dir, EUR, &Filter::default()).unwrap();
         assert!(out.contains("EUR"), "{out}");
@@ -3061,10 +3100,10 @@ mod tests {
         fs::create_dir_all(&sub).unwrap();
         fs::write(
             sub.join("2026-07-19+ledger.md"),
-            "isg\n\n[[ledger]]\n\n$ -4.50 EUR  @[[cash]] #[[coffee]]  Blue Bottle\n\
-             $ +100 EUR @[[cash]] #[[gift]]\n\
-             $ 50 EUR @[[cash]] > @[[wallet]]\n\
-             $ 50 EUR @[[wallet]] > @[[cash]]\n",
+            "isg\n\n@ledger\n\n$ -4.50 EUR  @cash #coffee  Blue Bottle\n\
+             $ +100 EUR @cash #gift\n\
+             $ 50 EUR @cash > @wallet\n\
+             $ 50 EUR @wallet > @cash\n",
         )
         .unwrap();
         let out = balance(&dir, EUR, &Filter::default(), 5).unwrap();
@@ -3085,9 +3124,9 @@ mod tests {
         let dir = ledger_dir(
             "fincur",
             "2026-07-19+ledger.md",
-            "$ -4.50 EUR @[[cash]] #[[coffee]]\n\
-             $ -1.00 EUR @[[cash]] #[[tea]]\n\
-             $ -9.00 USD @[[card]] #[[book]]\n",
+            "$ -4.50 EUR @cash #coffee\n\
+             $ -1.00 EUR @cash #tea\n\
+             $ -9.00 USD @card #book\n",
         );
         assert_eq!(currencies(&dir, EUR).unwrap(), vec![("EUR".into(), 2), ("USD".into(), 1)]);
         fs::remove_dir_all(&dir).ok();
@@ -3101,5 +3140,36 @@ mod tests {
         let out = report(&dir, EUR, &Filter::default()).unwrap();
         assert!(out.contains("no transactions found"), "{out}");
         fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_bracketed_entry_reads_as_before_and_fmt_bares_it() {
+        let old = "$ ^a1 -9.00 EUR  @[[my bank]] ~[[trip/x]]\n\
+                   \x20   #[[food]]  -6.00 EUR\n    #[[tea]]  -3.00 EUR\n\
+                   \x20   #3 of ~20 @home\n\
+                   $ ^a2 5.00 EUR  @[[cash]] > @[[my bank]]  #promo ~x\n\
+                   $ ^a3 @[[cash]] = 1.00 EUR\n";
+        let new = "$ ^a1 -9.00 EUR  @my_bank ~trip/x\n\
+                   \x20   #food  -6.00 EUR\n    #tea  -3.00 EUR\n\
+                   \x20   \\#3 of ~20 @home\n\
+                   $ ^a2 5.00 EUR  @cash > @my_bank\n    \\#promo ~x\n\
+                   $ ^a3 @cash = 1.00 EUR\n";
+        assert_eq!(reformat_content(old, EUR), new);
+        assert_eq!(reformat_content(new, EUR), new);
+        assert_eq!(parse_entries(old, EUR), parse_entries(new, EUR));
+        let promo = &parse_entries(old, EUR)[1];
+        assert_eq!(promo.memo, "#promo ~x");
+        assert!(promo.projects.is_empty());
+    }
+
+    #[test]
+    fn a_name_that_cannot_stand_bare_keeps_its_brackets() {
+        let old = "$ -1.00 EUR  @[[401]] #[[tea]]\n    \\~x\n\
+                   $ -1.00 EUR  @cash #[[tea(1)]] ~trip\n";
+        assert_eq!(reformat_content(old, EUR), old);
+        let memo = "$ -1.00 EUR  @cash\n    #promo lunch\n    #3\n";
+        let t = &parse_entries(memo, EUR)[0];
+        assert_eq!((t.memo.as_str(), &t.other), ("#promo lunch #3", &None));
+        assert!(parse_line("$ -1.00 @cash.", EUR).is_none());
     }
 }

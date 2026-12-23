@@ -26,7 +26,8 @@ use std::path::{Path, PathBuf};
 use crate::ascii_lower;
 
 /// Normalize a ledger name — an account (`@`), category (`#`), or tag (`~`):
-/// drop any `|alias`/`#heading`/`^block` suffix, then ASCII-lowercase and trim,
+/// drop any `|alias`/`#heading`/`^block` suffix, then ASCII-lowercase, trim
+/// and join its words with `_`, so it can stand bare after its sigil,
 /// but **preserve `/`** so a nested name like `bank/checking` or
 /// `japan-trip/work` stays whole (for tree rollup). Differs from
 /// `crate::normalize_target`, which additionally strips a `/`-path to its
@@ -34,7 +35,8 @@ use crate::ascii_lower;
 pub fn normalize_name(s: &str) -> String {
     let s = s.trim();
     let end = s.find(['|', '#', '^']).unwrap_or(s.len());
-    ascii_lower(s[..end].trim())
+    let words: Vec<&str> = s[..end].split_whitespace().collect();
+    ascii_lower(&words.join("_"))
 }
 
 /// The parsed `.plc/config`. A missing file loads as [`Settings::default`].

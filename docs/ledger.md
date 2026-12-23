@@ -18,7 +18,7 @@ It is a plugin of `plc`, installed and enabled by itself:
 
 `plc ledger` keeps your money in the same place as your prose: one small `.md`
 file per day, under the daily tree, marked by a `+ledger` filename postfix and
-tagged `[[ledger]]`. A _transaction_ is a single line beginning with `$`. There
+tagged `@ledger`. A _transaction_ is a single line beginning with `$`. There
 are no databases, no sync, no lock files — just text you can read, grep, and
 edit by hand.
 
@@ -29,15 +29,15 @@ always checked, so a report can tell you `book : 0.00 OK`.
 
 Three kinds of bucket:
 
-- **`@` accounts** — physical places that hold real money (`@[[cash]]`,
-  `@[[bnp]]`, `@[[card]]`). Their balances persist and are your net worth.
+- **`@` accounts** — physical places that hold real money (`@cash`,
+  `@bnp`, `@card`). Their balances persist and are your net worth.
 - **`#` categories** — ephemeral income sources and expense sinks
-  (`#[[salary]]`, `#[[coffee]]`, `#[[rent]]`). Where money comes from and
+  (`#salary`, `#coffee`, `#rent`). Where money comes from and
   goes to.
-- **`~` tags** — cross-cutting projects/events (`~[[japan-trip]]`), a grouping
+- **`~` tags** — cross-cutting projects/events (`~japan-trip`), a grouping
   label that is _not_ a money leg.
 
-Accounts, categories, and tags are all `[[wikilinks]]`, so they double as nodes
+Accounts, categories, and tags are all links, so they double as nodes
 in your notes' link graph (`plc orphans` sees `cash`, `coffee`, `salary`, …).
 
 ---
@@ -67,15 +67,15 @@ transactions (the accounting on the head line, the memo indented below):
 
     isg 2026-07-19 09:00:00 +0200
 
-    [[ledger]]
+    @ledger
 
-    $ 2026-07-19 09:00:01 +0200 +3000.00 EUR  @[[bnp]] #[[opening]]
+    $ 2026-07-19 09:00:01 +0200 +3000.00 EUR  @bnp #opening
         opening balance
-    $ 2026-07-19 09:00:02 +0200 +2400.00 EUR  @[[bnp]] #[[salary]]
+    $ 2026-07-19 09:00:02 +0200 +2400.00 EUR  @bnp #salary
         July pay
-    $ 2026-07-19 09:00:03 +0200 200.00 EUR  @[[bnp]] > @[[cash]]
+    $ 2026-07-19 09:00:03 +0200 200.00 EUR  @bnp > @cash
         ATM
-    $ 2026-07-19 09:00:04 +0200 -4.50 EUR  @[[cash]] #[[coffee]]
+    $ 2026-07-19 09:00:04 +0200 -4.50 EUR  @cash #coffee
         Blue Bottle
 
 ## 2.1 The balance / summary report
@@ -157,7 +157,7 @@ rent moves.
 
 ## 3.1 Anatomy of a transaction line
 
-    $ ^09c1bce0826d 2026-07-18 09:30:00 +0200 * -4.50 EUR  @[[cash]] #[[coffee]] = 195.50 EUR ~[[trip]]
+    $ ^09c1bce0826d 2026-07-18 09:30:00 +0200 * -4.50 EUR  @cash #coffee = 195.50 EUR ~trip
     │ └─── id ────┘ └── timestamp ──────────┘ │ └amt┘ └cur┘ └─account─┘ └category┘ └─assertion─┘ └─tag─┘
     └ marks the line a transaction            │
                                               └ state: * cleared, ! pending
@@ -180,16 +180,23 @@ Every field except the amount and one account is optional. In order:
   an arithmetic expression — `plc ledger add '3*4.50+1'` books 14.50 (§5.4).
 - **currency** — an optional ISO code; defaults to `$PLC_CURRENCY`, else `EUR`.
   Reports subtotal per currency (there is no FX conversion).
-- **`@[[account]]`** — the account (required).
-- **`#[[category]]`** for an expense/income, **or** **`> @[[account2]]`** for
+- **`@account`** — the account (required).
+- **`#category`** for an expense/income, **or** **`> @account2`** for
   a transfer.
 - **`= <balance> [CUR]`** — an optional balance assertion (§5.3).
-- **`~[[tag]]`** — zero or more project/event tags (§4.3), nested with `/`.
+- **`~tag`** — zero or more project/event tags (§4.3), nested with `/`.
 - **memo** — free text, always rendered on its own indented line below the head
   (§5.1).
 
 Names are lowercased and may nest with `/`; a `|alias`, `#heading`, or `^block`
-suffix is dropped. So `@[[Bank/Checking|joint]]` is stored as `bank/checking`.
+suffix is dropped, and spaces become `_`. So `-a 'Bank/My Checking'` is stored
+as `@bank/my_checking`.
+
+The older `@[[account]]`, `#[[category]]` and `~[[tag]]` still parse, and
+`plc ledger fmt` rewrites them. A name that can't stand bare keeps its brackets:
+one with parentheses, or with no letter (`#[[401]]`), so that a memo's `#3` is
+never a category. In an entry whose account is bracketed, a bare `#` or `~` is
+memo, as it always was.
 
 ## 3.2 Where money comes from
 
@@ -199,18 +206,18 @@ one side; `plc` supplies the other.
 An **expense** — money leaves an account, lands in a category:
 
     $ plc ledger add 4.50 Blue Bottle -a cash -c coffee
-    #  → -4.50 EUR  @[[cash]] #[[coffee]]     (cash -4.50, coffee +4.50)
+    #  → -4.50 EUR  @cash #coffee     (cash -4.50, coffee +4.50)
 
 **Income** — money comes from a source category into an account:
 
     $ plc ledger add 2400 July pay -a bnp -c salary --income
-    #  → +2400.00 EUR  @[[bnp]] #[[salary]]   (salary -2400 from outside, bnp +2400)
+    #  → +2400.00 EUR  @bnp #salary   (salary -2400 from outside, bnp +2400)
 
 A **transfer** — money moves between two of your own accounts (net worth
 unchanged):
 
     $ plc ledger add 200 ATM -a bnp --to cash
-    #  → 200.00 EUR  @[[bnp]] > @[[cash]]     (bnp -200, cash +200)
+    #  → 200.00 EUR  @bnp > @cash     (bnp -200, cash +200)
 
 When you first start, seed each account's balance with an opening-balance
 income from an `opening` (equity) category — that is where your existing money
@@ -226,7 +233,7 @@ instant with `--date` (a full timestamp, or a bare `YYYY-MM-DD` = local
 midnight), and mark reconciliation state with `--cleared` / `--pending`:
 
     $ plc ledger add 900 rent -a bnp -c rent --date 2026-07-01 --cleared
-    #  → $ 2026-07-01 00:00:00 +0200 * -900.00 EUR  @[[bnp]] #[[rent]]
+    #  → $ 2026-07-01 00:00:00 +0200 * -900.00 EUR  @bnp #rent
 
 A back-dated entry lands in _its own_ day's file
 (`.../2026/07/2026-07-01+ledger.md`), not today's — so bulk history imports
@@ -314,15 +321,15 @@ reflow, so the accounting head can run long when it has to.
 
     $ plc ledger add 11 takos -a revolut -c food/out
 
-    $ 2026-07-19 16:39:34 +0200 -11.00 EUR  @[[revolut]] #[[food/out]]
+    $ 2026-07-19 16:39:34 +0200 -11.00 EUR  @revolut #food/out
         takos
 
 Tags stay up on the head with the rest of the accounting:
 
-    $ 2026-07-19 18:20:00 +0200 -4.50 EUR  @[[cash]] #[[coffee]] ~[[japan-trip]]
+    $ 2026-07-19 18:20:00 +0200 -4.50 EUR  @cash #coffee ~japan-trip
         airport latte before the long flight home
 
-A memo line that would open with ledger syntax (`$`, `=`, `#[[`, `~[[`) or
+A memo line that would open with ledger syntax (`$`, `=`, `#`, `~`) or
 with `\` is written with a leading `\`, which the parser drops, so memo text
 is never read back as accounting.
 
@@ -338,10 +345,10 @@ sum to the total:
 
     $ plc ledger add 90 Costco -a card --split food=60 --split household=25 --split tax=5
 
-    $ 2026-07-19 12:09:45 +0200 -90.00 EUR  @[[card]]
-        #[[food]]  -60.00 EUR
-        #[[household]]  -25.00 EUR
-        #[[tax]]  -5.00 EUR
+    $ 2026-07-19 12:09:45 +0200 -90.00 EUR  @card
+        #food  -60.00 EUR
+        #household  -25.00 EUR
+        #tax  -5.00 EUR
         Costco
 
 The report distributes the payment across all three categories while the book
@@ -355,7 +362,7 @@ no amount, no category — just the account and the asserted balance. Use the
 `--assert` flag, where the AMOUNT you pass is the balance:
 
     $ plc ledger add 212.94 balance check -a edenred --assert
-    #  → $ ^b20919fe513b 2026-08-01 21:15:24 +0200 @[[edenred]] = 212.94 EUR
+    #  → $ ^b20919fe513b 2026-08-01 21:15:24 +0200 @edenred = 212.94 EUR
     #        balance check
 
 The symbolic form needs no AMOUNT: `plc ledger add -T "edenred = 212.94"`. A checkpoint
@@ -368,7 +375,7 @@ An assertion may also ride on a real transaction as a trailing `= <balance>`
     $ plc ledger add 4.50 coffee -a cash -c coffee   # then hand-add ` = 195.50 EUR`
 
 > Older ledgers asserted with a redundant zero-amount transaction
-> (`$ 0 EUR @[[acct]] = X`). `plc ledger fmt` (and `plc doctor --fix`) rewrite
+> (`$ 0 EUR @acct = X`). `plc ledger fmt` (and `plc doctor --fix`) rewrite
 > those to the clean amount-less checkpoint line, keeping each `^id`.
 
 `plc ledger check` replays every transaction in time order (by day, then by
@@ -385,7 +392,7 @@ A line that opens with `$` but does not parse (a typo such as `4,50` or `eur`)
 would otherwise be read as prose and drop out of every total, so `check` fails
 on it too, naming the file and line:
 
-      2026/07/2026-07-19+ledger.md:7: unparsed $ line: $ -4,50 EUR @[[cash]]
+      2026/07/2026-07-19+ledger.md:7: unparsed $ line: $ -4,50 EUR @cash
 
 Once the books check out, `--mark` records where you stand: it appends one
 checkpoint per non-zero account (per currency) at its current balance, stamped
@@ -394,7 +401,7 @@ refuses while any check fails, and `undo` takes the checkpoints back one by one.
 
     $ plc ledger check --mark
       11 balance assertion(s) OK
-      marked  $ ^0c1d… 2026-12-07 16:40:00 +0100 @[[revolut]] = 5064.02 EUR
+      marked  $ ^0c1d… 2026-12-07 16:40:00 +0100 @revolut = 5064.02 EUR
 
 ## 5.4 Arithmetic in the amount
 
@@ -640,7 +647,7 @@ Transactions live in one file per day under the daily tree:
 
     $PALACE_DIR/notes/management/daily/YYYY/MM/YYYY-MM-DD+ledger.md
 
-Each file is an ordinary note (stamped header + `[[ledger]]` tag) whose body is
+Each file is an ordinary note (stamped header + `@ledger` tag) whose body is
 transaction lines. `plc` only ever appends; edit the files freely by hand.
 Settings live in the vault, at `<PALACE_DIR>/.plc/config`; this machine's
 recent-transaction log lives in `~/.plc/<vault>/`.
