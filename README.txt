@@ -9,7 +9,7 @@ through fzf where a picker is wanted). This keeps the binary pure and
 scriptable: the file/path side is plc's job, the editor side is the shell's.
 
 Notes are .md files under one vault ($PALACE_DIR), each seeded with a
-stamped header and linked with [[wikilinks]]. One clock and one link graph
+stamped header and linked with @links. One clock and one link graph
 are shared across every note type — including ledgers.
 
     plc init       scaffold the vault directory tree
@@ -43,7 +43,7 @@ PLC PLUGIN):
 THE METHOD
 -------------------------------------------------------------------------------
 
-plc's conventions aren't arbitrary. The stamp header, the [[wikilink]] graph,
+plc's conventions aren't arbitrary. The stamp header, the @link graph,
 the four note domains, and the daily → weekly → do → seasons → longs
 horizons all come from PALACE, a plain-text note-taking method that predates
 the binary. Its notes are text you could keep by hand; plc only removes the
@@ -127,7 +127,7 @@ isg) take:
                          each run of spaces inside TEXT becomes one + too
                          (-x "a  b" → …+a+b.md), and to the stamp's
                          prefix (isg+TEXT 2026-07-14 20:28:00 +0200)
-    -t, --tag TAG       seed an extra [[TAG]] wikilink line into the new
+    -t, --tag TAG       seed an extra @TAG line into the new
                          note's body, under its stamp (none with shot -H)
 
 daily and weekly leave a postfix as a block in the day's or week's note,
@@ -136,7 +136,7 @@ is led by TEXT alone, and the note's path is printed:
 
     TEXT 2026-07-14 20:28:00 +0200
 
-    [[TAG]]                    # with -t only
+    @TAG                       # with -t only
 
 Each run appends a fresh block, so plc stat dates its text; the same
 block left empty at the note's end is replaced. To keep the text in a
@@ -171,11 +171,11 @@ alone):
       templates/
 
 Every note plc creates (when the file is absent or empty) is seeded with a
-header: a stamp line and a [[tag]] wikilink, e.g.
+header: a stamp line and a @tag link, e.g.
 
     isg 2026-07-19 15:22:06 +0200
 
-    [[daily]]
+    @daily
 
 The stamp prefix is the author handle isg (except isg notes, which lead with
 their own index), joined by a --postfix as the filename is: isg+review,
@@ -199,7 +199,7 @@ Usage: plc daily [DD [MM [YY|YYYY]] | +N | -N] [--check | --fold]
                  [-x TEXT [-n]]
 
 Create or resolve a daily note at
-notes/management/daily/YYYY/MM/YYYY-MM-DD.md (tag [[daily]]). With no
+notes/management/daily/YYYY/MM/YYYY-MM-DD.md (tag @daily). With no
 arguments it's today; a date is day, then month, then year, any left off
 being today's, or +N/-N days from today, as plc stat reads it:
 
@@ -225,12 +225,11 @@ A note for any day but today, past or ahead, is marked with a *.
 --fold takes the shots plc shot -n left in each day's dir,
 YYYY-MM-DDTHH.MM[+postfix].md, in the order they were taken, and appends
 each to the daily note as a block: the shot's stamp line, a blank line,
-the tags under it but [[shots]], then its text, blocks set off by a blank
+the tags under it but @shots, then its text, blocks set off by a blank
 line. A shot with no stamp gets one from its name. Each block keeps its
 day in plc stat. A shot is deleted once its block reads back from the
 note; one with no text is just deleted. Links to a folded shot then name
-the daily note, across the vault: [[2026-07-19T14.03|idea]] →
-[[2026-07-19|idea]].
+the daily note, across the vault: @2026-07-19T14.03 → @2026-07-19.
 
 With --fold, the date can also be a month, a year or a range FROM .. TO,
 as plc stat takes it: each day's shots fold into that day's note. --fold
@@ -251,7 +250,7 @@ PLC WEEKLY
 Usage: plc weekly [+N | -N] [--fold | -x TEXT [-n]]
 
 Create or resolve this week's note, or the one N weeks after or before, at
-notes/management/weekly/<GGGG-Www>.md (e.g. 2026-W29.md, tag [[weekly]]).
+notes/management/weekly/<GGGG-Www>.md (e.g. 2026-W29.md, tag @weekly).
 A week starts on week_start (.plcrc, default Monday) and takes the ISO
 week number of its Thursday, the ISO week holding most of its days: from
 Monday it is the ISO week, and from Saturday, Saturday and Sunday join the
@@ -264,7 +263,7 @@ next ISO week. A note for any week but this one is marked with a *.
 
 A weekly shot file is a plc shot -w -n; the blocks, the
 deleted shots and the rewritten links are as for plc daily --fold, with
-[[GGGG-Www]] in place of the day:
+@GGGG-Www in place of the day:
 
     > plc shot -w -n -i "plan the trip"
     > plc weekly --fold         # every weekly shot into its week's note
@@ -282,7 +281,7 @@ week's with -w. The note's path is printed:
 
     isg 2026-07-14 20:28:00 +0200    # TEXT <now> with -x TEXT
 
-    [[TAG]]                          # with -t only
+    @TAG                             # with -t only
     the text                         # with -i only
 
 With no such note yet, the shot just creates it, as plc daily does: its
@@ -290,13 +289,13 @@ header is stamped now, so the text goes right under it, and only -x adds
 a block of its own.
 
     -w, --weekly       go to this week's note rather than today's
-    -n, --new          make a file, YYYY-MM-DDTHH.MM.md (tag [[shots]]),
+    -n, --new          make a file, YYYY-MM-DDTHH.MM.md (tag @shots),
                        beside the note instead
     -p, --path PATH    make the file in PATH (created if absent). A leading
                        @ resolves against the vault root (@notes/inbox);
                        otherwise PATH is relative to the cwd (or absolute)
     -i, --inline TEXT  write TEXT under the stamp (in a file, in place of
-                       the [[shots]] tag)
+                       the @shots tag)
     -H, --no-header    make a file with no stamp header (with -i, just the
                        text; alone, an empty note)
     --last             write nothing: print the note the last shot went to,
@@ -328,7 +327,7 @@ Usage: plc add NAME        (aliases: plc note, plc no)
 Create or resolve NAME.md (.md appended if missing) in the notes dir, the
 one plc config notes prints: notes in .plcrc, under the vault unless
 absolute, else <vault>/notes/triage. A new note holds the stamp line, a
-[[00_triage]] line (and a [[TAG]] line with -t), a blank line, and NAME
+@00_triage line (and a @TAG line with -t), a blank line, and NAME
 as typed, less .md and any --postfix. A note of that name
 anywhere in the vault, outside hidden dirs and matched as links match
 names, is kept and its path printed instead; one name two notes share is
@@ -336,13 +335,13 @@ refused. NAME is one file name, so a / in it is refused. Unless notes is
 absolute, the vault must validate.
 
     > plc add idea              # <vault>/notes/triage/idea.md
-    > plc no idea -t review     # the same, with a [[review]] line too
+    > plc no idea -t review     # the same, with a @review line too
 
 -------------------------------------------------------------------------------
 PLC TOP
 -------------------------------------------------------------------------------
 
-Create or resolve TOP.md at the vault root (tag [[top]]) — the palace
+Create or resolve TOP.md at the vault root (tag @top) — the palace
 landing page.
 
 -------------------------------------------------------------------------------
@@ -406,7 +405,7 @@ A plugin, in this repo:
 
     > cargo install --path plc-orphans && plc plugin enable orphans
 
-List orphan notes — those with neither outbound nor inbound [[wikilinks]].
+List orphan notes — those with neither outbound nor inbound links.
 Accounts, categories, and tags used by plc ledger are links too, so they
 take part in this graph.
 
@@ -459,7 +458,7 @@ the header plc seeds, or one written inline, so a note kept for weeks
 counts on each day it grew. Stamps, the signature that starts a stamp
 line, and the seeded header, the name plc add and murmur seed included,
 count for nothing, so a note only opened is an empty day; so do the lone
-[[tag]] lines under a line that is only a stamp, wherever it stands. Text
+@tag lines under a line that is only a stamp, wherever it stands. Text
 above every stamp is dated by the note's file name, else its mtime.
 
 The levels end at the quartiles of the year's written days, as GitHub
@@ -526,7 +525,7 @@ only the shot is listed, unless -x or -t leaves that shot out.
     -x, --postfix    only those plc daily -x TEXT, plc shot -x TEXT and the
                      like made: +TEXT in a note's file name or a shot's
                      stamp; -x "a b" asks for both, in any order
-    -t, --tag        only those with a [[TAG]] line under their stamp, or
+    -t, --tag        only those with a @TAG line under their stamp, or
                      at the top of a note with none
 
 -x and -t filter before -n counts, and match whole names, in any case. With
@@ -581,7 +580,26 @@ Usage: plc doctor [--fix]
 Check the vault's health and propose repairs. It runs even without a
 resolved vault, so it can diagnose the config itself: keys in .plcrc it
 ignores, whether the vault resolves to a real one, and its machine state
-dir. It then lists whitespace in names: link targets like [[foo bar]] and
+dir. It then checks the links.
+
+A link is @name: an @ at the start of a line or after a space, an opening
+bracket or quote, * or |, up to the next space or bracket, less the
+punctuation closing a sentence. So me@mail.com is none, nor is an @ in
+code. [[name]] reads the same, and is what plc writes for a name @ can't
+hold. doctor lists the [[links]] to write as @name, and --fix rewrites
+them:
+
+    [[note]]                → @note
+    [[note#Heading]]        → @note#Heading
+    [[note#Two words]]      → @note      the heading is lost
+    [[note|my alias]]       → @note      so is the alias
+    ![[scan.pdf]], [[#Top]]   stay, as does any link @ can't hold
+
+It names each link that loses something first, and each @word in prose that
+now reads as a link. A note keeps its modified time. --fix has no undo:
+commit the vault before it.
+
+It lists whitespace in names too: link targets like [[foo bar]] and
 the files outside hidden dirs named like foo bar.md, each run of whitespace
 to become one _ (not +, which joins a --postfix); a link's path, |alias,
 #heading and ^block stay as written. --fix renames them, unless a new name
@@ -666,7 +684,7 @@ no editor, and prints the path of its note:
     -w, --weekly        go to this week's note rather than today's
     -n, --note NAME     go to the note NAME, found or made as plc add does
     -x, --postfix TEXT  sign it TEXT rather than isg, as plc shot does
-    -t, --tag TAG       put a [[TAG]] line above the text
+    -t, --tag TAG       put a @TAG line above the text
 
 To set it up:
 
@@ -732,7 +750,7 @@ is piped, from a transcriber say.
     -f, --file FILE     transcribe a recording, which stays as it is
     -x, --postfix TEXT  add +TEXT to the signature; ledger needs -n, as a
                         +ledger note is a file of its own
-    -t, --tag TAG       put a [[TAG]] line above the text
+    -t, --tag TAG       put a @TAG line above the text
 
 It listens on this machine alone, with a model for Russian and English.
 Building it takes CMake and a C++ compiler, so it is built only when asked
@@ -827,7 +845,7 @@ A plugin, in this repo:
 
 plc graph draws the vault the way git log --graph draws history. Every
 note is a row, newest first by its stamp (else a date in its file name,
-else its mtime); a [[link]] to an older note is a parent edge, so a note
+else its mtime); a link to an older note is a parent edge, so a note
 linking several older notes is a merge. Notes with no parent are drawn o
 rather than *, so a root above an unrelated note never reads as linked.
 
@@ -866,15 +884,16 @@ It finds the vault the way plc does (PALACE_DIR, then .plcrc), falling
 back to the editor's workspace root, and indexes every .md note outside
 hidden directories.
 
-    definition    on a [[link]]: the note it names; [[note#Heading]] and
-                  [[note#^block]] land on that line, [[#Heading]] stays in
+    definition    on a link: the note it names; @note#Heading and
+                  @note#^block land on that line, [[#Heading]] stays in
                   the current note. A name with no note but declared in
-                  .plc/config ([[revolut]], [[food/groceries]]) lands on
+                  .plc/config (@revolut, #food/groceries) lands on
                   its declaration.
-    references    on a [[link]]: every link to the same target; anywhere
+    references    on a link: every link to the same target; anywhere
                   else: the current note's backlinks.
-    completion    after [[: note names as spelled on disk, plus declared
-                  accounts and categories.
+    completion    after @ or [[, and after # or ~ on a ledger entry: note
+                  names as spelled on disk, plus declared accounts and
+                  categories.
 
 A link names a note by its file name: the last path segment, without
 |alias, #heading or ^block, compared case-insensitively across Unicode and

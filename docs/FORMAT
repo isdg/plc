@@ -36,11 +36,11 @@ notes.
 4. **Nodes / Links**
 
    - Each bullet can be a **unique note node**.
-   - Use double brackets `[[Note Title]]` for links.
+   - Use `@note_title` for links, `[[note title]]` for a name `@` can't hold.
    - Example:
 
-     - [[daily]] note YYYY-MM-DD
-     - [[weekly]] note YYYY-[W]WW
+     - @daily note YYYY-MM-DD
+     - @weekly note YYYY-[W]WW
 
 5. **Timestamps**
 
@@ -65,20 +65,20 @@ notes.
 
 - **Daily / Weekly (~ days)**
 
-  - [[daily]] note YYYY-MM-DD
-  - [[weekly]] note YYYY-[W]WW
+  - @daily note YYYY-MM-DD
+  - @weekly note YYYY-[W]WW
 
 - **Zettelkasten Shots (~ days/months)**
 
-  - [[shots]]
+  - @shots
 
 - **Short-Term (~ months)**
 
-  - [[todo]] (**todo last** keyword)
+  - @todo (**todo last** keyword)
 
 - **Current Season Note (~ months)**
 
-  - [[seasons]] (current season keyword)
+  - @seasons (current season keyword)
 
 - **Long-Term (~ years)**
-  - [[longs]] (search for **long** keyword in the vault)
+  - @longs (search for **long** keyword in the vault)
