@@ -13,6 +13,23 @@ pub struct Input {
     text: String,
     /// In bytes, always between two graphemes.
     cursor: usize,
+    /// The text and cursor before each edit, for undo.
+    past: Vec<(String, usize)>,
+    /// What the last keys killed, for yank.
+    killed: String,
+    step: Step,
+}
+
+/// What the last key did, which decides what the next one joins.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Step {
+    #[default]
+    Other,
+    /// Typed into a word, undone as a whole with the space after it.
+    Word,
+    Space,
+    Kill,
+    Undo,
 }
 
 /// What a key asks for that is not an edit.
@@ -34,14 +51,25 @@ impl Input {
     /// Take `event` in a text wrapped to `width`; what it asks for, if it
     /// is for the caller to do.
     pub fn on(&mut self, event: &Event, width: usize) -> Option<Asked> {
-        match event {
-            Event::Paste(text) => self.insert(text),
-            Event::Key(key) if key.kind != KeyEventKind::Release => {
-                return self.key(key, width);
+        let before = (self.text.clone(), self.cursor);
+        let was = self.step;
+        let asked = match event {
+            Event::Paste(text) => {
+                self.step = Step::Other;
+                self.insert(text);
+                None
             }
-            _ => {}
+            Event::Key(key) if key.kind != KeyEventKind::Release => {
+                self.key(key, width)
+            }
+            _ => return None,
+        };
+        let typing = matches!(self.step, Step::Word | Step::Space);
+        let joins = was == Step::Word && typing;
+        if self.text != before.0 && self.step != Step::Undo && !joins {
+            self.past.push(before);
         }
-        None
+        asked
     }
 
     fn key(&mut self, key: &KeyEvent, width: usize) -> Option<Asked> {
@@ -49,6 +77,7 @@ impl Input {
         let ctrl = has(KeyModifiers::CONTROL);
         let alt = has(KeyModifiers::ALT);
         let by_word = ctrl || alt;
+        let was = std::mem::take(&mut self.step);
         match key.code {
             KeyCode::Enter if alt || has(KeyModifiers::SHIFT) => {
                 self.insert("\n");
@@ -63,24 +92,31 @@ impl Input {
             KeyCode::Down => self.vertical(width, 1),
             KeyCode::Home => self.cursor = self.line_start(),
             KeyCode::End => self.cursor = self.line_end(),
-            KeyCode::Backspace if by_word => self.cut_to(self.word_left()),
+            KeyCode::Backspace if by_word => self.kill(self.word_left(), was),
             KeyCode::Backspace => self.cut_to(self.left()),
             KeyCode::Delete => self.cut_to(self.right()),
-            KeyCode::Char(c) if ctrl => return self.ctrl(c, width),
+            KeyCode::Char(c) if ctrl => return self.ctrl(c, width, was),
             KeyCode::Char('b') if alt => self.cursor = self.word_left(),
             KeyCode::Char('f') if alt => self.cursor = self.word_right(),
-            KeyCode::Char('d') if alt => self.cut_to(self.word_right()),
-            KeyCode::Char(c) if !alt => self.insert(c.encode_utf8(&mut [0; 4])),
+            KeyCode::Char('d') if alt => self.kill(self.word_right(), was),
+            KeyCode::Char(c) if !alt => {
+                self.insert(c.encode_utf8(&mut [0; 4]));
+                let space = c.is_whitespace();
+                self.step = if space { Step::Space } else { Step::Word };
+            }
             _ => {}
         }
         None
     }
 
     /// The keys a shell edits its line with.
-    fn ctrl(&mut self, c: char, width: usize) -> Option<Asked> {
+    fn ctrl(&mut self, c: char, width: usize, was: Step) -> Option<Asked> {
         match c {
             'c' | 'd' if self.text.is_empty() => return Some(Asked::Cancel),
-            'c' => *self = Input::default(),
+            'c' => {
+                self.text.clear();
+                self.cursor = 0;
+            }
             'd' => self.cut_to(self.right()),
             'j' => self.insert("\n"),
             'a' => self.cursor = self.line_start(),
@@ -90,9 +126,16 @@ impl Input {
             'p' => self.vertical(width, -1),
             'n' => self.vertical(width, 1),
             'h' => self.cut_to(self.left()),
-            'w' => self.cut_to(self.word_left()),
-            'u' => self.cut_to(self.line_start()),
-            'k' => self.cut_to(self.line_end()),
+            'w' => self.kill(self.word_left(), was),
+            'u' => self.kill(self.line_start(), was),
+            // At the end of a line, the newline: the next one joins it.
+            'k' if self.cursor == self.line_end() => {
+                self.kill(self.right(), was);
+            }
+            'k' => self.kill(self.line_end(), was),
+            'y' => self.insert(&self.killed.clone()),
+            // Ctrl-_, which is also what terminals send as Ctrl-7 or Ctrl-/.
+            '_' | '-' | '7' | '/' => self.undo(),
             _ => {}
         }
         None
@@ -120,6 +163,30 @@ impl Input {
         let (from, to) = (self.cursor.min(to), self.cursor.max(to));
         self.text.replace_range(from..to, "");
         self.cursor = from;
+    }
+
+    /// Delete up to `to` and keep it for yank, with what the kill just
+    /// before took.
+    fn kill(&mut self, to: usize, was: Step) {
+        let (from, end) = (self.cursor.min(to), self.cursor.max(to));
+        let cut = &self.text[from..end];
+        self.step = if cut.is_empty() { was } else { Step::Kill };
+        if cut.is_empty() {
+            return;
+        }
+        if was != Step::Kill {
+            self.killed.clear();
+        }
+        let at = if to < self.cursor { 0 } else { self.killed.len() };
+        self.killed.insert_str(at, cut);
+        self.cut_to(to);
+    }
+
+    fn undo(&mut self) {
+        self.step = Step::Undo;
+        if let Some((text, cursor)) = self.past.pop() {
+            (self.text, self.cursor) = (text, cursor);
+        }
     }
 
     fn left(&self) -> usize {
@@ -194,7 +261,8 @@ mod tests {
     /// The text with `|` for its cursor, after `keys` in `text`.
     fn after(text: &str, keys: &[(KeyCode, KeyModifiers)]) -> String {
         let cursor = text.find('|').unwrap();
-        let mut input = Input { text: text.replacen('|', "", 1), cursor };
+        let text = text.replacen('|', "", 1);
+        let mut input = Input { text, cursor, ..Input::default() };
         for (code, mods) in keys {
             let event = Event::Key(KeyEvent::new(*code, *mods));
             assert_eq!(input.on(&event, 8), None, "{code:?}");
@@ -225,6 +293,8 @@ mod tests {
             ("a\nbc|d", Char('u'), CTRL, "a\n|d"),
             ("a|bc\nd", Char('k'), CTRL, "a|\nd"),
             ("a\nbc|", Char('a'), CTRL, "a\n|bc"),
+            ("a|\nd", Char('k'), CTRL, "a|d"),
+            ("a|", Char('k'), CTRL, "a|"),
             ("|ab\nc", End, NONE, "ab|\nc"),
             ("one tw|o", Left, ALT, "one |two"),
             ("one| two x", Right, CTRL, "one two| x"),
@@ -232,6 +302,51 @@ mod tests {
         ] {
             assert_eq!(after(text, &[(code, mods)]), want, "{text} {code:?}");
         }
+    }
+
+    fn ctrl(keys: &str) -> Vec<(KeyCode, KeyModifiers)> {
+        keys.chars().map(|c| (KeyCode::Char(c), CTRL)).collect()
+    }
+
+    #[test]
+    fn what_is_killed_can_be_yanked() {
+        for (text, keys, want) in [
+            ("one two|", "wy", "one two|"),
+            ("one two|", "way", "two|one "),
+            // Kills in a row are one, in the order of the text.
+            ("one two three|", "wwy", "one two three|"),
+            ("a|b\nc", "kkky", "ab\nc|"),
+            ("a|b\nc", "kyy", "abb|\nc"),
+            // One after another key starts anew.
+            ("one two|", "wbwy", "one| "),
+            ("ab|", "hy", "a|"),
+        ] {
+            assert_eq!(after(text, &ctrl(keys)), want, "{text} {keys}");
+        }
+    }
+
+    #[test]
+    fn undo_takes_back_a_word_or_an_edit() {
+        let typed = |text: &str| -> Vec<_> {
+            text.chars().map(|c| (KeyCode::Char(c), NONE)).collect()
+        };
+        for (first, keys, want) in [
+            ("one two", "_", "one |"),
+            ("one two", "__", "|"),
+            ("one two", "___", "|"),
+            ("one two", "7", "one |"),
+            ("one two", "w_", "one two|"),
+            ("one two", "c_", "one two|"),
+            ("one two", "wy__", "one two|"),
+            ("one two", "a_", "one |"),
+        ] {
+            let keys = [typed(first), ctrl(keys)].concat();
+            assert_eq!(after("|", &keys), want, "{keys:?}");
+        }
+        let mut input = Input::default();
+        input.on(&Event::Paste("a b\nc".into()), 80);
+        input.on(&Event::Key(KeyEvent::new(KeyCode::Char('_'), CTRL)), 80);
+        assert_eq!(input.text(), "");
     }
 
     #[test]

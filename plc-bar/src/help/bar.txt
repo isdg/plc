@@ -30,6 +30,10 @@ KEYS
     tab               Switch between today's note and this week's.
     esc               Leave without saving; twice when there is text.
     ctrl-c            Clear the text; leave when there is none.
+    ctrl-_, ctrl-/    Undo: a word typed, or any other edit, a cleared text
+                      too.
+    ctrl-y            Put back what ctrl-w, ctrl-u, ctrl-k, alt-d or
+                      alt-backspace deleted last.
 
 The arrows and the keys a shell edits its line with (ctrl-a, ctrl-e, ctrl-w,
 ctrl-u, ctrl-k, alt-b, alt-f) work as they do there.

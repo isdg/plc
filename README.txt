@@ -680,6 +680,8 @@ and in .plcrc, if you like, how the bar looks, in plc voice too:
   - A pasted text keeps its lines, and is not saved until Enter.
   - Esc leaves without saving, asked twice when there is text. Ctrl-C clears
     the text, and leaves when there is none.
+  - Ctrl-_ undoes, a cleared text too, and Ctrl-Y puts back what Ctrl-W,
+    Ctrl-U or Ctrl-K deleted.
   - The crate is a library too: plc voice draws its bar with it.
 
 -------------------------------------------------------------------------------
