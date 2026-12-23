@@ -408,3 +408,23 @@ fn bare_links_resolve_and_complete() {
     let heading = lsp.at("textDocument/completion", &new, (3, 1));
     assert_eq!(heading, Value::Null);
 }
+
+#[test]
+fn tokens_mark_the_links_that_resolve() {
+    let vault = Vault::new("tokens");
+    let mut lsp = Lsp::start(&vault, false, true);
+    let new = vault.uri("notes/new.md");
+    let text = "дар @дар @john [[b|x]]\n`@b`\n$ -1 EUR @revolut #nope\n";
+    lsp.open(&new, text);
+    let ask = json!({ "textDocument": { "uri": new } });
+    let method = "textDocument/semanticTokens/full";
+    let got = lsp.request(method, ask.clone());
+    let want = json!([0, 4, 4, 0, 0, 0, 11, 7, 0, 0, 2, 9, 8, 0, 0]);
+    assert_eq!(got["data"], want);
+
+    fs::write(vault.0.join("notes/john.md"), "").unwrap();
+    file_event(&mut lsp, vault.uri("notes/john.md"), 1);
+    let got = lsp.request(method, ask);
+    let want = json!([0, 5, 5, 0, 0]);
+    assert_eq!(got["data"].as_array().unwrap()[5..10], want.as_array().unwrap()[..]);
+}

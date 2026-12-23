@@ -22,11 +22,15 @@ use crate::vault::{find_anchor, line_location, Target, Vault};
 
 const WATCH_ID: &str = "plc-watch";
 const PREVIEW_LINES: usize = 12;
+/// The one semantic token: a link that leads somewhere.
+const LINK: SemanticTokenType = SemanticTokenType::new("link");
 
 struct Setup {
     root: Option<PathBuf>,
     enc: Encoding,
     watch: bool,
+    /// Whether the client re-asks for tokens when told to.
+    refresh: bool,
 }
 
 pub struct Backend {
@@ -203,6 +207,38 @@ impl Backend {
     }
 }
 
+/// A token for each link of `text`, the note at `from`, that resolves.
+fn link_tokens(
+    v: &Vault,
+    text: &str,
+    from: &Path,
+    enc: Encoding,
+) -> Vec<SemanticToken> {
+    let idx = LineIndex::new(text, enc);
+    let mut last = Position::new(0, 0);
+    let mut out = Vec::new();
+    for link in links(text) {
+        let written = &text[link.range.clone()];
+        let missing = matches!(v.resolve(link.inner, from), Target::Missing);
+        // A token can't span lines, nor can a real link.
+        if missing || written.contains('\n') {
+            continue;
+        }
+        let at = idx.position(link.range.start);
+        let delta_line = at.line - last.line;
+        let from_col = if delta_line == 0 { last.character } else { 0 };
+        out.push(SemanticToken {
+            delta_line,
+            delta_start: at.character - from_col,
+            length: enc.len(written),
+            token_type: 0,
+            token_modifiers_bitset: 0,
+        });
+        last = at;
+    }
+    out
+}
+
 /// How a completed link is written.
 #[derive(Clone, Copy)]
 enum Form {
@@ -312,12 +348,24 @@ impl LanguageServer for Backend {
             .and_then(|w| w.did_change_watched_files)
             .and_then(|w| w.dynamic_registration)
             .unwrap_or(false);
+        let refresh = p
+            .capabilities
+            .workspace
+            .as_ref()
+            .and_then(|w| w.semantic_tokens.as_ref())
+            .and_then(|s| s.refresh_support)
+            .unwrap_or(false);
         let root = palace_dir()
             .ok()
             .filter(|d| d.is_dir())
             .or_else(|| workspace_root(&p))
             .map(|d| real(&d));
-        let _ = self.setup.set(Setup { root, enc, watch });
+        let _ = self.setup.set(Setup {
+            root,
+            enc,
+            watch,
+            refresh,
+        });
 
         Ok(InitializeResult {
             server_info: Some(ServerInfo {
@@ -331,6 +379,17 @@ impl LanguageServer for Backend {
                 )),
                 definition_provider: Some(OneOf::Left(true)),
                 references_provider: Some(OneOf::Left(true)),
+                semantic_tokens_provider: Some(
+                    SemanticTokensOptions {
+                        legend: SemanticTokensLegend {
+                            token_types: vec![LINK],
+                            token_modifiers: Vec::new(),
+                        },
+                        full: Some(SemanticTokensFullOptions::Bool(true)),
+                        ..Default::default()
+                    }
+                    .into(),
+                ),
                 completion_provider: Some(CompletionOptions {
                     trigger_characters: Some(
                         ["[", "@", "#", "~"].map(String::from).to_vec(),
@@ -391,6 +450,27 @@ impl LanguageServer for Backend {
                 self.refresh(&change.uri).await;
             }
         }
+        // A note made or removed changes which links elsewhere resolve.
+        if self.setup.get().is_some_and(|s| s.refresh) {
+            let _ = self.client.semantic_tokens_refresh().await;
+        }
+    }
+
+    async fn semantic_tokens_full(
+        &self,
+        p: SemanticTokensParams,
+    ) -> Result<Option<SemanticTokensResult>> {
+        let uri = &p.text_document.uri;
+        let start = Position::new(0, 0);
+        let (Some((text, _)), Some(from), Some(lock)) =
+            (self.locate(uri, start), file_path(uri), self.vault().await)
+        else {
+            return Ok(None);
+        };
+        let data =
+            link_tokens(&lock.read().unwrap(), &text, &from, self.enc());
+        let tokens = SemanticTokens { result_id: None, data };
+        Ok(Some(tokens.into()))
     }
 
     async fn goto_definition(

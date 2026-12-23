@@ -892,6 +892,8 @@ hidden directories.
                   its declaration.
     references    on a link: every link to the same target; anywhere
                   else: the current note's backlinks.
+    highlight     each link that leads to a note or a declared name, as the
+                  semantic token `link`; one that names nothing stays plain.
     completion    after @ or [[, and after # or ~ on a ledger entry: note
                   names as spelled on disk, plus declared accounts and
                   categories.
