@@ -159,7 +159,7 @@ fn entries(
     };
     let (kind, name) = classify(root, triage, &path);
     let takes_shots = kind.shot().is_some();
-    let held = if takes_shots || kind.is_shot() || marks.has_tag() {
+    let held = if takes_shots || kind.is_shot() || marks.tag().is_some() {
         let bytes = fs::read(&path).unwrap_or_default();
         String::from_utf8_lossy(&bytes).into_owned()
     } else {

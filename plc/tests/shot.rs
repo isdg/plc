@@ -166,6 +166,17 @@ fn the_last_shot_is_where_the_last_one_went() {
     assert_eq!(last(&[]), file);
 }
 
+#[test]
+fn a_shot_file_with_text_has_its_tag() {
+    let home = with_rc("shot-file-tag");
+    for to in [&["-n"][..], &["-w", "-n"], &["-p", "@notes/inbox"]] {
+        let path = shot(&home, &[to, &["-i", "one", "-t", "pr"]].concat());
+        assert_eq!(shape(&path), ["isg <now>", "", "[[pr]]", "one"], "{to:?}");
+    }
+    let found = ok(&mut home.plc(&["recent", "-t", "pr"]));
+    assert_eq!(found.lines().count(), 3, "{found}");
+}
+
 /// Take two shots into one file, again if the minute turned between them.
 fn same_minute(home: &Home, first: &[&str], second: &[&str]) -> String {
     loop {

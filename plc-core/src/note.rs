@@ -60,9 +60,9 @@ impl NoteOpts {
         postfix.is_some_and(|p| p == "ledger" || p.ends_with("+ledger"))
     }
 
-    /// Whether these hold a tag, so [`NoteOpts::fits`] looks at a note's.
-    pub fn has_tag(&self) -> bool {
-        self.tag.is_some()
+    /// The tag, as it goes between the brackets of its line.
+    pub fn tag(&self) -> Option<&str> {
+        self.tag.as_deref()
     }
 
     /// Whether a note named `stem`, under `tags`, has what these add: each

@@ -135,7 +135,7 @@ fn file(
         }
         (inline, no_header) => {
             let stamp = opts.stamp_line(sign);
-            let body = build_body(&stamp, inline, !no_header);
+            let body = build_body(&stamp, opts.tag(), inline, !no_header);
             note::ensure_file(dir, "", &filename, &body, opts)
         }
     }
@@ -198,15 +198,22 @@ fn newest_daily(tree: &Path) -> std::io::Result<Option<PathBuf>> {
     Ok(None)
 }
 
-/// Assemble the note body from a stamp, optional inline text, and whether to
-/// keep the stamp header. The stamp and the text are joined by a blank line;
-/// each present piece ends in a newline (no header + no text → empty file).
-fn build_body(stamp: &str, inline: Option<&str>, header: bool) -> String {
-    match (header, inline) {
-        (true, Some(text)) => format!("{stamp}\n\n{text}\n"),
-        (true, None) => format!("{stamp}\n"),
-        (false, Some(text)) => format!("{text}\n"),
-        (false, None) => String::new(),
+/// Assemble the note body from a stamp, an optional tag and inline text, and
+/// whether to keep the header, the stamp and the tag. A blank line follows
+/// the stamp; each present piece ends in a newline (none → empty file).
+fn build_body(
+    stamp: &str,
+    tag: Option<&str>,
+    inline: Option<&str>,
+    header: bool,
+) -> String {
+    let tag = tag.filter(|_| header).map(|tag| format!("[[{tag}]]"));
+    let below: Vec<&str> = tag.as_deref().into_iter().chain(inline).collect();
+    let below: String = below.iter().map(|l| format!("{l}\n")).collect();
+    match (header, below.is_empty()) {
+        (true, true) => format!("{stamp}\n"),
+        (true, false) => format!("{stamp}\n\n{below}"),
+        (false, _) => below,
     }
 }
 
@@ -250,21 +257,26 @@ mod tests {
 
     #[test]
     fn body_header_and_text() {
-        assert_eq!(build_body("isg 2026", Some("note"), true), "isg 2026\n\nnote\n");
+        let body = |tag| build_body("isg 2026", tag, Some("note"), true);
+        assert_eq!(body(None), "isg 2026\n\nnote\n");
+        assert_eq!(body(Some("pr")), "isg 2026\n\n[[pr]]\nnote\n");
     }
 
     #[test]
     fn body_header_only() {
-        assert_eq!(build_body("isg 2026", None, true), "isg 2026\n");
+        assert_eq!(build_body("isg 2026", None, None, true), "isg 2026\n");
     }
 
     #[test]
     fn body_text_only() {
-        assert_eq!(build_body("isg 2026", Some("note"), false), "note\n");
+        for tag in [None, Some("pr")] {
+            let body = build_body("isg 2026", tag, Some("note"), false);
+            assert_eq!(body, "note\n");
+        }
     }
 
     #[test]
     fn body_empty_when_no_header_no_text() {
-        assert_eq!(build_body("isg 2026", None, false), "");
+        assert_eq!(build_body("isg 2026", None, None, false), "");
     }
 }

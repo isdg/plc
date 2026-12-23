@@ -128,7 +128,7 @@ isg) take:
                          (-x "a  b" → …+a+b.md), and to the stamp's
                          prefix (isg+TEXT 2026-07-14 20:28:00 +0200)
     -t, --tag TAG       seed an extra [[TAG]] wikilink line into the new
-                         note's body (header-seeded notes only)
+                         note's body, under its stamp (none with shot -H)
 
 daily and weekly leave a postfix as a block in the day's or week's note,
 created first if need be, rather than make a …+TEXT.md. The block's stamp
