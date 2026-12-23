@@ -14,7 +14,7 @@ use chrono::{Local, NaiveDate, NaiveTime, TimeZone};
 use plc_core::dated::Target;
 use plc_core::notes::TIMESTAMP_FMT;
 use plc_core::{
-    activity, fold_name, lone_link, normalize_target, notes, rename_links,
+    fold_name, lone_link, notes, rename_links,
 };
 
 use crate::note::{self, NoteOpts};
@@ -205,13 +205,18 @@ pub fn shot_name(stem: &str) -> Option<(NaiveDate, NaiveTime, Option<&str>)> {
 
 /// The block `shot`, holding `text`, leaves in its daily note: its stamp
 /// line, a blank line, the tags under it but `@shots`, then its text.
-/// `None` when it holds neither text, as `plc stat` counts it, nor a tag of
-/// its own: an `@name` alone on its line may be all that was written.
+/// `None` when it holds nothing but its own stamp and that tag.
 fn block(text: &str, shot: &Shot) -> Option<String> {
-    let mut tags = text.lines().filter_map(lone_link).map(normalize_target);
-    let tagged = tags.any(|tag| tag != SHOTS);
-    let bytes = activity::note_bytes(text, &shot.stem, Some(shot.day));
-    if bytes.is_empty() && !tagged {
+    let own = |line: &str| {
+        notes::stamp(line).is_some_and(|at| {
+            let clock = at.time().format("%H.%M").to_string();
+            at.date_naive() == shot.day
+                && clock == shot.time.format("%H.%M").to_string()
+        })
+    };
+    let mut held = text.lines().peekable();
+    held.next_if(|l| own(l));
+    if held.all(|l| l.trim().is_empty() || shots_tag(l)) {
         return None;
     }
     let mut lines = text.lines().peekable();
@@ -219,8 +224,7 @@ fn block(text: &str, shot: &Shot) -> Option<String> {
     let synthesized = stamp(shot);
     let mut out = vec![first.unwrap_or(&synthesized), ""];
     while let Some(line) = lines.next_if(|l| first.is_some() && header(l)) {
-        let tag = lone_link(line).map(normalize_target);
-        if tag.is_some_and(|tag| tag != SHOTS) {
+        if !line.trim().is_empty() && !shots_tag(line) {
             out.push(line);
         }
     }
@@ -244,6 +248,11 @@ fn stamp(shot: &Shot) -> String {
         None => note::SIGNATURE.to_string(),
     };
     format!("{signature} {}", local.format(TIMESTAMP_FMT))
+}
+
+/// Whether `line` is the tag `plc shot` seeds, with nothing of the user's.
+fn shots_tag(line: &str) -> bool {
+    lone_link(line).is_some_and(|tag| fold_name(tag) == SHOTS)
 }
 
 fn header(line: &str) -> bool {
@@ -344,6 +353,27 @@ mod tests {
         let text = "isg 2026-11-10 14:03:11 +0100\n\n@john\n";
         let got = block(text, &shot("2026-11-10T14.03"));
         assert_eq!(got.as_deref(), Some(text.trim_end()));
+    }
+
+    #[test]
+    fn a_shot_is_empty_only_past_its_stamp_and_shots_tag() {
+        let shot = shot("2026-11-10T14.03");
+        let head = "isg 2026-11-10 14:03:11 +0100\n\n@shots\n\n";
+        for text in [
+            "dentist 2026-11-20 15:00:00 +0100",
+            "isg 2026-11-10 15:00:00 +0100",
+            "[[shots|buy milk]]",
+            "[[shots#call Bob back]]",
+            "@ideas/shots",
+            "2026-11-10T14.03",
+        ] {
+            let got = block(&format!("{head}{text}\n"), &shot);
+            assert!(got.is_some_and(|b| b.ends_with(text)), "{text}");
+        }
+        let alone = "dentist 2026-11-20 15:00:00 +0100\n";
+        let got = block(alone, &shot).unwrap();
+        assert!(got.starts_with(alone.trim_end()), "{got}");
+        assert_eq!(block(&head.replace("@shots", "[[shots]]"), &shot), None);
     }
 
     #[test]
