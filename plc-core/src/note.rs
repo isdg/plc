@@ -60,7 +60,7 @@ impl NoteOpts {
         postfix.is_some_and(|p| p == "ledger" || p.ends_with("+ledger"))
     }
 
-    /// Whether these hold a tag, so [`NoteOpts::mark`] looks at a note's.
+    /// Whether these hold a tag, so [`NoteOpts::fits`] looks at a note's.
     pub fn has_tag(&self) -> bool {
         self.tag.is_some()
     }
