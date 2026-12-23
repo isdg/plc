@@ -6,6 +6,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::Parser;
+use plc_bar::event::{Event, KeyCode, KeyEventKind};
 use plc_bar::input::{Asked, Input};
 use plc_bar::style::Stylize as _;
 use plc_bar::{Bar, Span, View};
@@ -60,25 +61,23 @@ impl Cli {
 }
 
 fn main() -> ExitCode {
-    plc_plugin::run("bar", |ctx| {
-        let cli = Cli::parse();
-        take(ctx, cli.shot(), &cli.label())
-    })
+    plc_plugin::run("bar", |ctx| take(ctx, Cli::parse()))
 }
 
 /// Have the shot typed, and leave it. All that can be wrong with it is
 /// found before it is.
-fn take(ctx: &Context, shot: Shot, into: &str) -> Result<String, String> {
-    ctx.check(&shot)?;
+fn take(ctx: &Context, mut cli: Cli) -> Result<String, String> {
+    ctx.check(&cli.shot())?;
     if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
         return Err("needs a terminal; plc shot -i TEXT does not".into());
     }
     let mut bar = Bar::open().map_err(terminal)?;
-    let text = typed(&mut bar, into).map_err(terminal)?;
+    let text = typed(&mut bar, &mut cli).map_err(terminal)?;
     let text = text.ok_or("cancelled")?;
-    let left = ctx.shot(&shot.text(&text));
+    let left = ctx.shot(&cli.shot().text(&text));
+    let into = cli.label();
     let status = match left {
-        Ok(_) => vec!["  ✓".to_string().green(), dim(" saved to", into)],
+        Ok(_) => vec!["  ✓".to_string().green(), dim(" saved to", &into)],
         Err(_) => vec!["  ✗".to_string().red(), dim(" not", "saved")],
     };
     let _ = bar.draw(&View { text: &text, status, ..View::default() });
@@ -87,14 +86,15 @@ fn take(ctx: &Context, shot: Shot, into: &str) -> Result<String, String> {
     Ok(note.display().to_string())
 }
 
-/// The text typed until Enter; none when it was cancelled.
-fn typed(bar: &mut Bar, into: &str) -> io::Result<Option<String>> {
+/// The text typed until Enter; none when it was cancelled. Tab moves the
+/// shot between the daily and the weekly note.
+fn typed(bar: &mut Bar, cli: &mut Cli) -> io::Result<Option<String>> {
     let mut input = Input::default();
     let mut leaving = false;
     loop {
         let status = match leaving {
             true => vec![AGAIN.to_string().yellow()],
-            false => vec![dim(" ", into)],
+            false => vec![dim(" ", &cli.label())],
         };
         bar.draw(&View {
             text: input.text(),
@@ -104,6 +104,7 @@ fn typed(bar: &mut Bar, into: &str) -> io::Result<Option<String>> {
             ..View::default()
         })?;
         let Some(event) = bar.event(WAIT)? else { continue };
+        cli.weekly ^= is_tab(&event);
         let asked = input.on(&event, plc_bar::text_width()?);
         let blank = input.text().trim().is_empty();
         match asked {
@@ -121,6 +122,11 @@ fn typed(bar: &mut Bar, into: &str) -> io::Result<Option<String>> {
     }
     let text = input.text().trim_end().trim_start_matches('\n');
     Ok(Some(text.to_string()))
+}
+
+fn is_tab(event: &Event) -> bool {
+    matches!(event, Event::Key(key)
+        if key.code == KeyCode::Tab && key.kind == KeyEventKind::Press)
 }
 
 fn dim(what: &str, into: &str) -> Span {

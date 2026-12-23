@@ -659,6 +659,8 @@ To set it up:
 
     > cargo install --path plc-bar && plc plugin enable bar
 
+  - Tab switches between today's note and this week's, and the status line
+    says which.
   - Shift-Enter starts a new line; Alt-Enter and Ctrl-J do too, in a
     terminal that can't tell Shift-Enter from Enter. In tmux it takes:
 
