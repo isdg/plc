@@ -117,7 +117,7 @@ pub fn lines(paths: &[PathBuf]) -> String {
 type Names = HashMap<String, String>;
 
 fn relink(text: &str, names: &Names) -> (String, usize) {
-    rename_links(text, |name| names.get(&fold_name(name)).cloned())
+    rename_links(text, |_, name| names.get(&fold_name(name)).cloned())
 }
 
 /// Append to `target`'s note, seeded if need be, the `blocks` it does not

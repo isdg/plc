@@ -106,3 +106,34 @@ fn doctor_writes_links_bare_and_keeps_the_modified_time() {
     let again = ok(&mut home.plc(&["doctor"]));
     assert!(again.contains("Links — all good"), "{again}");
 }
+
+#[test]
+fn doctor_leaves_code_and_citations_as_written() {
+    let home = Home::new("links-code");
+    home.vault("palace");
+    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    let texts = [
+        "```sh\nif [[ -f \"$x\" && $y == 1 ]]; then\n```\n",
+        "Use `[[ -z $x ]]` here. if [[ $a == b ]]; then\n",
+        "```\nm = [[1 2]]\n```\n",
+        "[[Smith et al]](https://x.com/p.pdf)\n",
+        "- ```sh\n  if [[ foo ]]; then\n  echo [[a]]\n  ```\n",
+        "1. ```toml\n   [[bin]]\n   ```\n",
+        "```md\n> ```\n> [[a]]\n> ```\n```\n",
+        "`name = 1\n[[bin]] and then`\n",
+        "---\nup: [[a]]\n...\n",
+        "\u{feff}---\nup: [[a]]\n---\n",
+        "+++\n[[menu]]\n+++\n",
+    ];
+    for (n, text) in texts.iter().enumerate() {
+        home.write(&format!("palace/notes/n{n}.md"), text);
+    }
+    let after = "> ```\n> x\n[[a]]\n\n- ```\n  x\n  ```\n\n[[a b]]\n";
+    home.write("palace/notes/after.md", after);
+    ok(&mut home.plc(&["doctor", "--fix"]));
+    for (n, text) in texts.iter().enumerate() {
+        assert_eq!(read(&home, &format!("palace/notes/n{n}.md")), *text);
+    }
+    let after = after.replace("[[a]]", "@a").replace("[[a b]]", "@a_b");
+    assert_eq!(read(&home, "palace/notes/after.md"), after);
+}

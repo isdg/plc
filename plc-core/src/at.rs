@@ -8,7 +8,7 @@
 
 use std::ops::Range;
 
-use crate::links;
+use crate::{links, Link};
 
 const OPENERS: &str = "([{<\"'“‘«„*|";
 const STOPS: &str = "[](){}<>\"`|*,;\\“”«»„";
@@ -166,29 +166,67 @@ fn holds(spans: &[Range<usize>], at: usize) -> bool {
     spans.get(next).is_some_and(|s| s.contains(&at))
 }
 
-/// The code of `content`, in order: fenced blocks and inline spans.
+/// The code of `content`, in order: fenced blocks and inline spans, which
+/// may run over the lines of a paragraph.
 fn code_spans(content: &str) -> Vec<Range<usize>> {
     let mut out = Vec::new();
-    let mut fence: Option<(&str, usize)> = None;
+    let mut fence: Option<(&str, usize, usize)> = None;
+    let mut paragraph = 0;
     let mut start = 0;
     for line in content.split_inclusive('\n') {
-        let quote = |c: char| c == '>' || c.is_whitespace();
-        let body = line.trim_start_matches(quote).trim_end();
-        let mark = fence_mark(body);
-        match fence {
-            Some((open, from)) => {
-                if body == mark && mark.starts_with(open) {
-                    out.push(from..start + line.len());
-                    fence = None;
-                }
-            }
-            None if !mark.is_empty() => fence = Some((mark, start)),
-            None => inline_code(line, start, &mut out),
+        let end = start + line.len();
+        let (quotes, body) = unquoted(line);
+        // A quote that ends takes its open fence with it.
+        if let Some((_, _, from)) = fence.take_if(|f| quotes < f.1) {
+            out.push(from..start);
+            paragraph = start;
         }
-        start += line.len();
+        if let Some((open, depth, from)) = fence {
+            let mark = fence_mark(body);
+            if quotes == depth && body == mark && mark.starts_with(open) {
+                out.push(from..end);
+                fence = None;
+                paragraph = end;
+            }
+        } else {
+            let mark = fence_mark(unlisted(body));
+            if !mark.is_empty() || body.is_empty() {
+                inline_code(&content[paragraph..start], paragraph, &mut out);
+                paragraph = end;
+            }
+            if !mark.is_empty() {
+                fence = Some((mark, quotes, start));
+            }
+        }
+        start = end;
     }
-    out.extend(fence.map(|(_, from)| from..content.len()));
+    match fence {
+        Some((_, _, from)) => out.push(from..content.len()),
+        None => inline_code(&content[paragraph..], paragraph, &mut out),
+    }
     out
+}
+
+/// How many `>` quote `line`, and what they quote, trimmed.
+fn unquoted(line: &str) -> (usize, &str) {
+    let quote = |c: char| c == '>' || c.is_whitespace();
+    let body = line.trim_start_matches(quote);
+    let lead = &line[..line.len() - body.len()];
+    (lead.matches('>').count(), body.trim_end())
+}
+
+/// `body` less the list markers it starts with.
+fn unlisted(body: &str) -> &str {
+    let digits = body.trim_start_matches(|c: char| c.is_ascii_digit());
+    let rest = if digits.len() < body.len() {
+        digits.strip_prefix(['.', ')'])
+    } else {
+        body.strip_prefix(['-', '*', '+'])
+    };
+    match rest.filter(|r| r.starts_with([' ', '\t'])) {
+        Some(rest) => unlisted(rest.trim_start()),
+        None => body,
+    }
 }
 
 /// The run of three or more backticks or tildes that makes `body` a fence.
@@ -203,9 +241,9 @@ fn fence_mark(body: &str) -> &str {
     ""
 }
 
-fn inline_code(line: &str, start: usize, out: &mut Vec<Range<usize>>) {
+fn inline_code(text: &str, start: usize, out: &mut Vec<Range<usize>>) {
     let mut runs: Vec<Range<usize>> = Vec::new();
-    for (at, _) in line.match_indices('`') {
+    for (at, _) in text.match_indices('`') {
         match runs.last_mut() {
             Some(run) if run.end == at => run.end += 1,
             _ => runs.push(at..at + 1),
@@ -224,6 +262,32 @@ fn inline_code(line: &str, start: usize, out: &mut Vec<Range<usize>>) {
     }
 }
 
+/// Tells the links of a text from what only looks like one: code, a shell
+/// test, a citation's `[[1]](url)`, an unclosed `[[` that swallowed prose.
+pub struct Plain<'a> {
+    content: &'a str,
+    code: Vec<Range<usize>>,
+}
+
+impl<'a> Plain<'a> {
+    pub fn new(content: &'a str) -> Plain<'a> {
+        Plain { content, code: code_spans(content) }
+    }
+
+    /// Whether `link`, one of the text's [`links`], may be rewritten.
+    pub fn holds(&self, link: &Link) -> bool {
+        let inner = link.inner;
+        let spaced = inner.starts_with(char::is_whitespace)
+            && inner.ends_with(char::is_whitespace);
+        let test = spaced && inner.split_whitespace().nth(1).is_some();
+        !test
+            && !inner.contains(['\n', '[', '`'])
+            && !inner.contains("||")
+            && !self.content[link.range.end..].starts_with(['(', '['])
+            && !holds(&self.code, link.range.start)
+    }
+}
+
 /// What [`to_bare`] made of a text.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Bared {
@@ -238,16 +302,16 @@ pub struct Bared {
 
 /// Rewrite the `[[link]]`s of `content` as `@name`, dropping an alias, and a
 /// heading or block that can't stand bare. A link stays when it would not
-/// read back as the same name, or is none: an unclosed `[[` that swallowed
-/// prose, a citation's `[[1]](url)`, a shell test, YAML front matter. Ledger
-/// entries' heads are `plc ledger fmt`'s.
+/// read back as the same name, is not [`Plain`], or is in front matter, whose
+/// values can't start with an `@`. Ledger entries' heads are
+/// `plc ledger fmt`'s.
 pub fn to_bare(content: &str) -> Bared {
-    let code = code_spans(content);
+    let plain = Plain::new(content);
     let matter = front_matter(content);
     let mut out = Bared::default();
     let mut at = 0;
     for link in links(content) {
-        let Range { start, end } = link.range;
+        let Range { start, end } = link.range.clone();
         let line_at = content[..start].rfind('\n').map_or(0, |n| n + 1);
         let bracketed = content[start..].starts_with("[[");
         let sigil = content[..start].ends_with(['@', '#', '~']);
@@ -266,14 +330,10 @@ pub fn to_bare(content: &str) -> Bared {
         let quoted = before.strip_suffix('\'').is_none_or(|b| {
             b.is_empty() || b.ends_with(char::is_whitespace)
         });
-        let plain = !link.inner.contains(['\n', '[', '`'])
-            && !link.inner.contains("||")
-            && !after.starts_with(['(', '[']);
-        let free = plain
+        let free = plain.holds(&link)
             && quoted
             && start >= matter
-            && opens(before)
-            && !holds(&code, start);
+            && opens(before);
         let new = [full, name].into_iter().find(reads).filter(|_| free);
         let Some(new) = new else {
             out.kept.push(link.inner.to_string());
@@ -291,16 +351,19 @@ pub fn to_bare(content: &str) -> Bared {
     out
 }
 
-/// Where `content`'s YAML front matter ends, 0 when it has none.
+/// Where `content`'s front matter, YAML or TOML, ends: 0 when it has none.
 fn front_matter(content: &str) -> usize {
     let mut lines = content.split_inclusive('\n');
-    let mut end = match lines.next() {
-        Some(first) if first.trim_end() == "---" => first.len(),
+    let Some(first) = lines.next() else { return 0 };
+    let ends: &[&str] = match first.trim_start_matches('\u{feff}').trim_end() {
+        "---" => &["---", "..."],
+        "+++" => &["+++"],
         _ => return 0,
     };
+    let mut end = first.len();
     for line in lines {
         end += line.len();
-        if line.trim_end() == "---" {
+        if ends.contains(&line.trim_end()) {
             return end;
         }
     }

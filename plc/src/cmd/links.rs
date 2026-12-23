@@ -10,7 +10,7 @@ use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use plc_core::at::{self, to_bare};
+use plc_core::at::{self, to_bare, Plain};
 use plc_core::{fold_name, links, normalize_target, notes, rename_links};
 
 use crate::config::Palace;
@@ -90,8 +90,9 @@ fn plan(root: &Path) -> Plan {
             }
         }
         let mut names = Vec::new();
-        let (new, n) = rename_links(&text, |name| {
-            let new = unspaced(name)?;
+        let plain = Plain::new(&text);
+        let (new, n) = rename_links(&text, |link, name| {
+            let new = unspaced(name).filter(|_| plain.holds(link))?;
             names.push((name.to_string(), new.clone()));
             Some(new)
         });

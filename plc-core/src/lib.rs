@@ -130,14 +130,14 @@ pub fn lone_link(line: &str) -> Option<&str> {
     (!inner.contains("[[")).then_some(inner)
 }
 
-/// Rename the targets of `content`'s links: `rename` gets each target's name
-/// as written (compare it with [`fold_name`]) and may return a new one,
+/// Rename the targets of `content`'s links: `rename` gets each link and its
+/// target's name as written (compare it with [`fold_name`]) and may return a new one,
 /// which replaces it, keeping any path, `|alias`, `#heading` or `^block`.
 /// A bare link whose new name can't stand bare gets brackets.
 /// Returns the new content and how many links it renamed.
 pub fn rename_links<F>(content: &str, mut rename: F) -> (String, usize)
 where
-    F: FnMut(&str) -> Option<String>,
+    F: FnMut(&Link, &str) -> Option<String>,
 {
     let mut out = String::with_capacity(content.len());
     let (mut at, mut renamed) = (0, 0);
@@ -147,7 +147,7 @@ where
         let base_at = path.rfind('/').map_or(0, |s| s + 1);
         let base = &path[base_at..];
         let name = base.trim();
-        let Some(new) = rename(name) else {
+        let Some(new) = rename(&link, name) else {
             continue;
         };
         let lead = base.len() - base.trim_start().len();
@@ -258,7 +258,7 @@ mod tests {
     #[test]
     fn rename_links_keeps_path_alias_and_heading() {
         let text = "[[do]] [[a/Do-W1|w#x]] [[do-2#h]] [[dog]] [[ do-W1 ]]";
-        let rename = |name: &str| match fold_name(name).as_str() {
+        let rename = |_: &Link, name: &str| match fold_name(name).as_str() {
             "do" | "do-w1" => Some(format!("to{name}")),
             _ => None,
         };
@@ -266,7 +266,7 @@ mod tests {
         let want =
             "[[todo]] [[a/toDo-W1|w#x]] [[do-2#h]] [[dog]] [[ todo-W1 ]]";
         assert_eq!((out.as_str(), n), (want, 3));
-        assert_eq!(rename_links("[[x]] no", |_| None), ("[[x]] no".into(), 0));
+        assert_eq!(rename_links("[[x]] no", |_, _| None), ("[[x]] no".into(), 0));
     }
 
     #[test]
