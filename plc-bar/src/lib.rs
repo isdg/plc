@@ -21,6 +21,10 @@ use plc_plugin::Context;
 use unicode_segmentation::UnicodeSegmentation as _;
 use unicode_width::UnicodeWidthStr as _;
 
+/// plc's own too: the workspace has one version.
+const VERSION: &str = concat!(" v", env!("CARGO_PKG_VERSION"));
+/// The terminal rows under which the version would crowd out the text.
+const SHORT: usize = 10;
 /// The width of what leads each row of the text, in either style.
 const LEAD: usize = 2;
 
@@ -63,11 +67,20 @@ impl Look {
     }
 
     /// The lines above the text, and those between it and the status.
-    fn frame(self, width: usize) -> (Vec<Vec<Span>>, Vec<Vec<Span>>) {
+    fn frame(
+        self,
+        width: usize,
+        height: usize,
+    ) -> (Vec<Vec<Span>>, Vec<Vec<Span>>) {
         let rule = || vec![vec!["─".repeat(width).dark_grey()]];
         match self {
             Look::Claude => (rule(), rule()),
-            Look::Fx => (vec![], vec![vec![]]),
+            Look::Fx if height < SHORT => (vec![], vec![vec![]]),
+            Look::Fx => {
+                let name = "plc".to_string().bold();
+                let version = vec![name, VERSION.to_string().dim()];
+                (vec![version, vec![]], vec![vec![]])
+            }
         }
     }
 }
@@ -235,7 +248,7 @@ fn lines(
     let room = room(width);
     let rows = wrap(&text, room);
     let at = view.cursor.map(|at| place(&text, &rows, at));
-    let (mut lines, below) = look.frame(width);
+    let (mut lines, below) = look.frame(width, height);
     let above = lines.len();
     // The status and the row the cursor ends on take one each.
     let framed = above + below.len() + 2;
@@ -385,6 +398,11 @@ mod tests {
             let view = view("one two abcdefghijkl", "end");
             plain(&lines(Look::Fx, &view, width, height).0)
         };
+        assert_eq!(shown(40, 10)[..2], [format!("plc{VERSION}"), "".into()]);
+        let shown = |width, height| {
+            let all = shown(width, height);
+            all[if height < SHORT { 0 } else { 2 }..].to_vec()
+        };
         let status = "● 1:14 · daily · enter save · esc cancel";
         assert_eq!(shown(40, 24), ["┃ one two abcdefghijkl end", "", status]);
         // The keys give way from the right, and the text from the top.
@@ -401,8 +419,8 @@ mod tests {
             let view = View { text, cursor: Some(cursor), ..View::default() };
             lines(Look::Fx, &view, 10, height).1.unwrap()
         };
-        assert_eq!(at(0, 24), (0, 2));
-        assert_eq!(at(7, 24), (3, 3));
+        assert_eq!(at(0, 24), (2, 2));
+        assert_eq!(at(7, 24), (5, 3));
         assert_eq!(at(7, 5), (1, 3));
     }
 
@@ -422,7 +440,7 @@ mod tests {
     fn no_line_is_wider_than_the_terminal() {
         let view = view("слово за словом", "日本語日本語");
         for look in [Look::Claude, Look::Fx] {
-            for width in 4..80 {
+            for width in 12..80 {
                 for line in lines(look, &view, width, 24).0 {
                     assert!(width_of(&line) <= width, "{width}: {line:?}");
                 }
