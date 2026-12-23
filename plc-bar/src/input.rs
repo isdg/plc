@@ -79,8 +79,8 @@ impl Input {
     /// The keys a shell edits its line with.
     fn ctrl(&mut self, c: char, width: usize) -> Option<Asked> {
         match c {
-            'c' => return Some(Asked::Cancel),
-            'd' if self.text.is_empty() => return Some(Asked::Cancel),
+            'c' | 'd' if self.text.is_empty() => return Some(Asked::Cancel),
+            'c' => *self = Input::default(),
             'd' => self.cut_to(self.right()),
             'j' => self.insert("\n"),
             'a' => self.cursor = self.line_start(),
@@ -265,7 +265,9 @@ mod tests {
         assert_eq!(on(KeyCode::Char('x'), NONE), None);
         assert_eq!(on(KeyCode::Enter, NONE), Some(Asked::Enter));
         assert_eq!(on(KeyCode::Esc, NONE), Some(Asked::Cancel));
+        // Ctrl-C empties the text before it asks to leave.
+        assert_eq!(on(KeyCode::Char('c'), CTRL), None);
         assert_eq!(on(KeyCode::Char('c'), CTRL), Some(Asked::Cancel));
-        assert_eq!(input.text(), "x");
+        assert_eq!((input.text(), input.cursor()), ("", 0));
     }
 }

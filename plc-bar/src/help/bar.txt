@@ -22,7 +22,8 @@ KEYS
     shift-enter       Start a new line; alt-enter and ctrl-j do too, in a
                       terminal that can't tell shift-enter from enter.
     tab               Switch between today's note and this week's.
-    esc, ctrl-c       Leave without saving; twice when there is text.
+    esc               Leave without saving; twice when there is text.
+    ctrl-c            Clear the text; leave when there is none.
 
 The arrows and the keys a shell edits its line with (ctrl-a, ctrl-e, ctrl-w,
 ctrl-u, ctrl-k, alt-b, alt-f) work as they do there.

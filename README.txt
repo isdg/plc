@@ -668,7 +668,8 @@ To set it up:
         set -s extended-keys-format csi-u
 
   - A pasted text keeps its lines, and is not saved until Enter.
-  - Esc and Ctrl-C leave without saving, asked twice when there is text.
+  - Esc leaves without saving, asked twice when there is text. Ctrl-C clears
+    the text, and leaves when there is none.
   - The crate is a library too: plc voice draws its bar with it.
 
 -------------------------------------------------------------------------------
