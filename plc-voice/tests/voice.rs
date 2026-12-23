@@ -163,6 +163,25 @@ fn a_recording_is_refused_before_it_starts() {
     assert_eq!(run(&["-f", "none"]), "voice: none: no such file");
 }
 
+/// Where stdin is a terminal it would record: with no model, it says so.
+#[cfg(target_os = "macos")]
+#[test]
+fn at_a_terminal_it_records() {
+    let home = Home::new("terminal");
+    for args in [&[][..], &["lease"], &["-n"], &["-w"]] {
+        let voice = home.voice(args);
+        let mut script = std::process::Command::new("script");
+        script.args(["-q", "/dev/null"]).arg(voice.get_program());
+        script.args(args).env("HOME", &home.0);
+        for (var, _) in voice.get_envs().filter(|(_, v)| v.is_none()) {
+            script.env_remove(var);
+        }
+        let out = pipe(script, b"");
+        let said = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(said.contains("no speech model is set"), "{args:?}: {said}");
+    }
+}
+
 /// With `PLC_VOICE_MODEL` and `PLC_VOICE_CLIP`, a model and some speech.
 #[test]
 fn a_real_model_hears_a_clip_but_not_silence() {
