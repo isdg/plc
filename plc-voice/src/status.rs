@@ -10,6 +10,7 @@ pub enum Stage {
     Opening,
     Recording,
     Transcribing,
+    Done,
 }
 
 #[derive(Debug, PartialEq)]
@@ -41,7 +42,7 @@ impl Stage {
             Stage::Opening | Stage::Recording => {
                 &["enter save", "esc cancel"]
             }
-            Stage::Transcribing => &[],
+            Stage::Transcribing | Stage::Done => &[],
         }
     }
 }
@@ -66,6 +67,7 @@ pub fn line(
             vec!["◌".to_string().yellow(), time],
             say("transcribing the whole recording…"),
         ],
+        Stage::Done => vec![say(time.content().trim()), say(into)],
     }
 }
 

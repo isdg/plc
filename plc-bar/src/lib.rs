@@ -99,7 +99,7 @@ pub struct View<'a> {
     pub keys: &'a [&'a str],
 }
 
-/// The terminal in raw mode, until dropped.
+/// The terminal in raw mode, until dropped; what was drawn last stays.
 pub struct Bar {
     look: Look,
     shown: bool,
@@ -162,19 +162,6 @@ impl Bar {
         err.flush()?;
         let widths = lines.iter().map(|l| width_of(l)).collect();
         self.drawn = Drawn { widths, row, column };
-        Ok(())
-    }
-
-    /// Take the bar off the screen.
-    pub fn clear(&mut self) -> io::Result<()> {
-        if !self.shown {
-            return Ok(());
-        }
-        let width = usize::from(terminal::size()?.0);
-        let mut err = io::stderr().lock();
-        self.erase(&mut err, width)?;
-        err.flush()?;
-        self.drawn = Drawn::default();
         Ok(())
     }
 

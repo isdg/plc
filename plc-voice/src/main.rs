@@ -134,7 +134,6 @@ fn record(ctx: &Context, shot: Shot, into: &str) -> Result<String, String> {
     let mut screen = Screen::open(look, into)?;
     keep(&wav, || {
         let said = screen.listen(engine, &input, &wav);
-        screen.bar.clear().map_err(terminal)?;
         leave(ctx, shot, &said?)
     })
 }
@@ -170,7 +169,9 @@ impl Screen<'_> {
         }
         self.show(Stage::Transcribing, "", &self.text.clone(), &[])?;
         let mut ears = live.finish()?;
-        ears.hear(&audio::samples(wav)?)
+        let text = ears.hear(&audio::samples(wav)?)?;
+        self.show(Stage::Done, &text, "", &[])?;
+        Ok(text)
     }
 
     /// Show what is heard until a key, or until the recorder ends.

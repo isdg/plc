@@ -74,11 +74,10 @@ fn take(ctx: &Context, mut cli: Cli) -> Result<String, String> {
     }
     let mut bar = Bar::open(look).map_err(terminal)?;
     let text = typed(&mut bar, &mut cli).map_err(terminal)?;
-    bar.clear().map_err(terminal)?;
     drop(bar);
     let text = text.ok_or("cancelled")?;
     let left = ctx.shot(&cli.shot().text(&text));
-    // The bar is gone, and the text with it.
+    // The bar may show only the end of a long text.
     let note = left.map_err(|e| format!("{e}\n\n{text}"))?;
     Ok(note.display().to_string())
 }
@@ -88,30 +87,40 @@ fn take(ctx: &Context, mut cli: Cli) -> Result<String, String> {
 fn typed(bar: &mut Bar, cli: &mut Cli) -> io::Result<Option<String>> {
     let mut input = Input::default();
     let mut leaving = false;
-    loop {
-        let status = match leaving {
-            true => vec![AGAIN.to_string().yellow()],
-            false => vec![cli.label().dim()],
-        };
-        bar.draw(&View {
-            text: input.text(),
-            cursor: Some(input.cursor()),
-            status: vec![status],
-            keys: if leaving { &[] } else { &KEYS },
-            ..View::default()
-        })?;
+    let saved = loop {
+        show(bar, &input, cli, leaving)?;
         let Some(event) = bar.event(WAIT)? else { continue };
         cli.weekly ^= is_tab(&event);
         let asked = input.on(&event, plc_bar::text_width()?);
         let blank = input.text().trim().is_empty();
         match asked {
-            Some(Asked::Enter) if !blank => break,
-            Some(Asked::Cancel) if blank || leaving => return Ok(None),
+            Some(Asked::Enter) if !blank => break true,
+            Some(Asked::Cancel) if blank || leaving => break false,
             _ => leaving = asked == Some(Asked::Cancel),
         }
-    }
+    };
+    show(bar, &input, cli, false)?;
     let text = input.text().trim_end().trim_start_matches('\n');
-    Ok(Some(text.to_string()))
+    Ok(saved.then(|| text.to_string()))
+}
+
+fn show(
+    bar: &mut Bar,
+    input: &Input,
+    cli: &Cli,
+    leaving: bool,
+) -> io::Result<()> {
+    let status = match leaving {
+        true => vec![AGAIN.to_string().yellow()],
+        false => vec![cli.label().dim()],
+    };
+    bar.draw(&View {
+        text: input.text(),
+        cursor: Some(input.cursor()),
+        status: vec![status],
+        keys: if leaving { &[] } else { &KEYS },
+        ..View::default()
+    })
 }
 
 fn is_tab(event: &Event) -> bool {
