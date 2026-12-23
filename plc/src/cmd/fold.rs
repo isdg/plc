@@ -14,7 +14,7 @@ use chrono::{Local, NaiveDate, NaiveTime, TimeZone};
 use plc_core::dated::Target;
 use plc_core::notes::TIMESTAMP_FMT;
 use plc_core::{
-    activity, fold_name, normalize_target, notes, rename_links,
+    activity, fold_name, lone_link, normalize_target, notes, rename_links,
 };
 
 use crate::note::{self, NoteOpts};
@@ -244,12 +244,6 @@ fn stamp(shot: &Shot) -> String {
 
 fn header(line: &str) -> bool {
     line.trim().is_empty() || lone_link(line).is_some()
-}
-
-/// The target of `line` when a single `[[link]]` is all it holds.
-fn lone_link(line: &str) -> Option<&str> {
-    let inner = line.trim().strip_prefix("[[")?.strip_suffix("]]")?;
-    (!inner.contains("[[")).then_some(inner)
 }
 
 /// Whether the daily note holding `text` holds `block`.
