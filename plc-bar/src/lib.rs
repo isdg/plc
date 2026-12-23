@@ -196,6 +196,9 @@ impl Drop for Bar {
             if down > 0 {
                 let _ = queue!(err, cursor::MoveToNextLine(cells(down)));
             }
+            if !self.drawn.widths.is_empty() {
+                let _ = write!(err, "\r\n");
+            }
             let _ = execute!(
                 err,
                 NO_OTHER_KEYS,
