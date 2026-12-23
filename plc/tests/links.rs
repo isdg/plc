@@ -4,6 +4,7 @@
 mod common;
 
 use std::fs;
+use std::time::{Duration, UNIX_EPOCH};
 
 use common::{ok, Home};
 
@@ -34,25 +35,30 @@ fn doctor_reports_then_unspaces_names() {
       notes/triage/Big Idea.md → notes/triage/Big_Idea.md
       notes/triage/foo bar.md → notes/triage/foo_bar.md
       notes/triage/scan 1.pdf → notes/triage/scan_1.pdf
-  ! 4 link(s) to rewrite in 2 note(s):
-      [[Big  Idea]] → [[Big_Idea]]
-      [[Big Idea]] → [[Big_Idea]]
-      [[foo bar]] → [[foo_bar]]
-      [[scan 1.pdf]] → [[scan_1.pdf]]
+  ! 4 link(s) to rename:
+      Big  Idea → Big_Idea
+      Big Idea → Big_Idea
+      foo bar → foo_bar
+      scan 1.pdf → scan_1.pdf
+  ! 5 [[link]](s) to write as @link, in 2 note(s)
+  ! an alias or heading is dropped from:
+      [[foo_bar|Foo Bar]] → @foo_bar
+      [[n/Big_Idea#Some Part]] → @n/Big_Idea
+  · left in brackets, @ can't hold them there:
+      [[scan_1.pdf]]
 
-  run `plc doctor --fix` to rename them";
+  run `plc doctor --fix` to apply this";
     assert!(report.contains(want), "{report}");
     assert!(home.path("palace/notes/triage/foo bar.md").is_file());
 
     let fixed = ok(&mut home.plc(&["doctor", "--fix"]));
-    assert!(fixed.contains("fixed: renamed the files and links"), "{fixed}");
+    assert!(fixed.contains("fixed: rewrote the files and links"), "{fixed}");
     let x = read(&home, "palace/notes/x.md");
-    let want = "[[foo_bar|Foo Bar]] [[n/Big_Idea#Some Part]] \
-                ![[scan_1.pdf]] [[ok_name]] [[ pad ]]\n\
+    let want = "@foo_bar @n/Big_Idea ![[scan_1.pdf]] @ok_name @pad\n\
                 [[open\n- [[x]]\n";
     assert_eq!(x, want);
     let moved = read(&home, "palace/notes/triage/foo_bar.md");
-    assert_eq!(moved, "see [[Big_Idea]]\n");
+    assert_eq!(moved, "see @Big_Idea\n");
     assert!(home.path("palace/notes/triage/scan_1.pdf").is_file());
     assert!(home.path("palace/.obsidian/a b.json").is_file());
 
@@ -69,8 +75,34 @@ fn doctor_renames_nothing_over_a_taken_name() {
     let out = ok(&mut home.plc(&["doctor", "--fix"]));
     assert!(out.contains("notes/triage/foo_bar.md already taken"), "{out}");
     assert!(out.contains("notes/a_b.md already taken"), "{out}");
-    assert!(out.contains("nothing renamed"), "{out}");
+    assert!(out.contains("nothing changed"), "{out}");
     assert!(home.path("palace/notes/triage/foo bar.md").is_file());
     assert_eq!(read(&home, "palace/notes/triage/foo_bar.md"), "kept\n");
     assert!(read(&home, "palace/notes/x.md").starts_with("[[foo bar|"));
+}
+
+#[test]
+fn doctor_writes_links_bare_and_keeps_the_modified_time() {
+    let home = Home::new("links-bare");
+    home.vault("palace");
+    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    home.write("palace/notes/a.md", "[[daily]]\nask @john, @a, @daily\n");
+    let entry = "$ -4.50 EUR  @[[cash]] #[[tea]]\n\
+                 $ -2.00 EUR  @cash\n    #milk  -2.00 EUR\n";
+    home.write("palace/notes/b+ledger.md", entry);
+    let path = home.path("palace/notes/a.md");
+    let old = UNIX_EPOCH + Duration::from_secs(1_600_000_000);
+    let file = fs::File::options().write(true).open(&path).unwrap();
+    file.set_modified(old).unwrap();
+
+    let report = ok(&mut home.plc(&["doctor"]));
+    let words = "though they name no note:\n      @john\n\n";
+    assert!(report.contains(words), "{report}");
+    ok(&mut home.plc(&["doctor", "--fix"]));
+    let text = read(&home, "palace/notes/a.md");
+    assert_eq!(text, "@daily\nask @john, @a, @daily\n");
+    assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), old);
+    assert_eq!(read(&home, "palace/notes/b+ledger.md"), entry);
+    let again = ok(&mut home.plc(&["doctor"]));
+    assert!(again.contains("Links — all good"), "{again}");
 }

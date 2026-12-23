@@ -1,7 +1,8 @@
 PLC DOCTOR
 ==========
 
-Check the vault's health: its config, the ledger's, and names with spaces.
+Check the vault's health: its config, the ledger's, names with spaces, and
+[[links]] to write as @links, which drops their aliases.
 
     > plc doctor                # report, with a fix for each problem
     > plc doctor --fix          # apply the safe ones

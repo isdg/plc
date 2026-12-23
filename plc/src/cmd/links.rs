@@ -1,14 +1,17 @@
-//! `plc doctor`'s links section: note names hold no whitespace.
+//! `plc doctor`'s links section: note names hold no whitespace, and links
+//! are written `@name`.
 //!
-//! Every run of whitespace in a `[[link]]` target, and in the name of a
+//! Every run of whitespace in a link's target, and in the name of a
 //! file the links could reach, becomes one [`SEPARATOR`]. A path, `|alias`,
-//! `#heading` or `^block` stays as written.
+//! `#heading` or `^block` stays as written. Then each link that can stand
+//! bare does ([`plc_core::at::to_bare`]), at the cost of its alias.
 
 use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use plc_core::{notes, rename_links};
+use plc_core::at::{self, to_bare};
+use plc_core::{fold_name, links, normalize_target, notes, rename_links};
 
 use crate::config::Palace;
 
@@ -32,15 +35,24 @@ struct Plan {
     moves: Vec<(PathBuf, PathBuf)>,
     /// Targets that exist or that two moves share, which stop every move.
     conflicts: Vec<PathBuf>,
-    /// Notes whose links change, with their new text and count.
-    links: Vec<(PathBuf, String, usize)>,
+    /// Notes whose links change, with their new text.
+    notes: Vec<(PathBuf, String)>,
+    /// How many links get a new name, and how many get bare.
+    renamed: usize,
+    bared: usize,
     /// Each link target renamed, from → to.
     names: BTreeSet<(String, String)>,
+    /// Each link that loses its alias or heading, with the name it keeps.
+    lost: BTreeSet<(String, String)>,
+    /// Each link that has to stay in brackets.
+    kept: BTreeSet<String>,
+    /// Each `@word` that names no note or tag: prose, read as a link.
+    words: BTreeSet<String>,
 }
 
 impl Plan {
     fn is_empty(&self) -> bool {
-        self.moves.is_empty() && self.links.is_empty()
+        self.moves.is_empty() && self.notes.is_empty()
     }
 }
 
@@ -52,6 +64,8 @@ fn plan(root: &Path) -> Plan {
             plan.moves.push((path.clone(), path.with_file_name(new)));
         }
     }
+    let mut known: HashSet<String> = HashSet::new();
+    let mut words: Vec<String> = Vec::new();
     let mut taken = HashSet::new();
     plan.conflicts = plan
         .moves
@@ -61,20 +75,39 @@ fn plan(root: &Path) -> Plan {
         .collect();
 
     for path in notes::walk(root) {
+        known.extend(notes::stem(&path).map(fold_name));
         let Ok(text) = fs::read_to_string(&path) else {
             continue;
         };
+        for link in links(&text) {
+            let line = text[..link.range.start].rfind('\n');
+            let line = &text[line.map_or(0, |n| n + 1)..];
+            let written = &text[link.range.clone()];
+            if written.starts_with("[[") {
+                known.insert(normalize_target(link.inner));
+            } else if written.starts_with('@') && !at::is_entry_head(line) {
+                words.push(link.inner.to_string());
+            }
+        }
         let mut names = Vec::new();
         let (new, n) = rename_links(&text, |name| {
             let new = unspaced(name)?;
             names.push((name.to_string(), new.clone()));
             Some(new)
         });
-        if n > 0 {
-            plan.names.extend(names);
-            plan.links.push((path, new, n));
+        let bared = to_bare(&new);
+        plan.names.extend(names);
+        plan.renamed += n;
+        plan.bared += bared.count;
+        plan.lost.extend(bared.lost);
+        let broken = |l: &String| l.contains(['\n', '[']);
+        plan.kept.extend(bared.kept.into_iter().filter(|l| !broken(l)));
+        if n + bared.count > 0 {
+            plan.notes.push((path, bared.text));
         }
     }
+    words.retain(|w| !known.contains(&normalize_target(w)));
+    plan.words.extend(words);
     plan
 }
 
@@ -83,16 +116,26 @@ fn apply(plan: &Plan) -> Result<(), String> {
     for (from, to) in &plan.moves {
         fs::rename(from, to).map_err(err)?;
     }
-    for (path, text, _) in &plan.links {
+    for (path, text) in &plan.notes {
         let moved = plan.moves.iter().find(|(from, _)| from == path);
         let path = moved.map_or(path, |(_, to)| to);
-        fs::write(path, text).map_err(err)?;
+        rewrite(path, text).map_err(err)?;
     }
     Ok(())
 }
 
+/// Write `text` to `path`, keeping its modified time: that dates a note with
+/// no stamp.
+fn rewrite(path: &Path, text: &str) -> std::io::Result<()> {
+    let modified = fs::metadata(path)?.modified()?;
+    fs::write(path, text)?;
+    let file = fs::File::options().write(true).open(path)?;
+    file.set_modified(modified)
+}
+
 /// `plc doctor`'s links section: the files and link targets whose names
-/// hold whitespace, renamed with `fix` unless a new name is already taken.
+/// hold whitespace, and the links to write bare. `fix` does both, unless a
+/// new name is already taken.
 pub fn doctor(palace: &Palace, fix: bool) -> Result<String, String> {
     let root = palace.root();
     let mut plan = plan(root);
@@ -103,7 +146,7 @@ pub fn doctor(palace: &Palace, fix: bool) -> Result<String, String> {
         |p: &Path| p.strip_prefix(root).unwrap_or(p).display().to_string();
     let mut out = vec![
         String::new(),
-        "  Links — whitespace in names".to_string(),
+        "  Links — names and the @name form".to_string(),
         String::new(),
     ];
     if !plan.moves.is_empty() {
@@ -113,26 +156,42 @@ pub fn doctor(palace: &Palace, fix: bool) -> Result<String, String> {
             out.push(format!("      {} → {}", rel(from), rel(to)));
         }
     }
-    if !plan.links.is_empty() {
-        let total: usize = plan.links.iter().map(|(_, _, n)| n).sum();
-        let notes = plan.links.len();
-        out.push(format!("  ! {total} link(s) to rewrite in {notes} note(s):"));
+    if plan.renamed > 0 {
+        out.push(format!("  ! {} link(s) to rename:", plan.renamed));
         for (from, to) in &plan.names {
-            out.push(format!("      [[{from}]] → [[{to}]]"));
+            out.push(format!("      {from} → {to}"));
         }
+    }
+    if plan.bared > 0 {
+        let what = format!("{} [[link]](s) to write as @link", plan.bared);
+        out.push(format!("  ! {what}, in {} note(s)", plan.notes.len()));
+    }
+    if !plan.lost.is_empty() {
+        out.push("  ! an alias or heading is dropped from:".to_string());
+        for (from, to) in &plan.lost {
+            out.push(format!("      [[{from}]] → @{to}"));
+        }
+    }
+    if !plan.kept.is_empty() {
+        out.push("  · left in brackets, @ can't hold them there:".to_string());
+        out.extend(plan.kept.iter().map(|l| format!("      [[{l}]]")));
+    }
+    if !plan.words.is_empty() {
+        out.push("  · read as links, though they name no note:".to_string());
+        out.extend(plan.words.iter().map(|w| format!("      @{w}")));
     }
     for to in &plan.conflicts {
         out.push(format!("  ! {} already taken", rel(to)));
     }
     out.push(String::new());
     if !plan.conflicts.is_empty() {
-        let first = "  nothing renamed: move or merge what is taken first";
+        let first = "  nothing changed: move or merge what is taken first";
         out.push(first.to_string());
     } else if fix {
         apply(&plan)?;
-        out.push("  fixed: renamed the files and links".to_string());
+        out.push("  fixed: rewrote the files and links".to_string());
     } else {
-        out.push("  run `plc doctor --fix` to rename them".to_string());
+        out.push("  run `plc doctor --fix` to apply this".to_string());
     }
     Ok(out.join("\n"))
 }
