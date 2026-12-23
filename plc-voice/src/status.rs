@@ -1,6 +1,7 @@
 //! What the bar says of a recording: how far it is, and which keys end it.
 
 use plc_bar::event::{Event, KeyCode, KeyEventKind, KeyModifiers};
+use plc_bar::input::latin;
 use plc_bar::style::Stylize as _;
 use plc_bar::Span;
 
@@ -26,7 +27,7 @@ impl Key {
             return None;
         }
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        match key.code {
+        match latin(key) {
             KeyCode::Enter => Some(Key::Save),
             KeyCode::Esc => Some(Key::Cancel),
             KeyCode::Char('c' | 'd') if ctrl => Some(Key::Cancel),
@@ -103,6 +104,7 @@ mod tests {
         assert_eq!(key(KeyCode::Enter, none), Some(Key::Save));
         assert_eq!(key(KeyCode::Esc, none), Some(Key::Cancel));
         assert_eq!(key(KeyCode::Char('c'), ctrl), Some(Key::Cancel));
+        assert_eq!(key(KeyCode::Char('с'), ctrl), Some(Key::Cancel));
         assert_eq!(key(KeyCode::Char('c'), none), None);
         assert_eq!(Key::of(&Event::Resize(80, 24)), None);
     }

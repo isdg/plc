@@ -39,6 +39,22 @@ pub enum Asked {
     Cancel,
 }
 
+/// The key's code, a Russian letter under Ctrl or Alt as the Latin one on
+/// the same key: shortcuts are where they are, whatever the layout.
+pub fn latin(key: &KeyEvent) -> KeyCode {
+    const RUSSIAN: &str = "йцукенгшщзфывапролдячсмить";
+    const LATIN: &str = "qwertyuiopasdfghjklzxcvbnm";
+    let shortcut = KeyModifiers::CONTROL | KeyModifiers::ALT;
+    match key.code {
+        KeyCode::Char(c) if key.modifiers.intersects(shortcut) => {
+            let mut pairs = RUSSIAN.chars().zip(LATIN.chars());
+            let twin = pairs.find(|&(russian, _)| russian == c);
+            KeyCode::Char(twin.map_or(c, |(_, latin)| latin))
+        }
+        code => code,
+    }
+}
+
 impl Input {
     pub fn text(&self) -> &str {
         &self.text
@@ -78,7 +94,7 @@ impl Input {
         let alt = has(KeyModifiers::ALT);
         let by_word = ctrl || alt;
         let was = std::mem::take(&mut self.step);
-        match key.code {
+        match latin(key) {
             KeyCode::Enter if alt || has(KeyModifiers::SHIFT) => {
                 self.insert("\n");
             }
@@ -299,6 +315,11 @@ mod tests {
             ("one tw|o", Left, ALT, "one |two"),
             ("one| two x", Right, CTRL, "one two| x"),
             ("a|", Char('x'), ALT, "a|"),
+            ("да|", Char('ф'), CTRL, "|да"),
+            ("раз два|", Char('и'), ALT, "раз |два"),
+            ("|раз два", Char('в'), ALT, "| два"),
+            ("да|", Char('ф'), ALT, "да|"),
+            ("да|", Char('ф'), NONE, "даф|"),
         ] {
             assert_eq!(after(text, &[(code, mods)]), want, "{text} {code:?}");
         }

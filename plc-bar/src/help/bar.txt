@@ -39,4 +39,4 @@ KEYS
                       alt-backspace deleted last.
 
 The arrows and the keys a shell edits its line with (ctrl-a, ctrl-e, ctrl-w,
-ctrl-u, ctrl-k, alt-b, alt-f) work as they do there.
+ctrl-u, ctrl-k, alt-b, alt-f) work as they do there, on a Russian layout too.
