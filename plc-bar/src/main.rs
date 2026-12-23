@@ -73,15 +73,11 @@ fn take(ctx: &Context, mut cli: Cli) -> Result<String, String> {
     }
     let mut bar = Bar::open().map_err(terminal)?;
     let text = typed(&mut bar, &mut cli).map_err(terminal)?;
+    bar.clear().map_err(terminal)?;
+    drop(bar);
     let text = text.ok_or("cancelled")?;
     let left = ctx.shot(&cli.shot().text(&text));
-    let into = cli.label();
-    let status = match left {
-        Ok(_) => vec!["  ✓".to_string().green(), dim(" saved to", &into)],
-        Err(_) => vec!["  ✗".to_string().red(), dim(" not", "saved")],
-    };
-    let _ = bar.draw(&View { text: &text, status, ..View::default() });
-    // The bar may have shown only the end of a long text.
+    // The bar is gone, and the text with it.
     let note = left.map_err(|e| format!("{e}\n\n{text}"))?;
     Ok(note.display().to_string())
 }
@@ -109,14 +105,7 @@ fn typed(bar: &mut Bar, cli: &mut Cli) -> io::Result<Option<String>> {
         let blank = input.text().trim().is_empty();
         match asked {
             Some(Asked::Enter) if !blank => break,
-            Some(Asked::Cancel) if blank || leaving => {
-                bar.draw(&View {
-                    text: input.text(),
-                    status: vec!["  ✗".to_string().red(), dim(" not", "saved")],
-                    ..View::default()
-                })?;
-                return Ok(None);
-            }
+            Some(Asked::Cancel) if blank || leaving => return Ok(None),
             _ => leaving = asked == Some(Asked::Cancel),
         }
     }

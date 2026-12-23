@@ -4,7 +4,7 @@
 
 pub mod input;
 
-use std::io::{self, IsTerminal as _, Write as _};
+use std::io::{self, IsTerminal as _, Write};
 use std::ops::Range;
 use std::time::Duration;
 
@@ -87,16 +87,7 @@ impl Bar {
         let (lines, at) = lines(view, width, height);
         let mut err = io::stderr().lock();
         queue!(err, terminal::BeginSynchronizedUpdate, cursor::Hide)?;
-        // A narrower terminal has wrapped what was drawn before.
-        let above = self.drawn.widths.iter().take(self.drawn.row);
-        let rows = |w: &usize| w.div_ceil(width.max(1)).max(1);
-        let up = above.map(rows).sum::<usize>()
-            + self.drawn.column / width.max(1);
-        if up > 0 {
-            queue!(err, cursor::MoveUp(cells(up)))?;
-        }
-        let below = terminal::ClearType::FromCursorDown;
-        queue!(err, cursor::MoveToColumn(0), terminal::Clear(below))?;
+        self.erase(&mut err, width)?;
         for line in &lines {
             for span in line {
                 write!(err, "{span}")?;
@@ -116,6 +107,33 @@ impl Bar {
         err.flush()?;
         let widths = lines.iter().map(|l| width_of(l)).collect();
         self.drawn = Drawn { widths, row, column };
+        Ok(())
+    }
+
+    /// Take the bar off the screen.
+    pub fn clear(&mut self) -> io::Result<()> {
+        if !self.shown {
+            return Ok(());
+        }
+        let width = usize::from(terminal::size()?.0);
+        let mut err = io::stderr().lock();
+        self.erase(&mut err, width)?;
+        err.flush()?;
+        self.drawn = Drawn::default();
+        Ok(())
+    }
+
+    fn erase(&self, err: &mut impl Write, width: usize) -> io::Result<()> {
+        // A narrower terminal has wrapped what was drawn before.
+        let above = self.drawn.widths.iter().take(self.drawn.row);
+        let rows = |w: &usize| w.div_ceil(width.max(1)).max(1);
+        let up = above.map(rows).sum::<usize>()
+            + self.drawn.column / width.max(1);
+        if up > 0 {
+            queue!(err, cursor::MoveUp(cells(up)))?;
+        }
+        let below = terminal::ClearType::FromCursorDown;
+        queue!(err, cursor::MoveToColumn(0), terminal::Clear(below))?;
         Ok(())
     }
 
