@@ -117,7 +117,8 @@ fn named(name: &str) -> Result<&str, String> {
 /// The command that transcribes `recording`, to paste in a shell.
 fn again(recording: &Path) -> String {
     let path = recording.display().to_string().replace('\'', r"'\''");
-    format!("plc voice -f '{path}'")
+    let here = if path.starts_with('-') { "./" } else { "" };
+    format!("plc voice -f '{here}{path}'")
 }
 
 fn main() -> ExitCode {
@@ -321,9 +322,11 @@ mod tests {
     }
 
     #[test]
-    fn a_quote_in_a_path_can_be_pasted() {
-        let again = again(Path::new("it's.m4a"));
-        assert_eq!(again, r"plc voice -f 'it'\''s.m4a'");
+    fn a_quote_or_a_dash_in_a_path_can_be_pasted() {
+        let quote = again(Path::new("it's.m4a"));
+        assert_eq!(quote, r"plc voice -f 'it'\''s.m4a'");
+        let dash = again(Path::new("-a.m4a"));
+        assert_eq!(dash, "plc voice -f './-a.m4a'");
     }
 
     #[test]
