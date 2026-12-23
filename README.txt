@@ -701,13 +701,14 @@ and in .plcrc, if you like, how the bar looks, in plc voice too:
 PLC VOICE
 -------------------------------------------------------------------------------
 
-Usage: plc voice [rec | file PATH] [-w] [-x TEXT] [-t TAG]
+Usage: plc voice [NAME | [-w] [-n]] [-f FILE] [-x TEXT] [-t TAG]
 
-A plugin, in this repo: it leaves what you say in today's note and prints the
-note's path. The text is a block as plc shot makes one, signed voice rather
-than isg, so what you said can be told from what you typed:
+A plugin, in this repo: it leaves what you say in today's note, or the note
+NAME, and prints the note's path. The text is a block as plc shot makes one,
+signed voice rather than isg, so what you said can be told from what you
+typed:
 
-    > plc voice rec -x call
+    > plc voice -x call
     ────────────────────────────────────────────────────────────────────────
     > позвонить Анне насчёт договора
     ────────────────────────────────────────────────────────────────────────
@@ -721,12 +722,15 @@ The text in the bar is a guess at what you have said so far, its last words
 dim while they may still change. Enter transcribes the whole recording
 again, and only that goes in the note. Esc leaves no note.
 
-    rec                 record until Enter, then transcribe it (macOS)
-    file PATH           transcribe a recording, which stays as it is
-    (no command)        take the text on stdin, from a transcriber say
+It records from the microphone (macOS), or takes the text on stdin when that
+is piped, from a transcriber say.
 
+    NAME                go to the note NAME, found or made as plc add does
     -w, --weekly        go to this week's note rather than today's
-    -x, --postfix TEXT  add +TEXT to the signature; ledger is refused, as a
+    -n, --new           make a file of its own beside the note, as plc shot
+                        -n does: YYYY-MM-DDTHH.MM+voice.md, stamped isg+voice
+    -f, --file FILE     transcribe a recording, which stays as it is
+    -x, --postfix TEXT  add +TEXT to the signature; ledger needs -n, as a
                         +ledger note is a file of its own
     -t, --tag TAG       put a [[TAG]] line above the text
 
@@ -751,6 +755,9 @@ and in .plcrc:
   - A recording is deleted once its note is written. If anything fails, or
     you press Esc or Ctrl-C, it stays in ~/.plc/<vault>/voice.
   - With no speech, or no text, it fails and writes nothing.
+  - A NAME that is a file here, but no .md, is refused: a recording goes
+    after -f.
+  - plc daily --fold moves the files -n made into the day's note.
 
 -------------------------------------------------------------------------------
 WRITING A PLUGIN

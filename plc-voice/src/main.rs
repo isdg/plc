@@ -1,10 +1,11 @@
 //! `plc voice` — a plugin that leaves what you say in the daily note.
 //!
-//!   `plc voice rec`         record until Enter, showing the text so far
-//!   `plc voice file PATH`   transcribe a recording
-//!   `… | plc voice`         take the text on stdin
+//!   `plc voice`           record until Enter, showing the text so far
+//!   `plc voice -f FILE`   transcribe a recording
+//!   `… | plc voice`       take the text on stdin
 //!
-//! The text is a block of its own, signed `voice` where `plc shot` signs
+//! With a NAME it goes in that note, with `-n` in a file of its own, else in
+//! the day's as a block. It is signed `voice` where `plc shot` signs
 //! `isg`, so what was spoken can be told from what was typed.
 
 mod audio;
@@ -19,7 +20,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use chrono::Local;
-use clap::{Args, CommandFactory as _, Parser, Subcommand};
+use clap::Parser;
 use plc_bar::{Bar, Look, View};
 use plc_plugin::{Context, Shot};
 
@@ -30,13 +31,12 @@ use status::{Key, Stage};
 
 /// What signs a dictated block.
 const SIGN: &str = "voice";
-/// The help of every command: they share its flags.
 const HELP: &str = include_str!("help/voice.txt");
 /// How often the bar is drawn while recording.
 const FRAME: Duration = Duration::from_millis(80);
 
-/// Leave what you say in today's note, signed `voice`: recorded, from a
-/// file, or with no command the text on stdin.
+/// Leave what you say in today's note or the note NAME, signed `voice`:
+/// recorded, from a file, or the text on stdin when it is piped.
 #[derive(Parser)]
 #[command(
     name = "plc-voice",
@@ -45,44 +45,34 @@ const FRAME: Duration = Duration::from_millis(80);
     override_help = HELP
 )]
 struct Cli {
-    #[command(subcommand)]
-    cmd: Option<Cmd>,
-    #[command(flatten)]
-    into: Into,
-}
-
-#[derive(Subcommand)]
-enum Cmd {
-    /// Record from the microphone until Enter, and transcribe it.
-    #[command(override_help = HELP)]
-    Rec,
-    /// Transcribe a recording, in any format ffmpeg reads.
-    #[command(override_help = HELP)]
-    File { path: PathBuf },
-}
-
-/// Where the text goes, and under what.
-#[derive(Args)]
-struct Into {
+    /// Go to the note NAME, found or made as plc add does.
+    #[arg(value_name = "NAME", conflicts_with_all = ["weekly", "new"])]
+    note: Option<String>,
     /// Go to this week's note rather than today's.
-    #[arg(short = 'w', long = "weekly", global = true)]
+    #[arg(short = 'w', long = "weekly")]
     weekly: bool,
+    /// Make a file of the text, `…+voice.md`, beside the note.
+    #[arg(short = 'n', long = "new")]
+    new: bool,
+    /// Transcribe a recording, in any format ffmpeg reads.
+    #[arg(short = 'f', long = "file", value_name = "FILE")]
+    file: Option<PathBuf>,
     /// Add to the signature: `-x call` signs the text `voice+call`.
-    #[arg(
-        short = 'x',
-        long = "postfix",
-        value_name = "TEXT",
-        global = true
-    )]
+    #[arg(short = 'x', long = "postfix", value_name = "TEXT")]
     postfix: Option<String>,
     /// Put a `[[TAG]]` line above the text.
-    #[arg(short = 't', long = "tag", value_name = "TAG", global = true)]
+    #[arg(short = 't', long = "tag", value_name = "TAG")]
     tag: Option<String>,
 }
 
-impl Into {
+impl Cli {
     fn shot(&self) -> Result<Shot, String> {
-        let shot = if self.weekly { Shot::weekly() } else { Shot::daily() };
+        let shot = match &self.note {
+            Some(name) => Shot::note(named(name)?),
+            None if self.weekly => Shot::weekly(),
+            None => Shot::daily(),
+        };
+        let shot = if self.new { shot.new_file() } else { shot };
         let shot = match self.postfix.as_deref().map(str::trim) {
             None => shot.postfix(SIGN),
             Some("") => return Err("--postfix must not be blank".into()),
@@ -96,22 +86,38 @@ impl Into {
 
     /// The same for people: `daily · voice+call`.
     fn label(&self) -> String {
-        let note = if self.weekly { "weekly" } else { "daily" };
+        let note = match &self.note {
+            Some(name) => name.trim(),
+            None if self.weekly => "weekly",
+            None => "daily",
+        };
+        let new = if self.new { "new " } else { "" };
         match self.postfix.as_deref().map(str::trim) {
-            None => format!("{note} · {SIGN}"),
-            Some(postfix) => format!("{note} · {SIGN}+{postfix}"),
+            None => format!("{new}{note} · {SIGN}"),
+            Some(postfix) => format!("{new}{note} · {SIGN}+{postfix}"),
         }
     }
+}
+
+/// The note's `name`, unless it is a recording's, meant for `-f`.
+fn named(name: &str) -> Result<&str, String> {
+    let path = Path::new(name);
+    if path.is_file() && path.extension().is_some_and(|e| e != "md") {
+        return Err(format!("{name} is a file: plc voice -f '{name}'"));
+    }
+    Ok(name)
 }
 
 fn main() -> ExitCode {
     plc_plugin::run("voice", |ctx| {
         let cli = Cli::parse();
-        let shot = cli.into.shot()?;
-        match cli.cmd {
+        let shot = cli.shot()?;
+        match &cli.file {
+            Some(path) => transcribe(ctx, shot, path),
+            None if io::stdin().is_terminal() => {
+                record(ctx, shot, &cli.label())
+            }
             None => leave(ctx, shot, &piped()?),
-            Some(Cmd::Rec) => record(ctx, shot, &cli.into.label()),
-            Some(Cmd::File { path }) => transcribe(ctx, shot, &path),
         }
     })
 }
@@ -120,13 +126,10 @@ fn main() -> ExitCode {
 /// the shot or the model is found before a word is spoken.
 fn record(ctx: &Context, shot: Shot, into: &str) -> Result<String, String> {
     if !cfg!(target_os = "macos") {
-        return Err("rec is for macOS only; plc voice file is not".into());
+        return Err("recording is for macOS only; plc voice -f is not".into());
     }
     ctx.check(&shot)?;
     let engine = Engine::of(ctx)?;
-    if !io::stdin().is_terminal() {
-        return Err("rec needs a terminal: Enter stops it".into());
-    }
     let look = Look::of(ctx)?;
     let input = ctx.setting("input")?.unwrap_or(":0".to_string());
     let name = Local::now().format("%Y-%m-%dT%H.%M.%S.wav").to_string();
@@ -255,7 +258,7 @@ where
     if result.is_ok() {
         let _ = fs::remove_file(wav);
     } else if wav.exists() {
-        let again = format!("plc voice file '{}'", wav.display());
+        let again = format!("plc voice -f '{}'", wav.display());
         return result.map_err(|e| format!("{e}\nIt is kept: {again}"));
     }
     result
@@ -270,12 +273,8 @@ fn leave(ctx: &Context, shot: Shot, text: &str) -> Result<String, String> {
     Ok(ctx.shot(&shot.text(text))?.display().to_string())
 }
 
-/// The text on stdin, which must be piped: a terminal would just wait.
+/// The text on stdin.
 fn piped() -> Result<String, String> {
-    if io::stdin().is_terminal() {
-        let usage = Cli::command().render_usage();
-        return Err(format!("no text on stdin\n\n{usage}"));
-    }
     let mut bytes = Vec::new();
     io::stdin().read_to_end(&mut bytes).map_err(|e| format!("stdin: {e}"))?;
     String::from_utf8(bytes).map_err(|_| "stdin is not UTF-8 text".into())
@@ -283,25 +282,24 @@ fn piped() -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    use clap::CommandFactory as _;
+
     use super::*;
 
     #[test]
-    fn the_help_lists_every_command_and_flag_there_is() {
+    fn the_help_lists_the_name_and_every_flag_there_is() {
         let cli = Cli::command();
-        let flags = cli.get_arguments().map(|a| {
-            let long = a.get_long().unwrap();
-            format!("-{}, --{long}", a.get_short().unwrap())
+        let args = cli.get_arguments().map(|a| match a.get_long() {
+            Some(long) => format!("-{}, --{long}", a.get_short().unwrap()),
+            None => a.get_value_names().unwrap()[0].to_string(),
         });
-        let commands = cli.get_subcommands().map(|c| c.get_name().into());
-        let mut want: Vec<String> = flags.chain(commands).collect();
+        let mut want: Vec<String> = args.collect();
         want.extend(["-h, --help".into(), "-V, --version".into()]);
         let listed = |line: &str| {
             let entry = line.strip_prefix("    ")?.split("  ").next()?;
-            let flag = entry.starts_with('-');
-            let name = if flag { entry } else { entry.split(' ').next()? };
-            let shown = !name.is_empty() && !name.starts_with(['>', '.'])
-                && !name.starts_with("voice.");
-            shown.then(|| name.to_string())
+            let shown = !entry.is_empty() && !entry.starts_with(['>', '.'])
+                && !entry.starts_with("voice.");
+            shown.then(|| entry.to_string())
         };
         let mut have: Vec<String> = HELP.lines().filter_map(listed).collect();
         want.sort();
@@ -319,7 +317,7 @@ mod tests {
 
         fs::write(&wav.0, "sound").unwrap();
         let err = keep(&wav.0, fail).unwrap_err();
-        let again = format!("plc voice file '{}'", wav.0.display());
+        let again = format!("plc voice -f '{}'", wav.0.display());
         assert_eq!(err, format!("no text\nIt is kept: {again}"));
         assert!(wav.0.exists());
 

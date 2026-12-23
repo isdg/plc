@@ -1,4 +1,5 @@
-//! End to end: the text piped to `plc voice` is a block in a dated note.
+//! End to end: the text piped to `plc voice` is a block in a
+//! dated or named note, or a file of its own.
 
 mod common;
 
@@ -33,6 +34,71 @@ fn piped_texts_are_blocks_signed_voice() {
 }
 
 #[test]
+fn a_name_takes_the_text_into_that_note() {
+    let home = Home::new("named");
+    let say = |args: &[&str], text: &str| {
+        ok(pipe(home.voice(args), text.as_bytes()))
+    };
+    let made = say(&["lease"], "one");
+    assert!(made.ends_with("/palace/notes/triage/lease.md"), "{made}");
+    assert_eq!(say(&["-x", "call", "-t", "home", "lease"], "two"), made);
+    let want = [
+        "isg <now>", "", "[[00_triage]]", "", "lease", "",
+        "voice <now>", "", "one", "",
+        "voice+call <now>", "", "[[home]]", "two",
+    ];
+    assert_eq!(shape(&made), want);
+
+    let kept = home.write("palace/notes/Plan.md", "kept\n");
+    assert_eq!(say(&["plan"], "three"), kept.display().to_string());
+    assert_eq!(
+        shape(kept.to_str().unwrap()),
+        ["kept", "", "voice <now>", "", "three"],
+    );
+}
+
+#[test]
+fn a_new_note_is_a_file_beside_the_dated_one() {
+    let home = Home::new("new");
+    let say = |args: &[&str]| ok(pipe(home.voice(args), b"one"));
+    for (args, dir, name, sign) in [
+        (&["-n"][..], "/daily/", "+voice.md", "isg+voice <now>"),
+        (&["-n", "-w"], "/weekly/", "+voice.md", "isg+voice <now>"),
+        (&["-nx", "a b"], "/daily/", "+voice+a+b.md", "isg+voice+a+b <now>"),
+    ] {
+        let note = say(args);
+        assert!(note.contains(dir) && note.ends_with(name), "{note}");
+        assert_eq!(shape(&note), [sign, "", "one"]);
+    }
+    let note = say(&["-nx", "tagged", "-t", "pr"]);
+    assert_eq!(shape(&note)[2..], ["[[pr]]", "one"]);
+    let last = home.0.join(".plc/palace/last-shot");
+    let last = fs::read_to_string(last).unwrap();
+    assert!(note.ends_with(last.lines().next().unwrap()), "{last}");
+}
+
+#[test]
+fn a_name_is_no_recording_and_picks_the_note_alone() {
+    let home = Home::new("name");
+    let memo = home.write("memo.m4a", "sound");
+    let memo = memo.to_str().unwrap();
+    let err = fail(pipe(home.voice(&[memo]), b"x"));
+    let want = format!("voice: {memo} is a file: plc voice -f '{memo}'");
+    assert_eq!(err, want);
+    for flag in ["-w", "-n"] {
+        let out = pipe(home.voice(&["lease", flag]), b"x");
+        assert_eq!(out.status.code(), Some(2));
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(err.contains("cannot be used with"), "{err}");
+    }
+    for name in ["", "a/b"] {
+        fail(pipe(home.voice(&[name]), b"x"));
+    }
+    let notes = fs::read_dir(home.0.join("palace/notes")).unwrap();
+    assert_eq!(notes.count(), 0);
+}
+
+#[test]
 fn what_is_no_text_writes_nothing() {
     let home = Home::new("refused");
     let cases: [(&[&str], &[u8], &str); 6] = [
@@ -60,7 +126,7 @@ fn help_needs_no_vault() {
     let home = Home::new("help");
     home.write(".plc/.plcrc", "");
     let page = include_str!("../src/help/voice.txt");
-    for args in [&["-h"][..], &["--help"], &["rec", "-h"], &["file", "-h"]] {
+    for args in [&["-h"][..], &["--help"], &["idea", "-h"]] {
         let help = ok(home.voice(args).output().unwrap());
         assert_eq!(help, page.trim_end(), "{args:?}");
     }
@@ -72,30 +138,19 @@ fn a_recording_is_refused_before_it_starts() {
     let run = |args: &[&str]| fail(home.voice(args).output().unwrap());
     let memo = home.write("memo.m4a", "sound");
     let memo = memo.to_str().unwrap();
-    let mac = cfg!(target_os = "macos");
-    let rec = mac.then_some(&["rec"][..]);
-    for cmd in rec.into_iter().chain([&["file", memo][..]]) {
-        let with = |more: &[&str]| run(&[cmd, more].concat());
-        let err = with(&["-x", "ledger"]);
-        assert!(err.contains("+ledger postfix makes a file"), "{err}");
-        home.write(".plc/.plcrc", "vault = ~/palace\n");
-        let err = with(&[]);
-        assert!(err.starts_with("voice: no speech model is set"), "{err}");
-        assert!(err.contains("\n    curl -L --fail "), "{err}");
-        let rc = "vault = ~/palace\nvoice.model = ~/none.gguf\n";
-        home.write(".plc/.plcrc", rc);
-        let err = with(&[]);
-        assert!(err.starts_with("voice: voice.model: no ~/none"), "{err}");
-    }
+    let err = run(&["-f", memo, "-x", "ledger"]);
+    assert!(err.contains("+ledger postfix makes a file"), "{err}");
+    let err = run(&["-f", memo]);
+    assert!(err.starts_with("voice: no speech model is set"), "{err}");
+    assert!(err.contains("\n    curl -L --fail "), "{err}");
+    let rc = "vault = ~/palace\nvoice.model = ~/none.gguf\n";
+    home.write(".plc/.plcrc", rc);
+    let err = run(&["-f", memo]);
+    assert!(err.starts_with("voice: voice.model: no ~/none"), "{err}");
     let rc = "vault = ~/palace\nvoice.model = ~/model.gguf\n";
     home.write(".plc/.plcrc", rc);
     home.write("model.gguf", "no model\n");
-    let want = match mac {
-        true => "voice: rec needs a terminal: Enter stops it",
-        false => "voice: rec is for macOS only; plc voice file is not",
-    };
-    assert_eq!(run(&["rec"]), want);
-    assert_eq!(run(&["file", "none"]), "voice: none: no such file");
+    assert_eq!(run(&["-f", "none"]), "voice: none: no such file");
 }
 
 /// With `PLC_VOICE_MODEL` and `PLC_VOICE_CLIP`, a model and some speech.
@@ -111,7 +166,7 @@ fn a_real_model_hears_a_clip_but_not_silence() {
     let rc = format!("vault = ~/palace\nvoice.model = {model}\n");
     home.write(".plc/.plcrc", &rc);
     let before = fs::read(&clip).unwrap();
-    let note = ok(home.voice(&["file", &clip]).output().unwrap());
+    let note = ok(home.voice(&["-f", &clip]).output().unwrap());
     let said = shape(&note);
     assert_eq!(said[4], "voice <now>");
     assert!(!said[6].trim().is_empty(), "{said:?}");
@@ -124,7 +179,7 @@ fn a_real_model_hears_a_clip_but_not_silence() {
     let silent = home.0.join("silent.wav");
     fs::write(&silent, wav).unwrap();
     let silent = silent.to_str().unwrap();
-    let err = fail(home.voice(&["file", silent]).output().unwrap());
+    let err = fail(home.voice(&["-f", silent]).output().unwrap());
     assert_eq!(err, "voice: no text");
     let left = fs::read_dir(home.0.join(".plc/palace/voice")).unwrap();
     assert_eq!(left.count(), 0);
