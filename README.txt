@@ -652,7 +652,7 @@ adds a command by itself:
 PLC BAR
 -------------------------------------------------------------------------------
 
-Usage: plc bar [-w] [-x TEXT] [-t TAG]
+Usage: plc bar [-w | -n NAME] [-x TEXT] [-t TAG]
 
 A plugin, in this repo: it takes a shot typed in place in the terminal, with
 no editor, and prints the path of its note:
@@ -664,6 +664,7 @@ no editor, and prints the path of its note:
       daily                     enter save · shift-enter line · esc cancel
 
     -w, --weekly        go to this week's note rather than today's
+    -n, --note NAME     go to the note NAME, found or made as plc add does
     -x, --postfix TEXT  sign it TEXT rather than isg, as plc shot does
     -t, --tag TAG       put a [[TAG]] line above the text
 
@@ -682,7 +683,7 @@ and in .plcrc, if you like, how the bar looks, in plc voice too:
     daily · enter save · shift-enter line · esc cancel
 
   - Tab switches between today's note and this week's, and the status line
-    says which.
+    says which; with -n it does nothing.
   - Shift-Enter starts a new line; Alt-Enter and Ctrl-J do too, in a
     terminal that can't tell Shift-Enter from Enter. In tmux it takes:
 

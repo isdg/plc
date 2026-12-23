@@ -133,14 +133,25 @@ impl Context {
     /// Whether `shot` can be taken, to find out before the work it is for.
     pub fn check(&self, shot: &Shot) -> Result<(), String> {
         shot::check(&shot.opts()?)?;
-        Palace::resolve().map(drop)
+        let palace = Palace::resolve()?;
+        match &shot.target {
+            Target::Note(name) => shot::named(&palace, name).map(drop),
+            Target::Daily | Target::Weekly => Ok(()),
+        }
     }
 
     /// Take a shot, as `plc shot` does, and return the path of its note.
     pub fn shot(&self, shot: &Shot) -> Result<PathBuf, String> {
         let opts = shot.opts()?;
         let palace = Palace::resolve()?;
-        shot::leave(&palace, shot.weekly, shot.text.as_deref(), &opts)
+        let text = shot.text.as_deref();
+        match &shot.target {
+            Target::Daily => shot::leave(&palace, false, text, &opts),
+            Target::Weekly => shot::leave(&palace, true, text, &opts),
+            Target::Note(name) => {
+                shot::leave_named(&palace, name, text, &opts)
+            }
+        }
     }
 
     /// The plugin's own setting `key`, `<name>.<key> = …` in `.plcrc`, as
@@ -166,10 +177,19 @@ impl Context {
     }
 }
 
-/// A shot to take: a block in the daily or the weekly note.
+/// The note a shot goes to.
+#[derive(Clone, Debug, Default)]
+enum Target {
+    #[default]
+    Daily,
+    Weekly,
+    Note(String),
+}
+
+/// A shot to take: a block in the daily, the weekly or a named note.
 #[derive(Clone, Debug, Default)]
 pub struct Shot {
-    weekly: bool,
+    target: Target,
     text: Option<String>,
     postfix: Option<String>,
     tag: Option<String>,
@@ -183,7 +203,12 @@ impl Shot {
 
     /// A shot into this week's note.
     pub fn weekly() -> Shot {
-        Shot { weekly: true, ..Shot::default() }
+        Shot { target: Target::Weekly, ..Shot::default() }
+    }
+
+    /// A shot into the note `plc add` finds or makes by this name.
+    pub fn note(name: impl Into<String>) -> Shot {
+        Shot { target: Target::Note(name.into()), ..Shot::default() }
     }
 
     /// The text under its stamp.

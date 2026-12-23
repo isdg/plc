@@ -126,3 +126,27 @@ fn a_bad_postfix_or_vault_is_an_error() {
     fs::write(home.0.join(".plc/.plcrc"), "").unwrap();
     fails("jot: palace: no vault");
 }
+
+#[test]
+fn a_shot_into_a_named_note_finds_or_makes_it() {
+    let home = Home::new("named");
+    home.rc("jot.note = idea\n");
+    let note = PathBuf::from(stdout(&home.jot(None, &["one"])));
+    assert_eq!(note, home.0.join("palace/notes/triage/idea.md"));
+    let text = fs::read_to_string(&note).unwrap();
+    let head = "\n\n[[00_triage]]\n\nidea\n\njot ";
+    assert!(text.starts_with("isg 20") && text.contains(head), "{text}");
+    assert!(text.ends_with("\n\none\n"), "{text}");
+
+    let kept = home.0.join("palace/notes/Plan.md");
+    fs::write(&kept, "kept\n").unwrap();
+    home.rc("jot.note = plan\n");
+    let found = PathBuf::from(stdout(&home.jot(None, &["two"])));
+    assert_eq!(found, kept);
+    let text = fs::read_to_string(&kept).unwrap();
+    assert!(text.starts_with("kept\n\njot 20"), "{text}");
+    assert!(text.ends_with("\n\ntwo\n"), "{text}");
+    let last = home.0.join(".plc/palace/last-shot");
+    let last = fs::read_to_string(last).unwrap();
+    assert!(last.starts_with("notes/Plan.md\njot 20"), "{last}");
+}

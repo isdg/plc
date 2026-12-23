@@ -5,11 +5,14 @@ Type a shot in a bar in the terminal, and print the path of its note.
 
     > plc bar                   # into today's note
     > plc bar -w                # into this week's
+    > plc bar -n idea           # into the note plc add idea prints
     > plc bar -x call -t pr     # signed call, under a [[pr]] line
 
 FLAGS
 
     -w, --weekly      This week's note rather than today's.
+    -n, --note        The note of this NAME, found anywhere in the vault or
+                      made in the notes dir, as plc add does.
     -x, --postfix     Sign it TEXT rather than isg.
     -t, --tag         Add a [[TAG]] line above the text.
 
@@ -27,7 +30,7 @@ KEYS
     enter             Save the shot.
     shift-enter       Start a new line; alt-enter and ctrl-j do too, in a
                       terminal that can't tell shift-enter from enter.
-    tab               Switch between today's note and this week's.
+    tab               Switch between today's note and this week's; not with -n.
     esc               Leave without saving; twice when there is text.
     ctrl-c            Clear the text; leave when there is none.
     ctrl-_, ctrl-/    Undo: a word typed, or any other edit, a cleared text

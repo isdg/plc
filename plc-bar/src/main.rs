@@ -17,7 +17,7 @@ const AGAIN: &str = "esc again to discard the text";
 /// How long to wait for a key; the bar only changes on one.
 const WAIT: Duration = Duration::from_secs(3600);
 
-/// Type a shot in a bar, into today's note.
+/// Type a shot in a bar, into today's note, this week's or a named one.
 #[derive(Parser)]
 #[command(
     name = "plc-bar",
@@ -29,6 +29,14 @@ struct Cli {
     /// Go to this week's note rather than today's.
     #[arg(short = 'w', long = "weekly")]
     weekly: bool,
+    /// Go to the note NAME, found or made as plc add does.
+    #[arg(
+        short = 'n',
+        long = "note",
+        value_name = "NAME",
+        conflicts_with = "weekly"
+    )]
+    note: Option<String>,
     /// Sign the shot TEXT rather than isg.
     #[arg(short = 'x', long = "postfix", value_name = "TEXT")]
     postfix: Option<String>,
@@ -39,7 +47,11 @@ struct Cli {
 
 impl Cli {
     fn shot(&self) -> Shot {
-        let shot = if self.weekly { Shot::weekly() } else { Shot::daily() };
+        let shot = match &self.note {
+            Some(name) => Shot::note(name),
+            None if self.weekly => Shot::weekly(),
+            None => Shot::daily(),
+        };
         let shot = match &self.postfix {
             Some(postfix) => shot.postfix(postfix),
             None => shot,
@@ -52,7 +64,11 @@ impl Cli {
 
     /// Where the shot goes, for people: `daily · call`.
     fn label(&self) -> String {
-        let note = if self.weekly { "weekly" } else { "daily" };
+        let note = match &self.note {
+            Some(name) => name.trim(),
+            None if self.weekly => "weekly",
+            None => "daily",
+        };
         match &self.postfix {
             Some(postfix) => format!("{note} · {postfix}"),
             None => note.to_string(),
@@ -83,14 +99,14 @@ fn take(ctx: &Context, mut cli: Cli) -> Result<String, String> {
 }
 
 /// The text typed until Enter; none when it was cancelled. Tab moves the
-/// shot between the daily and the weekly note.
+/// shot between the daily and the weekly note, but not out of a named one.
 fn typed(bar: &mut Bar, cli: &mut Cli) -> io::Result<Option<String>> {
     let mut input = Input::default();
     let mut leaving = false;
     let saved = loop {
         show(bar, &input, cli, leaving)?;
         let Some(event) = bar.event(WAIT)? else { continue };
-        cli.weekly ^= is_tab(&event);
+        cli.weekly ^= cli.note.is_none() && is_tab(&event);
         let asked = input.on(&event, plc_bar::text_width()?);
         let blank = input.text().trim().is_empty();
         match asked {

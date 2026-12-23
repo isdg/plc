@@ -18,7 +18,11 @@ fn main() -> ExitCode {
             return Ok(ctx.state_dir()?.display().to_string());
         }
         let sign = ctx.setting("sign")?.unwrap_or("jot".to_string());
-        let shot = Shot::daily().text(words.join(" ")).postfix(sign);
+        let shot = match ctx.setting("note")? {
+            Some(name) => Shot::note(name),
+            None => Shot::daily(),
+        };
+        let shot = shot.text(words.join(" ")).postfix(sign);
         Ok(ctx.shot(&shot)?.display().to_string())
     })
 }

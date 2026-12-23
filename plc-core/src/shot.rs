@@ -1,5 +1,5 @@
-//! Taking a shot: a block in today's daily note, or this week's, and the
-//! record of where the last one went.
+//! Taking a shot: a block in today's daily note, this week's or a named one,
+//! and the record of where the last one went.
 
 use std::{fs, io};
 use std::path::{Path, PathBuf};
@@ -9,7 +9,7 @@ use chrono::Local;
 use crate::dated::{self, Target};
 use crate::note::{self, NoteOpts, LAST_SHOT, LAST_WEEKLY_SHOT};
 use crate::notes;
-use crate::rc;
+use crate::rc::{self, Rc};
 use crate::vault::Palace;
 
 /// The note a shot taken now goes to, or beside as a file: today's, or this
@@ -45,6 +45,32 @@ pub fn leave(
     let path = dir.join(&target.filename);
     note::leave_block(&path, target.tag, target.marker, text, opts)
         .and_then(|()| record(palace, weekly, &path))
+        .map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+/// The note a shot into `name` goes to: the one `plc add` prints for it,
+/// found anywhere in the vault, else in the notes dir and not yet made.
+pub fn named(palace: &Palace, name: &str) -> Result<PathBuf, String> {
+    let filename = note::md_name(name)?;
+    let rc = Rc::read(&rc::path()?)?;
+    let dir = rc.notes_dir(|| Ok(palace.root().to_path_buf()))?;
+    let target = dir.join(filename);
+    let found = note::named_like(palace.root(), &target)?;
+    Ok(found.unwrap_or(target))
+}
+
+/// [`leave`] a shot in the note [`named`] `name`.
+pub fn leave_named(
+    palace: &Palace,
+    name: &str,
+    text: Option<&str>,
+    opts: &NoteOpts,
+) -> Result<PathBuf, String> {
+    check(opts)?;
+    let path = named(palace, name)?;
+    note::leave_named_block(&path, text, opts)
+        .and_then(|()| record(palace, false, &path))
         .map_err(|e| e.to_string())?;
     Ok(path)
 }

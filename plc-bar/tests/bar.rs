@@ -37,6 +37,9 @@ fn what_cannot_be_saved_is_refused_before_it_is_typed() {
     let home = Home::new("refused");
     for (args, want) in [
         (&["-x", "a/b"][..], "bar: --postfix must not contain a path"),
+        (&["-n", "a/b"], "bar: name must not contain a path separator"),
+        (&["-n", " "], "bar: empty name"),
+        (&["-n", "idea"], "bar: needs a terminal"),
         (&["-w"], "bar: needs a terminal; plc shot -i TEXT does not"),
     ] {
         let out = home.bar(args);

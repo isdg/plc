@@ -15,7 +15,7 @@
 use std::fs;
 use std::fs::OpenOptions;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::{Path, PathBuf, MAIN_SEPARATOR};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use chrono::Local;
@@ -25,6 +25,9 @@ use crate::{fold_name, normalize_target, notes};
 /// Default stamp prefix — the author's handle, used by every note type except
 /// `isg` notes (which lead with their own index, e.g. `isg20`).
 pub const SIGNATURE: &str = "isg";
+
+/// The tag every note named by hand carries until it is triaged.
+pub const TRIAGE: &str = "00_triage";
 
 /// What a run adds to the notes it writes: a postfix, which joins their file
 /// names and stamps, and an extra `[[tag]]` line. The default adds nothing.
@@ -130,6 +133,24 @@ fn postfixed(filename: &str, postfix: &str) -> String {
     match filename.rsplit_once('.') {
         Some((stem, ext)) => format!("{stem}+{postfix}.{ext}"),
         None => format!("{filename}+{postfix}"),
+    }
+}
+
+/// `name` as one file name ending in `.md`: trimmed, and neither blank nor
+/// holding a path separator.
+pub fn md_name(name: &str) -> Result<String, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("empty name".to_string());
+    }
+    if name.contains(['/', MAIN_SEPARATOR]) {
+        let what = "name must not contain a path separator";
+        return Err(format!("{what}: {name}"));
+    }
+    if name.ends_with(".md") {
+        Ok(name.to_string())
+    } else {
+        Ok(format!("{name}.md"))
     }
 }
 
@@ -275,6 +296,27 @@ pub fn leave_block(
     }
     let mut file = OpenOptions::new().create(true).append(true).open(note)?;
     file.write_all(block.as_bytes())
+}
+
+/// [`leave_block`] in a note named by hand, seeded as [`ensure_named_note`]
+/// does when blank: with no postfix its header stands for the block's own.
+pub fn leave_named_block(
+    note: &Path,
+    text: Option<&str>,
+    opts: &NoteOpts,
+) -> std::io::Result<()> {
+    if !is_blank(note) {
+        return leave_block(note, TRIAGE, None, text, opts);
+    }
+    let dir = note.parent().unwrap_or(Path::new(""));
+    let name = note.file_name().unwrap_or_default().to_string_lossy();
+    if opts.postfix.is_some() {
+        let plain = NoteOpts::default();
+        ensure_named_note(dir, "", &name, TRIAGE, &plain)?;
+        return leave_block(note, TRIAGE, None, text, opts);
+    }
+    ensure_named_note(dir, "", &name, TRIAGE, opts)?;
+    text.map_or(Ok(()), |text| append_text(note, text))
 }
 
 /// End `note`, which holds something, in `text` alone, under no stamp.
@@ -556,6 +598,16 @@ mod tests {
         assert!(marks(Some("x"), Some("daily"), "a+x"));
         assert!(!marks(Some("x"), Some("daily"), "a"));
         assert!(!marks(Some("x"), Some("work"), "a+x"));
+    }
+
+    #[test]
+    fn md_name_cases() {
+        assert_eq!(md_name(" idea ").unwrap(), "idea.md");
+        assert_eq!(md_name("idea.md").unwrap(), "idea.md");
+        assert_eq!(md_name("v0.2").unwrap(), "v0.2.md");
+        assert!(md_name("  ").is_err());
+        assert!(md_name("a/b").is_err());
+        assert!(md_name("../b").is_err());
     }
 
     #[test]
