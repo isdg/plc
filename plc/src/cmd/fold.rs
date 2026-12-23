@@ -205,9 +205,13 @@ pub fn shot_name(stem: &str) -> Option<(NaiveDate, NaiveTime, Option<&str>)> {
 
 /// The block `shot`, holding `text`, leaves in its daily note: its stamp
 /// line, a blank line, the tags under it but `@shots`, then its text.
-/// `None` when it holds no text, as `plc stat` counts it.
+/// `None` when it holds neither text, as `plc stat` counts it, nor a tag of
+/// its own: an `@name` alone on its line may be all that was written.
 fn block(text: &str, shot: &Shot) -> Option<String> {
-    if activity::note_bytes(text, &shot.stem, Some(shot.day)).is_empty() {
+    let mut tags = text.lines().filter_map(lone_link).map(normalize_target);
+    let tagged = tags.any(|tag| tag != SHOTS);
+    let bytes = activity::note_bytes(text, &shot.stem, Some(shot.day));
+    if bytes.is_empty() && !tagged {
         return None;
     }
     let mut lines = text.lines().peekable();
@@ -330,9 +334,16 @@ mod tests {
 
     #[test]
     fn a_shot_with_no_text_leaves_no_block() {
-        let seeded = "isg 2026-11-10 14:03:11 +0100\n\n@shots\n@pr\n";
+        let seeded = "isg 2026-11-10 14:03:11 +0100\n\n@shots\n";
         assert_eq!(block(seeded, &shot("2026-11-10T14.03")), None);
         assert_eq!(block("", &shot("2026-11-10T14.03")), None);
+    }
+
+    #[test]
+    fn a_shot_of_one_at_word_is_kept() {
+        let text = "isg 2026-11-10 14:03:11 +0100\n\n@john\n";
+        let got = block(text, &shot("2026-11-10T14.03"));
+        assert_eq!(got.as_deref(), Some(text.trim_end()));
     }
 
     #[test]

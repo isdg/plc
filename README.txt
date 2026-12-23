@@ -228,7 +228,7 @@ each to the daily note as a block: the shot's stamp line, a blank line,
 the tags under it but @shots, then its text, blocks set off by a blank
 line. A shot with no stamp gets one from its name. Each block keeps its
 day in plc stat. A shot is deleted once its block reads back from the
-note; one with no text is just deleted. Links to a folded shot then name
+note; one with no text or tag is just deleted. Links to a folded shot then name
 the daily note, across the vault: @2026-07-19T14.03 → @2026-07-19.
 
 With --fold, the date can also be a month, a year or a range FROM .. TO,
