@@ -1,7 +1,7 @@
 //! plc-lsp — LSP server for palace notes.
 //!
-//! Speaks LSP over stdin/stdout: go-to-definition, references and `[[`
-//! completion over the vault's `[[wikilinks]]`, with link semantics from
+//! Speaks LSP over stdin/stdout: go-to-definition, references and `@`
+//! completion over the vault's `@links` and `[[wikilinks]]`, with link semantics from
 //! `plc-core`.
 
 mod pos;

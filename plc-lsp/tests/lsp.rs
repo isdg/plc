@@ -378,3 +378,33 @@ fn a_blind_index_rescans_on_a_definition_miss() {
     assert_eq!(targets(&gd), [(vault.uri("notes/late.md"), 0)]);
     assert!(lsp.server_requests.is_empty());
 }
+
+#[test]
+fn bare_links_resolve_and_complete() {
+    let vault = Vault::new("bare");
+    fs::write(vault.0.join("notes/two words.md"), "").unwrap();
+    let mut lsp = Lsp::start(&vault, true, false);
+    let new = vault.uri("notes/new.md");
+    let text = "@b#Second @дар\n$ -1 EUR @revolut #re\n@tw\n# re\n";
+    lsp.open(&new, text);
+    let gd = lsp.at("textDocument/definition", &new, (0, 3));
+    assert_eq!(targets(&gd), [(vault.uri("notes/b.md"), 4)]);
+    let gd = lsp.at("textDocument/definition", &new, (1, 12));
+    assert_eq!(targets(&gd), [(vault.uri(".plc/config"), 1)]);
+    let refs = lsp.at("textDocument/references", &new, (0, 12));
+    assert!(targets(&refs).contains(&(new.clone(), 0)));
+
+    let mut edit = |pos, label: &str| {
+        let items = lsp.at("textDocument/completion", &new, pos);
+        let mut items = items.as_array().unwrap().clone().into_iter();
+        let item = items.find(|i| i["label"] == label).unwrap();
+        let start = item["textEdit"]["range"]["start"]["character"].clone();
+        (item["textEdit"]["newText"].clone(), start, item["filterText"].clone())
+    };
+    let want = (json!("#revolut"), json!(18), json!("#revolut"));
+    assert_eq!(edit((1, 21), "revolut"), want);
+    let want = (json!("[[two words]]"), json!(0), json!("@two words"));
+    assert_eq!(edit((2, 3), "two words"), want);
+    let heading = lsp.at("textDocument/completion", &new, (3, 1));
+    assert_eq!(heading, Value::Null);
+}
