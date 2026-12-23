@@ -132,7 +132,10 @@ impl Context {
 
     /// Whether `shot` can be taken, to find out before the work it is for.
     pub fn check(&self, shot: &Shot) -> Result<(), String> {
-        shot::check(&shot.opts()?)?;
+        let opts = shot.opts()?;
+        if !shot.new {
+            shot::check(&opts)?;
+        }
         let palace = Palace::resolve()?;
         match &shot.target {
             Target::Note(name) => shot::named(&palace, name).map(drop),
@@ -146,8 +149,14 @@ impl Context {
         let palace = Palace::resolve()?;
         let text = shot.text.as_deref();
         match &shot.target {
-            Target::Daily => shot::leave(&palace, false, text, &opts),
-            Target::Weekly => shot::leave(&palace, true, text, &opts),
+            Target::Daily | Target::Weekly => {
+                let weekly = matches!(shot.target, Target::Weekly);
+                if shot.new {
+                    shot::leave_file(&palace, weekly, text, true, &opts)
+                } else {
+                    shot::leave(&palace, weekly, text, &opts)
+                }
+            }
             Target::Note(name) => {
                 shot::leave_named(&palace, name, text, &opts)
             }
@@ -186,10 +195,12 @@ enum Target {
     Note(String),
 }
 
-/// A shot to take: a block in the daily, the weekly or a named note.
+/// A shot to take: a block in the daily, the weekly or a named note, or a
+/// file beside one of the first two.
 #[derive(Clone, Debug, Default)]
 pub struct Shot {
     target: Target,
+    new: bool,
     text: Option<String>,
     postfix: Option<String>,
     tag: Option<String>,
@@ -209,6 +220,13 @@ impl Shot {
     /// A shot into the note `plc add` finds or makes by this name.
     pub fn note(name: impl Into<String>) -> Shot {
         Shot { target: Target::Note(name.into()), ..Shot::default() }
+    }
+
+    /// Make a file of it beside the daily or weekly note, as `plc shot -n`.
+    /// One into a named note, which has no place for such files, ignores it.
+    pub fn new_file(mut self) -> Shot {
+        self.new = !matches!(self.target, Target::Note(_));
+        self
     }
 
     /// The text under its stamp.
