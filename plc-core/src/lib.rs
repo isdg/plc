@@ -3,6 +3,7 @@
 //! plc LSP for go-to-definition and rename across [[links]].
 
 pub mod activity;
+pub mod at;
 pub mod calendar;
 pub mod cli;
 pub mod dated;
@@ -16,7 +17,9 @@ pub mod week;
 pub mod when;
 
 use std::collections::HashSet;
+use std::iter::Peekable;
 use std::ops::Range;
+use std::vec::IntoIter;
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -56,25 +59,28 @@ pub fn normalize_target(inner: &str) -> String {
     fold_name(seg.trim())
 }
 
-/// A `[[...]]` occurrence: `range` spans both bracket pairs, in bytes.
+/// A `[[...]]` or bare `@name` occurrence (see [`at`]): `range` spans the
+/// brackets or the sigil too, in bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Link<'a> {
     pub range: Range<usize>,
     pub inner: &'a str,
 }
 
-/// Iterate the `[[...]]` links of `content` in order.
+/// Iterate the links of `content` in order, `[[...]]` and bare ones.
 ///
 /// The scanner operates on bytes since `[` and `]` are ASCII and cannot
 /// appear inside a multi-byte UTF-8 sequence, so byte offsets are
 /// always char-boundary safe for slicing the string.
 pub fn links(content: &str) -> Links<'_> {
-    Links { content, pos: 0 }
+    let bare = at::bare_links(content).into_iter().peekable();
+    Links { content, pos: 0, bare }
 }
 
 pub struct Links<'a> {
     content: &'a str,
     pos: usize,
+    bare: Peekable<IntoIter<Range<usize>>>,
 }
 
 impl<'a> Iterator for Links<'a> {
@@ -83,7 +89,9 @@ impl<'a> Iterator for Links<'a> {
     fn next(&mut self) -> Option<Link<'a>> {
         let bytes = self.content.as_bytes();
         let mut i = self.pos;
-        while i + 1 < bytes.len() {
+        while self.bare.next_if(|r| r.start < i).is_some() {}
+        let until = self.bare.peek().map_or(bytes.len(), |r| r.start);
+        while i + 1 < until {
             if bytes[i] != b'[' || bytes[i + 1] != b'[' {
                 i += 1;
                 continue;
@@ -102,20 +110,30 @@ impl<'a> Iterator for Links<'a> {
             }
             i = start;
         }
-        self.pos = bytes.len();
-        None
+        let Some(range) = self.bare.next() else {
+            self.pos = bytes.len();
+            return None;
+        };
+        self.pos = range.end;
+        let inner = &self.content[range.start + 1..range.end];
+        Some(Link { range, inner })
     }
 }
 
 /// The inner text of the link that is all `line` holds, as a tag's line is.
 pub fn lone_link(line: &str) -> Option<&str> {
-    let inner = line.trim().strip_prefix("[[")?.strip_suffix("]]")?;
+    let line = line.trim();
+    if let Some(name) = line.strip_prefix('@') {
+        return at::fits(name).then_some(name);
+    }
+    let inner = line.strip_prefix("[[")?.strip_suffix("]]")?;
     (!inner.contains("[[")).then_some(inner)
 }
 
 /// Rename the targets of `content`'s links: `rename` gets each target's name
 /// as written (compare it with [`fold_name`]) and may return a new one,
 /// which replaces it, keeping any path, `|alias`, `#heading` or `^block`.
+/// A bare link whose new name can't stand bare gets brackets.
 /// Returns the new content and how many links it renamed.
 pub fn rename_links<F>(content: &str, mut rename: F) -> (String, usize)
 where
@@ -133,19 +151,26 @@ where
             continue;
         };
         let lead = base.len() - base.trim_start().len();
-        let from = link.range.start + 2 + base_at + lead;
-        out.push_str(&content[at..from]);
-        out.push_str(&new);
-        at = from + name.len();
+        let from = base_at + lead;
+        let inner = [&inner[..from], &new, &inner[from + name.len()..]];
+        let inner = inner.concat();
+        out.push_str(&content[at..link.range.start]);
+        let sigil = &content[link.range.start..][..1];
+        out.push_str(&match sigil {
+            "[" => format!("[[{inner}]]"),
+            "@" => at::link(&inner),
+            _ if at::fits_ledger(&inner) => format!("{sigil}{inner}"),
+            _ => format!("{sigil}[[{inner}]]"),
+        });
+        at = link.range.end;
         renamed += 1;
     }
     out.push_str(&content[at..]);
     (out, renamed)
 }
 
-/// Scan markdown content for `[[...]]` outbound links. Each normalized
-/// target is inserted into `targets`. Returns true iff any well-formed
-/// `[[...]]` was seen.
+/// Scan markdown content for outbound links. Each normalized
+/// target is inserted into `targets`. Returns true iff any was seen.
 pub fn scan_content(
     content: &str,
     targets: &mut HashSet<String>,
