@@ -7,10 +7,15 @@ use std::path::{Path, PathBuf};
 use chrono::Local;
 
 use crate::dated::{self, Target};
-use crate::note::{self, NoteOpts, LAST_SHOT, LAST_WEEKLY_SHOT};
+use crate::note::{
+    self, NoteOpts, LAST_SHOT, LAST_WEEKLY_SHOT, SIGNATURE,
+};
 use crate::notes;
 use crate::rc::{self, Rc};
 use crate::vault::Palace;
+
+/// The tag of a shot file with no text yet.
+const SHOTS: &str = "shots";
 
 /// The note a shot taken now goes to, or beside as a file: today's, or this
 /// week's if `weekly`.
@@ -75,6 +80,74 @@ pub fn leave_named(
     Ok(path)
 }
 
+/// Leave a shot as a [`file`] beside its [`target`] note, and return its
+/// path. It is recorded too, but for a `+ledger` one, which is no shot.
+pub fn leave_file(
+    palace: &Palace,
+    weekly: bool,
+    text: Option<&str>,
+    header: bool,
+    opts: &NoteOpts,
+) -> Result<PathBuf, String> {
+    let dir = palace.root().join(target(weekly)?.subdir);
+    file(&dir, text, header, opts)
+        .and_then(|path| {
+            if !opts.is_ledger() {
+                record(palace, weekly, &path)?;
+            }
+            Ok(path)
+        })
+        .map_err(|e| e.to_string())
+}
+
+/// Write a shot taken now as a file in `dir`, with no stamp or tag unless
+/// `header`. A file is named by the minute, so one may hold a shot already:
+/// the text then goes below it.
+pub fn file(
+    dir: &Path,
+    text: Option<&str>,
+    header: bool,
+    opts: &NoteOpts,
+) -> io::Result<PathBuf> {
+    let filename = Local::now().format("%Y-%m-%dT%H.%M.md").to_string();
+    let (blank, path) = note::would_create(dir, "", &filename, opts);
+    if let (false, Some(text)) = (blank, text) {
+        if header {
+            note::leave_block(&path, SHOTS, None, Some(text), opts)?;
+        } else {
+            note::append_text(&path, text)?;
+        }
+        return Ok(path);
+    }
+    if text.is_none() && header {
+        return note::ensure_note(
+            dir, "", &filename, SHOTS, None, SIGNATURE, opts,
+        );
+    }
+    let stamp = opts.stamp_line(SIGNATURE);
+    let body = build_body(&stamp, opts.tag(), text, header);
+    note::ensure_file(dir, "", &filename, &body, opts)
+}
+
+/// Assemble the note body from a stamp, an optional tag and inline text, and
+/// whether to keep the header, the stamp and the tag. A blank line follows
+/// the stamp; each present piece ends in a newline (none → empty file).
+fn build_body(
+    stamp: &str,
+    tag: Option<&str>,
+    inline: Option<&str>,
+    header: bool,
+) -> String {
+    let tag = tag.filter(|_| header).map(|tag| format!("[[{tag}]]"));
+    let below: Vec<&str> = tag.as_deref().into_iter().chain(inline).collect();
+    let below: String = below.iter().map(|l| format!("{l}\n")).collect();
+    match (header, below.is_empty()) {
+        (true, true) => format!("{stamp}\n"),
+        (true, false) => format!("{stamp}\n\n{below}"),
+        (false, _) => below,
+    }
+}
+
 /// Record `path`, in the vault, as the note the last shot went to, with the
 /// shot's stamp line under it: a shot ends its note, so the last one there.
 pub fn record(palace: &Palace, weekly: bool, path: &Path) -> io::Result<()> {
@@ -120,4 +193,34 @@ pub fn line(text: &str, stamp: Option<&str>) -> usize {
 
 fn is_stamp(line: &&str) -> bool {
     notes::stamp(line).is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn body_header_and_text() {
+        let body = |tag| build_body("isg 2026", tag, Some("note"), true);
+        assert_eq!(body(None), "isg 2026\n\nnote\n");
+        assert_eq!(body(Some("pr")), "isg 2026\n\n[[pr]]\nnote\n");
+    }
+
+    #[test]
+    fn body_header_only() {
+        assert_eq!(build_body("isg 2026", None, None, true), "isg 2026\n");
+    }
+
+    #[test]
+    fn body_text_only() {
+        for tag in [None, Some("pr")] {
+            let body = build_body("isg 2026", tag, Some("note"), false);
+            assert_eq!(body, "note\n");
+        }
+    }
+
+    #[test]
+    fn body_empty_when_no_header_no_text() {
+        assert_eq!(build_body("isg 2026", None, None, false), "");
+    }
 }

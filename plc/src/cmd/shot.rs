@@ -19,7 +19,6 @@ use std::cmp::Reverse;
 use std::env;
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Local};
 use clap::Args;
 use plc_core::{dated, shot};
 
@@ -73,7 +72,7 @@ pub fn run(args: ShotArgs, opts: &NoteOpts) -> Result<String, String> {
             let found = fold::newest(&dir).map_err(|e| format!("shot: {e}"))?;
             return shown_last(found.ok_or_else(none_yet)?, None, args.line);
         }
-        return file(&dir, &args, Local::now(), opts)
+        return shot::file(&dir, args.inline.as_deref(), !args.no_header, opts)
             .map(shown)
             .map_err(|e| format!("shot: {e}"));
     }
@@ -96,49 +95,8 @@ fn take(
         let text = args.inline.as_deref();
         return shot::leave(palace, args.weekly, text, opts).map_err(err);
     }
-    let target = shot::target(args.weekly).map_err(err)?;
-    let dir = palace.root().join(&target.subdir);
-    file(&dir, args, Local::now(), opts)
-        .and_then(|path| {
-            if !opts.is_ledger() {
-                shot::record(palace, args.weekly, &path)?;
-            }
-            Ok(path)
-        })
-        .map_err(|e| err(e.to_string()))
-}
-
-/// Write the shot taken `now` as a file in `dir`. A file is named by the
-/// minute, so one may hold a shot already: the text then goes below it.
-fn file(
-    dir: &Path,
-    args: &ShotArgs,
-    now: DateTime<Local>,
-    opts: &NoteOpts,
-) -> std::io::Result<PathBuf> {
-    let filename = now.format("%Y-%m-%dT%H.%M.md").to_string();
-    let sign = note::SIGNATURE;
-    let (blank, path) = note::would_create(dir, "", &filename, opts);
-    if let (false, Some(text)) = (blank, args.inline.as_deref()) {
-        if args.no_header {
-            note::append_text(&path, text)?;
-        } else {
-            note::leave_block(&path, "shots", None, Some(text), opts)?;
-        }
-        return Ok(path);
-    }
-    // The plain shot (stamp + `[[shots]]` tag) is the seeded default; any
-    // `-i`/`--no-header` combination assembles its own body instead.
-    match (args.inline.as_deref(), args.no_header) {
-        (None, false) => {
-            note::ensure_note(dir, "", &filename, "shots", None, sign, opts)
-        }
-        (inline, no_header) => {
-            let stamp = opts.stamp_line(sign);
-            let body = build_body(&stamp, opts.tag(), inline, !no_header);
-            note::ensure_file(dir, "", &filename, &body, opts)
-        }
-    }
+    let (text, header) = (args.inline.as_deref(), !args.no_header);
+    shot::leave_file(palace, args.weekly, text, header, opts).map_err(err)
 }
 
 /// The note the last shot went to, the last weekly one if `weekly`: the one
@@ -198,25 +156,6 @@ fn newest_daily(tree: &Path) -> std::io::Result<Option<PathBuf>> {
     Ok(None)
 }
 
-/// Assemble the note body from a stamp, an optional tag and inline text, and
-/// whether to keep the header, the stamp and the tag. A blank line follows
-/// the stamp; each present piece ends in a newline (none → empty file).
-fn build_body(
-    stamp: &str,
-    tag: Option<&str>,
-    inline: Option<&str>,
-    header: bool,
-) -> String {
-    let tag = tag.filter(|_| header).map(|tag| format!("[[{tag}]]"));
-    let below: Vec<&str> = tag.as_deref().into_iter().chain(inline).collect();
-    let below: String = below.iter().map(|l| format!("{l}\n")).collect();
-    match (header, below.is_empty()) {
-        (true, true) => format!("{stamp}\n"),
-        (true, false) => format!("{stamp}\n\n{below}"),
-        (false, _) => below,
-    }
-}
-
 /// The directory `-p` names: an `@`-prefixed value is under the vault root;
 /// anything else is on the filesystem, relative to the cwd (or used as-is
 /// when absolute). Only the former resolves the vault.
@@ -253,30 +192,5 @@ mod tests {
     #[test]
     fn absolute_path_used_as_is() {
         assert_eq!(join_fs(Path::new("/home/u"), "/tmp/x"), Path::new("/tmp/x"));
-    }
-
-    #[test]
-    fn body_header_and_text() {
-        let body = |tag| build_body("isg 2026", tag, Some("note"), true);
-        assert_eq!(body(None), "isg 2026\n\nnote\n");
-        assert_eq!(body(Some("pr")), "isg 2026\n\n[[pr]]\nnote\n");
-    }
-
-    #[test]
-    fn body_header_only() {
-        assert_eq!(build_body("isg 2026", None, None, true), "isg 2026\n");
-    }
-
-    #[test]
-    fn body_text_only() {
-        for tag in [None, Some("pr")] {
-            let body = build_body("isg 2026", tag, Some("note"), false);
-            assert_eq!(body, "note\n");
-        }
-    }
-
-    #[test]
-    fn body_empty_when_no_header_no_text() {
-        assert_eq!(build_body("isg 2026", None, None, false), "");
     }
 }
