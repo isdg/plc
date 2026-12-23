@@ -15,7 +15,7 @@ use crossterm::event::{
     DisableBracketedPaste, EnableBracketedPaste, KeyboardEnhancementFlags,
     PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
 };
-use crossterm::style::{StyledContent, Stylize as _};
+use crossterm::style::{Print, StyledContent, Stylize as _};
 use crossterm::{cursor, execute, queue, terminal};
 use unicode_segmentation::UnicodeSegmentation as _;
 use unicode_width::UnicodeWidthStr as _;
@@ -23,6 +23,11 @@ use unicode_width::UnicodeWidthStr as _;
 const PROMPT: &str = "> ";
 /// The rows that are not text: two rules, the status and the cursor's.
 const FRAME: usize = 4;
+
+/// Has xterm, and tmux, which knows no keyboard flags, tell Shift-Enter from
+/// Enter; and the way back.
+const OTHER_KEYS: Print<&str> = Print("\x1b[>4;1m");
+const NO_OTHER_KEYS: Print<&str> = Print("\x1b[>4m");
 
 /// A piece of a line, in one style.
 pub type Span = StyledContent<String>;
@@ -66,7 +71,8 @@ impl Bar {
                 io::stderr(),
                 cursor::Hide,
                 EnableBracketedPaste,
-                PushKeyboardEnhancementFlags(flags)
+                PushKeyboardEnhancementFlags(flags),
+                OTHER_KEYS
             )?;
         }
         Ok(bar)
@@ -132,6 +138,7 @@ impl Drop for Bar {
             }
             let _ = execute!(
                 err,
+                NO_OTHER_KEYS,
                 PopKeyboardEnhancementFlags,
                 DisableBracketedPaste,
                 cursor::Show

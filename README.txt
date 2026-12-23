@@ -660,7 +660,11 @@ To set it up:
     > cargo install --path plc-bar && plc plugin enable bar
 
   - Shift-Enter starts a new line; Alt-Enter and Ctrl-J do too, in a
-    terminal that can't tell Shift-Enter from Enter.
+    terminal that can't tell Shift-Enter from Enter. In tmux it takes:
+
+        set -s extended-keys on
+        set -s extended-keys-format csi-u
+
   - A pasted text keeps its lines, and is not saved until Enter.
   - Esc and Ctrl-C leave without saving, asked twice when there is text.
   - The crate is a library too: plc voice draws its bar with it.
