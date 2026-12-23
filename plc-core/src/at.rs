@@ -8,6 +8,10 @@
 
 use std::ops::Range;
 
+use pulldown_cmark::{
+    CodeBlockKind, Event, OffsetIter, Options, Parser, Tag,
+};
+
 use crate::{links, Link};
 
 const OPENERS: &str = "([{<\"'“‘«„*|";
@@ -166,112 +170,54 @@ fn holds(spans: &[Range<usize>], at: usize) -> bool {
     spans.get(next).is_some_and(|s| s.contains(&at))
 }
 
-/// The code of `content`, in order: fenced blocks and inline spans, which
-/// may run over the lines of a paragraph.
+/// The parts of `content` CommonMark reads as code, in order. A block that is
+/// code only by its indent does not count: notes indent prose.
 fn code_spans(content: &str) -> Vec<Range<usize>> {
     let mut out = Vec::new();
-    let mut fence: Option<(&str, usize, usize)> = None;
-    let mut paragraph = 0;
-    let mut start = 0;
-    for line in content.split_inclusive('\n') {
-        let end = start + line.len();
-        let (quotes, body) = unquoted(line);
-        // A quote that ends takes its open fence with it.
-        if let Some((_, _, from)) = fence.take_if(|f| quotes < f.1) {
-            out.push(from..start);
-            paragraph = start;
+    for (event, range) in markdown(content) {
+        match event {
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_)))
+            | Event::Code(_) => out.push(range),
+            _ => {}
         }
-        if let Some((open, depth, from)) = fence {
-            let mark = fence_mark(body);
-            if quotes == depth && body == mark && mark.starts_with(open) {
-                out.push(from..end);
-                fence = None;
-                paragraph = end;
-            }
-        } else {
-            let mark = fence_mark(unlisted(body));
-            if !mark.is_empty() || body.is_empty() {
-                inline_code(&content[paragraph..start], paragraph, &mut out);
-                paragraph = end;
-            }
-            if !mark.is_empty() {
-                fence = Some((mark, quotes, start));
-            }
-        }
-        start = end;
-    }
-    match fence {
-        Some((_, _, from)) => out.push(from..content.len()),
-        None => inline_code(&content[paragraph..], paragraph, &mut out),
     }
     out
 }
 
-/// How many `>` quote `line`, and what they quote, trimmed.
-fn unquoted(line: &str) -> (usize, &str) {
-    let quote = |c: char| c == '>' || c.is_whitespace();
-    let body = line.trim_start_matches(quote);
-    let lead = &line[..line.len() - body.len()];
-    (lead.matches('>').count(), body.trim_end())
+fn markdown(content: &str) -> OffsetIter<'_> {
+    let options = Options::ENABLE_TABLES
+        | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
+        | Options::ENABLE_PLUSES_DELIMITED_METADATA_BLOCKS;
+    Parser::new_ext(content, options).into_offset_iter()
 }
 
-/// `body` less the list markers it starts with.
-fn unlisted(body: &str) -> &str {
-    let digits = body.trim_start_matches(|c: char| c.is_ascii_digit());
-    let rest = if digits.len() < body.len() {
-        digits.strip_prefix(['.', ')'])
-    } else {
-        body.strip_prefix(['-', '*', '+'])
-    };
-    match rest.filter(|r| r.starts_with([' ', '\t'])) {
-        Some(rest) => unlisted(rest.trim_start()),
-        None => body,
-    }
-}
-
-/// The run of three or more backticks or tildes that makes `body` a fence.
-fn fence_mark(body: &str) -> &str {
-    for mark in ['`', '~'] {
-        let rest = body.trim_start_matches(mark);
-        let run = &body[..body.len() - rest.len()];
-        if run.len() >= 3 && !(mark == '`' && rest.contains('`')) {
-            return run;
-        }
-    }
-    ""
-}
-
-fn inline_code(text: &str, start: usize, out: &mut Vec<Range<usize>>) {
-    let mut runs: Vec<Range<usize>> = Vec::new();
-    for (at, _) in text.match_indices('`') {
-        match runs.last_mut() {
-            Some(run) if run.end == at => run.end += 1,
-            _ => runs.push(at..at + 1),
-        }
-    }
-    let mut runs = runs.as_slice();
-    while let [open, rest @ ..] = runs {
-        let close = rest.iter().position(|r| r.len() == open.len());
-        runs = match close {
-            Some(n) => {
-                out.push(start + open.start..start + rest[n].end);
-                &rest[n + 1..]
-            }
-            None => rest,
-        };
-    }
-}
-
-/// Tells the links of a text from what only looks like one: code, a shell
-/// test, a citation's `[[1]](url)`, an unclosed `[[` that swallowed prose.
+/// Tells the links of a text from what only looks like one: code, HTML, a
+/// shell test, a citation's `[[1]](url)`, an unclosed `[[` that swallowed
+/// prose.
 pub struct Plain<'a> {
     content: &'a str,
-    code: Vec<Range<usize>>,
+    /// Code, HTML and Markdown links, which may nest.
+    taken: Vec<Range<usize>>,
 }
 
 impl<'a> Plain<'a> {
     pub fn new(content: &'a str) -> Plain<'a> {
-        Plain { content, code: code_spans(content) }
+        let taken = markdown(content).filter_map(|(event, range)| {
+            let taken = matches!(
+                event,
+                Event::Code(_)
+                    | Event::Html(_)
+                    | Event::InlineHtml(_)
+                    | Event::Start(
+                        Tag::CodeBlock(_)
+                            | Tag::HtmlBlock
+                            | Tag::Link { .. }
+                            | Tag::Image { .. }
+                    )
+            );
+            taken.then_some(range)
+        });
+        Plain { content, taken: taken.collect() }
     }
 
     /// Whether `link`, one of the text's [`links`], may be rewritten.
@@ -284,7 +230,9 @@ impl<'a> Plain<'a> {
             && !inner.contains(['\n', '[', '`'])
             && !inner.contains("||")
             && !self.content[link.range.end..].starts_with(['(', '['])
-            && !holds(&self.code, link.range.start)
+            && !self.taken.iter().any(|t| {
+                t.start < link.range.end && link.range.start < t.end
+            })
     }
 }
 

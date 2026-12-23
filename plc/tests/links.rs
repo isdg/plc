@@ -124,6 +124,17 @@ fn doctor_leaves_code_and_citations_as_written() {
         "---\nup: [[a]]\n...\n",
         "\u{feff}---\nup: [[a]]\n---\n",
         "+++\n[[menu]]\n+++\n",
+        "- press the ` key\n- run `echo [[bin]] now`\n",
+        "# The ` key\nuse `echo [[bin]] now`\n",
+        "---\ntitle: the ` key\n---\nuse `echo [[bin]] now`\n",
+        "| ` | quote |\n|---|---|\n| x | `m = [[1 2]]` |\n",
+        "- > ```toml\n  > [[bin]]\n  > m = [[1 2]]\n  > ```\n",
+        "1. > ```toml\n   > [[bin]]\n   > ```\n",
+        "a \\` then `[[a b]]` x\n",
+        "```\n    ```\n[[bin]]\n```\n",
+        "[see [[1]]](u)\n",
+        "text\n\n    m = [[1]]\n    if [[ $a ]]; then\n",
+        "<!-- [[a]] -->\n",
     ];
     for (n, text) in texts.iter().enumerate() {
         home.write(&format!("palace/notes/n{n}.md"), text);

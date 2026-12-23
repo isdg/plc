@@ -10,3 +10,4 @@ path = "src/lib.rs"
 walkdir.workspace = true
 chrono.workspace = true
 unicode-normalization.workspace = true
+pulldown-cmark = { version = "0.13.6", default-features = false }
