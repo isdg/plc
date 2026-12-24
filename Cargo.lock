@@ -859,6 +859,11 @@ version = "0.1.19"
 dependencies = [
  "chrono",
  "chrono-tz",
+ "clap",
+ "plc-cli",
+ "plc-core",
+ "plc-plugin",
+ "unicode-width",
 ]
 
 [[package]]

@@ -6,6 +6,15 @@ edition.workspace = true
 [lib]
 path = "src/lib.rs"
 
+[[bin]]
+name = "plc-earth"
+path = "src/main.rs"
+
 [dependencies]
+plc-cli.workspace = true
+plc-core.workspace = true
+plc-plugin.workspace = true
 chrono.workspace = true
 chrono-tz = "0.10"
+clap.workspace = true
+unicode-width.workspace = true

@@ -1,0 +1,28 @@
+PLC EARTH
+=========
+
+Show the date, the Earth's place around the Sun, and daylight in a few cities.
+
+    > plc earth                 # now
+    > plc earth 21 6            # the 21st of June, at this time of day
+    > plc earth +30             # in 30 days
+
+    DATE              DD [MM [YY]], today's for any part left off, or +N/-N
+                      days from today.
+
+FLAGS
+
+        --bar         What a city's bar draws of each hour:
+                        height   how high the Sun is (default)
+                        shades   daylight, twilight or night
+
+    -h, --help        This page.
+    -V, --version     Print the version.
+
+SETTINGS, IN .PLCRC
+
+    earth.city.curr   The city you are in: paris (default), or another name.
+    earth.city.NAME   A city of your own, as LAT, LON, ZONE:
+                      48.11, -1.68, Europe/Paris. home is one, for you to set.
+    earth.cities      Those to show: paris, new york, home.
+    earth.bar         As --bar.
