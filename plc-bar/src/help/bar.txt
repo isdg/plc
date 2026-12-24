@@ -37,7 +37,7 @@ KEYS
                       typed, bring it back. With both, they change places.
     ctrl-_, ctrl-/    Undo: a word typed, or any other edit, a cleared text
                       too.
-    ctrl-y            Put back what ctrl-w, ctrl-u, ctrl-k, alt-d or
+    ctrl-y            Put back what ctrl-c, ctrl-w, ctrl-u, ctrl-k, alt-d or
                       alt-backspace deleted last.
 
 The arrows and the keys a shell edits its line with (ctrl-a, ctrl-e, ctrl-w,

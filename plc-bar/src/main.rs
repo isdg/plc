@@ -122,10 +122,7 @@ fn typed(
         match asked {
             Some(Asked::Enter) if !blank => break true,
             Some(Asked::Cancel) if blank || leaving => break false,
-            Some(Asked::Stash) => match stash.swap(input.text()) {
-                Ok(text) => input.replace(&text),
-                Err(e) => alert = Some(e),
-            },
+            Some(Asked::Stash) => alert = stash.trade(&mut input).err(),
             Some(Asked::Cancel) => alert = Some(AGAIN.to_string()),
             _ => {}
         }

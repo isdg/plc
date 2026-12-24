@@ -5,6 +5,7 @@ use std::io::{self, Write as _};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
+use plc_bar::input::Input;
 use plc_plugin::Context;
 
 /// A bar can do without its dir: only a swap fails then.
@@ -19,9 +20,19 @@ impl Stash {
         self.0.as_ref().is_ok_and(|dir| dir.join("stash").exists())
     }
 
+    /// Have the text in `input` and the one here change places; with none
+    /// in either, `input` keeps what undo could bring back.
+    pub fn trade(&self, input: &mut Input) -> Result<(), String> {
+        let old = self.swap(input.text())?;
+        if !old.is_empty() || !input.text().trim().is_empty() {
+            input.replace(&old);
+        }
+        Ok(())
+    }
+
     /// Put `text` aside, a blank one as none, and return what was there.
     /// When it fails, what was there still is.
-    pub fn swap(&self, text: &str) -> Result<String, String> {
+    fn swap(&self, text: &str) -> Result<String, String> {
         let dir = self.0.as_ref().map_err(String::clone)?;
         swap(dir, text).map_err(|e| format!("stash: {e}"))
     }
@@ -61,6 +72,9 @@ fn private(path: &Path) -> io::Result<File> {
 mod tests {
     use std::os::unix::fs::PermissionsExt as _;
 
+    use plc_bar::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+    use plc_bar::input::Asked;
+
     use super::*;
 
     struct Dir(PathBuf);
@@ -96,6 +110,37 @@ mod tests {
             let was = dir.stash().swap(text);
             assert_eq!(was.as_deref(), Ok(want), "{text:?}");
             assert_eq!(dir.stash().is_full(), full, "{text:?}");
+        }
+    }
+
+    /// The text after `typed` and the Ctrl `keys`, Ctrl-S on `stash`.
+    fn after(stash: &Stash, typed: &str, keys: &str) -> String {
+        let mut input = Input::default();
+        input.on(&Event::Paste(typed.into()), 80);
+        for c in keys.chars() {
+            let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+            if input.on(&Event::Key(key), 80) == Some(Asked::Stash) {
+                stash.trade(&mut input).unwrap();
+            }
+        }
+        input.text().to_string()
+    }
+
+    #[test]
+    fn a_cleared_text_outlives_a_swap() {
+        let dir = Dir::new("cleared");
+        for (old, keys, want) in [
+            ("", "cs_", "draft"),
+            ("", "csy", "draft"),
+            ("old", "csy", "olddraft"),
+            ("old", "cs_", "old"),
+            ("old", "s_", "old"),
+            ("", "s_", ""),
+            ("", "ss", "draft"),
+        ] {
+            dir.stash().swap(old).unwrap();
+            let text = after(&dir.stash(), "draft", keys);
+            assert_eq!(text, want, "{old:?} {keys}");
         }
     }
 

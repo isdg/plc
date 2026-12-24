@@ -716,8 +716,8 @@ and in .plcrc, if you like, how the bar looks, in plc voice too:
     this bar or a later one; with a text in both, they change places. The
     status line says when one waits. It is kept in ~/.plc/<vault>/bar, as
     plain text, and goes to the note of the bar it is saved from.
-  - Ctrl-_ undoes, a cleared text too, and Ctrl-Y puts back what Ctrl-W,
-    Ctrl-U or Ctrl-K deleted.
+  - Ctrl-_ undoes, a cleared text too, and Ctrl-Y puts back what Ctrl-C,
+    Ctrl-W, Ctrl-U or Ctrl-K deleted.
   - The crate is a library too: plc voice draws its bar with it.
 
 -------------------------------------------------------------------------------

@@ -139,7 +139,7 @@ impl Input {
         match c {
             'c' | 'd' if self.text.is_empty() => return Some(Asked::Cancel),
             'c' => {
-                self.text.clear();
+                self.killed = std::mem::take(&mut self.text);
                 self.cursor = 0;
             }
             'd' => self.cut_to(self.right()),
@@ -351,6 +351,7 @@ mod tests {
             // One after another key starts anew.
             ("one two|", "wbwy", "one| "),
             ("ab|", "hy", "a|"),
+            ("one| two", "cy", "one two|"),
         ] {
             assert_eq!(after(text, &ctrl(keys)), want, "{text} {keys}");
         }
