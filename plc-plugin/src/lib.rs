@@ -19,6 +19,7 @@
 use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::time::SystemTime;
 
 use plc_core::note::NoteOpts;
 use plc_core::rc::{self, Rc};
@@ -204,6 +205,7 @@ pub struct Shot {
     text: Option<String>,
     postfix: Option<String>,
     tag: Option<String>,
+    at: Option<SystemTime>,
 }
 
 impl Shot {
@@ -242,7 +244,18 @@ impl Shot {
     }
 
     fn opts(&self) -> Result<NoteOpts, String> {
-        NoteOpts::new(self.postfix.clone(), self.tag.clone())
+        let opts = NoteOpts::new(self.postfix.clone(), self.tag.clone())?;
+        Ok(match self.at {
+            Some(at) => opts.stamped(at.into()),
+            None => opts,
+        })
+    }
+
+    /// Take it `at` that time rather than now: its stamp says so, and one
+    /// into a daily or weekly note goes to that day's or that week's.
+    pub fn at(mut self, at: SystemTime) -> Shot {
+        self.at = Some(at);
+        self
     }
 
     /// A `@tag` line above the text, as `plc shot -t`.

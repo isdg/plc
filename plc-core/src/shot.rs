@@ -17,14 +17,14 @@ use crate::vault::Palace;
 /// The tag of a shot file with no text yet.
 const SHOTS: &str = "shots";
 
-/// The note a shot taken now goes to, or beside as a file: today's, or this
-/// week's if `weekly`.
-pub fn target(weekly: bool) -> Result<Target, String> {
-    let today = Local::now().date_naive();
+/// The note a shot with `opts` goes to, or beside as a file: that of the
+/// day it is taken, today unless `opts` say, or of its week if `weekly`.
+fn target(weekly: bool, opts: &NoteOpts) -> Result<Target, String> {
+    let (day, today) = (opts.time().date_naive(), Local::now().date_naive());
     if !weekly {
-        return Ok(dated::daily(today, today));
+        return Ok(dated::daily(day, today));
     }
-    Ok(dated::weekly(today, today, rc::week_start()?))
+    Ok(dated::weekly(day, today, rc::week_start()?))
 }
 
 /// Whether a shot with `opts` can be a block.
@@ -35,7 +35,7 @@ pub fn check(opts: &NoteOpts) -> Result<(), String> {
     Ok(())
 }
 
-/// Leave a shot as a block in its [`target`], seeded first if need be,
+/// Leave a shot as a block in its `target`, seeded first if need be,
 /// record it and return the note's path. A `+ledger` postfix is refused:
 /// it names a file of its own.
 pub fn leave(
@@ -45,7 +45,7 @@ pub fn leave(
     opts: &NoteOpts,
 ) -> Result<PathBuf, String> {
     check(opts)?;
-    let target = target(weekly)?;
+    let target = target(weekly, opts)?;
     let dir = palace.root().join(&target.subdir);
     let path = dir.join(&target.filename);
     note::leave_block(&path, target.tag, target.marker, text, opts)
@@ -80,7 +80,7 @@ pub fn leave_named(
     Ok(path)
 }
 
-/// Leave a shot as a [`file`] beside its [`target`] note, and return its
+/// Leave a shot as a [`file`] beside its `target` note, and return its
 /// path. It is recorded too, but for a `+ledger` one, which is no shot.
 pub fn leave_file(
     palace: &Palace,
@@ -89,7 +89,7 @@ pub fn leave_file(
     header: bool,
     opts: &NoteOpts,
 ) -> Result<PathBuf, String> {
-    let dir = palace.root().join(target(weekly)?.subdir);
+    let dir = palace.root().join(target(weekly, opts)?.subdir);
     file(&dir, text, header, opts)
         .and_then(|path| {
             if !opts.is_ledger() {
@@ -100,7 +100,7 @@ pub fn leave_file(
         .map_err(|e| e.to_string())
 }
 
-/// Write a shot taken now as a file in `dir`, with no stamp or tag unless
+/// Write a shot as a file in `dir`, with no stamp or tag unless
 /// `header`. A file is named by the minute, so one may hold a shot already:
 /// the text then goes below it.
 pub fn file(
@@ -109,7 +109,7 @@ pub fn file(
     header: bool,
     opts: &NoteOpts,
 ) -> io::Result<PathBuf> {
-    let filename = Local::now().format("%Y-%m-%dT%H.%M.md").to_string();
+    let filename = opts.time().format("%Y-%m-%dT%H.%M.md").to_string();
     let (blank, path) = note::would_create(dir, "", &filename, opts);
     if let (false, Some(text)) = (blank, text) {
         if header {
@@ -198,6 +198,31 @@ fn is_stamp(line: &&str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shot_goes_where_and_when_it_was_taken() {
+        let name = format!("plc-core-shot-at-{}", std::process::id());
+        let root = std::env::temp_dir().join(name);
+        let at = notes::stamp("x 2020-02-03 12:05:06 +0000").unwrap();
+        let sign = Some("voice".to_string());
+        let opts = NoteOpts::new(sign, None).unwrap().stamped(at.into());
+        let day = target(false, &opts).unwrap();
+        assert_eq!(day.filename, "2020-02-03.md");
+        assert_eq!(day.marker, Some("*"));
+        let note = root.join("day.md");
+        note::leave_block(&note, day.tag, day.marker, Some("hi"), &opts)
+            .unwrap();
+        let block = fs::read_to_string(&note).unwrap();
+        let file = file(&root, Some("hi"), true, &opts).unwrap();
+        let held = fs::read_to_string(&file).unwrap();
+        fs::remove_dir_all(&root).unwrap();
+        let stamps: Vec<_> = block.lines().filter_map(notes::stamp).collect();
+        assert!(stamps.len() == 2 && stamps[0] > at, "{block}");
+        assert_eq!(stamps[1], at);
+        assert_eq!(notes::stamp(held.lines().next().unwrap()), Some(at));
+        let name = notes::stem(&file).unwrap();
+        assert!(name.starts_with("2020-02-03T") && name.ends_with("+voice"));
+    }
 
     #[test]
     fn body_header_and_text() {

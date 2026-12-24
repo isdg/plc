@@ -18,7 +18,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf, MAIN_SEPARATOR};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use chrono::Local;
+use chrono::{DateTime, Local};
 use crate::at::link;
 use crate::vault::Palace;
 use crate::{fold_name, normalize_target, notes};
@@ -36,6 +36,7 @@ pub const TRIAGE: &str = "00_triage";
 pub struct NoteOpts {
     postfix: Option<String>,
     tag: Option<String>,
+    at: Option<DateTime<Local>>,
 }
 
 impl NoteOpts {
@@ -46,7 +47,18 @@ impl NoteOpts {
     ) -> Result<NoteOpts, String> {
         let postfix = validate_postfix(postfix)?;
         let tag = validate_tag(tag)?;
-        Ok(NoteOpts { postfix, tag })
+        Ok(NoteOpts { postfix, tag, at: None })
+    }
+
+    /// Stamp what is written `at` that time rather than now.
+    pub fn stamped(mut self, at: DateTime<Local>) -> NoteOpts {
+        self.at = Some(at);
+        self
+    }
+
+    /// The time of what is written.
+    pub fn time(&self) -> DateTime<Local> {
+        self.at.unwrap_or_else(Local::now)
     }
 
     /// `filename` with the postfix, if any, before the extension:
@@ -88,7 +100,7 @@ impl NoteOpts {
     /// e.g. `isg 2026-06-20 14:03:11 +0200`, its prefix joined by the
     /// postfix like a filename stem (`isg+review`).
     pub fn stamp_line(&self, prefix: &str) -> String {
-        stamp_with(prefix, self.postfix.as_deref())
+        stamp_with(prefix, self.postfix.as_deref(), self.time())
     }
 }
 
@@ -264,7 +276,8 @@ pub fn leave_block(
     text: Option<&str>,
     opts: &NoteOpts,
 ) -> std::io::Result<()> {
-    let stamp = stamp_with(opts.postfix.as_deref().unwrap_or(SIGNATURE), None);
+    let sign = opts.postfix.as_deref().unwrap_or(SIGNATURE);
+    let stamp = stamp_with(sign, None, opts.time());
     let stamp = marked(stamp, marker);
     let tags: Vec<String> =
         opts.tag.iter().map(|t| link(t)).collect();
@@ -282,7 +295,8 @@ pub fn leave_block(
             fs::create_dir_all(dir)?;
         }
         block = if opts.postfix.is_some() {
-            let header = marked(stamp_with(SIGNATURE, None), marker);
+            let header = stamp_with(SIGNATURE, None, Local::now());
+            let header = marked(header, marker);
             format!("{}\n{block}", body_with_tags(&header, tag, None))
         } else {
             let text = text.map(|t| format!("\n{t}\n")).unwrap_or_default();
@@ -418,8 +432,12 @@ fn is_blank(note: &Path) -> bool {
     fs::metadata(note).map(|m| m.len() == 0).unwrap_or(true)
 }
 
-fn stamp_with(prefix: &str, postfix: Option<&str>) -> String {
-    let date = Local::now().format("%Y-%m-%d %H:%M:%S %z").to_string();
+fn stamp_with(
+    prefix: &str,
+    postfix: Option<&str>,
+    at: DateTime<Local>,
+) -> String {
+    let date = at.format(notes::TIMESTAMP_FMT);
     match postfix {
         Some(postfix) => format!("{prefix}+{postfix} {date}"),
         None => format!("{prefix} {date}"),
