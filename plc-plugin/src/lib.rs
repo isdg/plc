@@ -16,16 +16,17 @@
 //! }
 //! ```
 
-use std::env;
-use std::path::PathBuf;
+use std::{env, fs};
+use std::path::{absolute, Path, PathBuf};
 use std::process::ExitCode;
 use std::time::SystemTime;
 
 use plc_core::note::NoteOpts;
 use plc_core::rc::{self, Rc};
 use plc_core::vault::Palace;
-use plc_core::{cli, shot};
+use plc_core::{cli, notes, shot};
 
+pub use plc_core::edit::Open;
 pub use plc_core::rc::expand_tilde;
 
 /// The version of what plc and its plugins share. Raise it when the format
@@ -140,6 +141,7 @@ impl Context {
         let palace = Palace::resolve()?;
         match &shot.target {
             Target::Note(name) => shot::named(&palace, name).map(drop),
+            Target::Murmur(name) => shot::murmur(&palace, name).map(drop),
             Target::Daily | Target::Weekly => Ok(()),
         }
     }
@@ -161,7 +163,29 @@ impl Context {
             Target::Note(name) => {
                 shot::leave_named(&palace, name, text, &opts)
             }
+            Target::Murmur(name) => {
+                shot::leave_murmur(&palace, name, text, &opts)
+            }
         }
+    }
+
+    /// Open the note at `path` to change its text: one of the vault's.
+    pub fn open(&self, path: &Path) -> Result<Open, String> {
+        let shown = path.display();
+        let real = |p: &Path| {
+            fs::canonicalize(p).map_err(|e| format!("{}: {e}", p.display()))
+        };
+        if !notes::is_note(&real(&self.vault()?)?, &real(path)?) {
+            return Err(format!("{shown}: not a note of the vault"));
+        }
+        Open::read(&absolute(path).map_err(|e| format!("{shown}: {e}"))?)
+    }
+
+    /// The note a [`Shot::murmur`] `name` goes to, when it holds something.
+    pub fn murmur(&self, name: &str) -> Result<Option<PathBuf>, String> {
+        let path = shot::murmur(&Palace::resolve()?, name)?;
+        let held = fs::metadata(&path).is_ok_and(|m| m.len() > 0);
+        Ok(held.then_some(path))
     }
 
     /// The plugin's own setting `key`, `<name>.<key> = …` in `.plcrc`, as
@@ -194,6 +218,7 @@ enum Target {
     Daily,
     Weekly,
     Note(String),
+    Murmur(String),
 }
 
 /// A shot to take: a block in the daily, the weekly or a named note, or a
@@ -224,10 +249,16 @@ impl Shot {
         Shot { target: Target::Note(name.into()), ..Shot::default() }
     }
 
+    /// A shot into the note `plc murmur` finds or makes by this name. It is
+    /// the text of a new one, and a block at the end of one there already.
+    pub fn murmur(name: impl Into<String>) -> Shot {
+        Shot { target: Target::Murmur(name.into()), ..Shot::default() }
+    }
+
     /// Make a file of it beside the daily or weekly note, as `plc shot -n`.
     /// One into a named note, which has no place for such files, ignores it.
     pub fn new_file(mut self) -> Shot {
-        self.new = !matches!(self.target, Target::Note(_));
+        self.new = matches!(self.target, Target::Daily | Target::Weekly);
         self
     }
 

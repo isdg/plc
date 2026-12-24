@@ -8,7 +8,7 @@ use chrono::Local;
 
 use crate::dated::{self, Target};
 use crate::note::{
-    self, NoteOpts, LAST_SHOT, LAST_WEEKLY_SHOT, SIGNATURE,
+    self, NoteOpts, LAST_SHOT, LAST_WEEKLY_SHOT, SIGNATURE, TRIAGE,
 };
 use crate::notes;
 use crate::rc::{self, Rc};
@@ -16,6 +16,12 @@ use crate::vault::Palace;
 
 /// The tag of a shot file with no text yet.
 const SHOTS: &str = "shots";
+
+/// The dir of the murmur notes.
+pub const MURMURS: &str = "notes/me/writing/murmur";
+
+/// The tag of a murmur note.
+pub const MURMUR: &str = "murmur";
 
 /// The note a shot with `opts` goes to, or beside as a file: that of the
 /// day it is taken, today unless `opts` say, or of its week if `weekly`.
@@ -57,10 +63,23 @@ pub fn leave(
 /// The note a shot into `name` goes to: the one `plc add` prints for it,
 /// found anywhere in the vault, else in the notes dir and not yet made.
 pub fn named(palace: &Palace, name: &str) -> Result<PathBuf, String> {
-    let filename = note::md_name(name)?;
     let rc = Rc::read(&rc::path()?)?;
     let dir = rc.notes_dir(|| Ok(palace.root().to_path_buf()))?;
-    let target = dir.join(filename);
+    named_in(palace, &dir, name)
+}
+
+/// The note `plc murmur` prints for `name`: found anywhere in the vault,
+/// else in the murmur dir and not yet made.
+pub fn murmur(palace: &Palace, name: &str) -> Result<PathBuf, String> {
+    named_in(palace, &palace.root().join(MURMURS), name)
+}
+
+fn named_in(
+    palace: &Palace,
+    dir: &Path,
+    name: &str,
+) -> Result<PathBuf, String> {
+    let target = dir.join(note::md_name(name)?);
     let found = note::named_like(palace.root(), &target)?;
     Ok(found.unwrap_or(target))
 }
@@ -74,8 +93,23 @@ pub fn leave_named(
 ) -> Result<PathBuf, String> {
     check(opts)?;
     let path = named(palace, name)?;
-    note::leave_named_block(&path, text, opts)
+    note::leave_named_block(&path, TRIAGE, text, opts)
         .and_then(|()| record(palace, false, &path))
+        .map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+/// Write `text` in the [`murmur`] note `name`. It is not recorded: a note
+/// `plc murmur` makes is no shot.
+pub fn leave_murmur(
+    palace: &Palace,
+    name: &str,
+    text: Option<&str>,
+    opts: &NoteOpts,
+) -> Result<PathBuf, String> {
+    check(opts)?;
+    let path = murmur(palace, name)?;
+    note::leave_named_block(&path, MURMUR, text, opts)
         .map_err(|e| e.to_string())?;
     Ok(path)
 }

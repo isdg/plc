@@ -15,11 +15,12 @@
 use std::fs;
 
 use clap::Args;
+use plc_core::shot::MURMUR;
 
 use crate::config::Palace;
 use crate::note::{self, NoteOpts};
 
-pub(crate) const SUBDIR: &str = "notes/me/writing/murmur";
+pub(crate) use plc_core::shot::MURMURS as SUBDIR;
 
 #[derive(Args)]
 pub struct MurmurArgs {
@@ -61,7 +62,7 @@ pub fn run(
     if let Some(found) = found {
         return Ok(found.display().to_string());
     }
-    note::ensure_named_note(palace.root(), SUBDIR, &filename, "murmur", opts)
+    note::ensure_named_note(palace.root(), SUBDIR, &filename, MURMUR, opts)
         .map(|p| p.display().to_string())
         .map_err(|e| format!("murmur: {e}"))
 }

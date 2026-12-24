@@ -317,20 +317,21 @@ pub fn leave_block(
 /// does when blank: with no postfix its header stands for the block's own.
 pub fn leave_named_block(
     note: &Path,
+    tag: &str,
     text: Option<&str>,
     opts: &NoteOpts,
 ) -> std::io::Result<()> {
     if !is_blank(note) {
-        return leave_block(note, TRIAGE, None, text, opts);
+        return leave_block(note, tag, None, text, opts);
     }
     let dir = note.parent().unwrap_or(Path::new(""));
     let name = note.file_name().unwrap_or_default().to_string_lossy();
     if opts.postfix.is_some() {
         let plain = NoteOpts::default();
-        ensure_named_note(dir, "", &name, TRIAGE, &plain)?;
-        return leave_block(note, TRIAGE, None, text, opts);
+        ensure_named_note(dir, "", &name, tag, &plain)?;
+        return leave_block(note, tag, None, text, opts);
     }
-    ensure_named_note(dir, "", &name, TRIAGE, opts)?;
+    ensure_named_note(dir, "", &name, tag, opts)?;
     text.map_or(Ok(()), |text| append_text(note, text))
 }
 
@@ -342,7 +343,7 @@ pub fn append_text(note: &Path, text: &str) -> std::io::Result<()> {
 }
 
 /// What sets off by a blank line the text appended to `held`.
-fn gap(held: &str) -> &'static str {
+pub(crate) fn gap(held: &str) -> &'static str {
     if held.ends_with("\n\n") {
         ""
     } else if held.ends_with('\n') {
