@@ -339,7 +339,9 @@ pub fn to_bare(content: &str) -> Bared {
 }
 
 /// Where `content`'s front matter, YAML or TOML, ends: 0 when it has none.
-/// A code fence tells a note that opens with a rule from one with matter.
+/// A code fence tells a note that opens with a rule from one with matter:
+/// one at a line's start, past list and quote marks, as YAML may quote or
+/// indent one, and TOML hold any.
 fn front_matter(content: &str) -> usize {
     let mut lines = content.split_inclusive('\n');
     let Some(first) = lines.next() else { return 0 };
@@ -354,7 +356,10 @@ fn front_matter(content: &str) -> usize {
         if ends.contains(&line.trim_end()) {
             return end;
         }
-        if line.contains("```") || line.contains("~~~") {
+        let marks = |c: char| " -*+>.)".contains(c) || c.is_ascii_digit();
+        let text = line.trim_start_matches(marks);
+        let fence = text.starts_with("```") || text.starts_with("~~~");
+        if fence && !line.starts_with(' ') && ends[0] == "---" {
             return 0;
         }
     }
@@ -412,6 +417,23 @@ mod tests {
             "@x",
         ];
         assert_eq!(found(text), want);
+    }
+
+    #[test]
+    fn front_matter_may_hold_a_fence() {
+        for matter in [
+            "---\nup: [[a]]\ntitle: how ``` works\n---\n",
+            "---\nup: \"[[a]]\"\nabstract: |\n  ```\n  x\n  ```\n---\n",
+            "+++\nup = \"[[a]]\"\nx = \"\"\"\n```\n\"\"\"\n+++\n",
+        ] {
+            let bared = to_bare(&format!("{matter}[[b]]\n"));
+            assert_eq!(bared.text, format!("{matter}@b\n"));
+        }
+        for open in ["", "- ", "1. ", "> - "] {
+            let code = format!("{open}```\n");
+            let rule = to_bare(&format!("---\n[[a]]\n\n{code}---\n"));
+            assert_eq!(rule.text, format!("---\n@a\n\n{code}---\n"));
+        }
     }
 
     #[test]
