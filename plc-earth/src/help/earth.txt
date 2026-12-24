@@ -10,13 +10,17 @@ Show the date, the Earth's place around the Sun, and daylight in a few cities.
     DATE              DD [MM [YY]], today's for any part left off, or +N/-N
                       days from today.
 
+VIEWS
+
+    sun [CITY]        The Sun's height through a day.
+
 FLAGS
 
         --bar         What a city's bar draws of each hour:
                         height   how high the Sun is (default)
                         shades   daylight, twilight or night
 
-    -h, --help        This page.
+    -h, --help        This page; plc earth VIEW -h explains a view.
     -V, --version     Print the version.
 
 SETTINGS, IN .PLCRC

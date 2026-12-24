@@ -1,0 +1,13 @@
+PLC EARTH SUN
+=============
+
+Draw the Sun's height through a day in a city, with the times it rises, sets
+and lights the sky from below the horizon.
+
+    > plc earth sun             # today, where you are
+    > plc earth sun new york    # in New York
+    > plc earth sun moscow 21 6 # in Moscow, the 21st of June
+
+    CITY              A known city, or one from .plcrc (default:
+                      earth.city.curr). plc earth -h says how to add one.
+    DATE              DD [MM [YY]], or +N/-N days from today.

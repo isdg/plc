@@ -4,12 +4,15 @@
 use std::process::ExitCode;
 
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
-use clap::{Args, CommandFactory, FromArgMatches, Parser, ValueEnum};
+use clap::{
+    Args, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum,
+};
 use plc_cli::help::{self, Pages};
 use plc_core::rc;
 use plc_core::when::{self, Scope};
 use plc_earth::board::{self, Bar};
-use plc_earth::city::{Cities, City};
+use plc_earth::city::{Cities, City, CURR};
+use plc_earth::curve;
 use plc_plugin::Context;
 
 const NAME: &str = "plc earth";
@@ -17,15 +20,19 @@ const NAME: &str = "plc earth";
 /// Each command, as typed, with its page.
 const PAGES: &Pages = &[
     ("plc earth", include_str!("help/earth.txt")),
+    ("plc earth sun", include_str!("help/sun.txt")),
 ];
 
 #[derive(Parser)]
 #[command(
     name = "plc-earth",
     bin_name = "plc earth",
-    version
+    version,
+    args_conflicts_with_subcommands = true
 )]
 struct Cli {
+    #[command(subcommand)]
+    view: Option<View>,
     #[command(flatten)]
     date: DateArgs,
     /// What a city's bar draws (default: `earth.bar`, else height).
@@ -33,11 +40,24 @@ struct Cli {
     bar: Option<Bar>,
 }
 
+#[derive(Subcommand)]
+enum View {
+    /// The Sun's height through a day.
+    Sun(CityArgs),
+}
+
 #[derive(Args)]
 struct DateArgs {
     /// A date as `plc daily` reads it (default: today).
     #[arg(value_name = "DATE", allow_negative_numbers = true)]
     date: Vec<String>,
+}
+
+#[derive(Args)]
+struct CityArgs {
+    /// A city (default: `earth.city.curr`), then a date.
+    #[arg(value_name = "CITY DATE", allow_negative_numbers = true)]
+    fields: Vec<String>,
 }
 
 fn main() -> ExitCode {
@@ -52,11 +72,34 @@ fn main() -> ExitCode {
 fn run(ctx: &Context, cli: Cli, now: DateTime<Utc>) -> Result<String, String> {
     let get = |key: &str| ctx.setting(key);
     let cities = Cities::new(&get);
-    let curr = cities.curr()?;
-    let at = moment(&curr, &cli.date.date, now)?;
-    let bar = choice(ctx, cli.bar, "bar")?;
-    let start = rc::week_start()?;
-    Ok(board::render(&cities.shown()?, &curr, at, start, bar))
+    match cli.view {
+        None => {
+            let curr = cities.curr()?;
+            let at = moment(&curr, &cli.date.date, now)?;
+            let bar = choice(ctx, cli.bar, "bar")?;
+            let start = rc::week_start()?;
+            Ok(board::render(&cities.shown()?, &curr, at, start, bar))
+        }
+        Some(View::Sun(args)) => {
+            let (city, date) = split(&cities, &args.fields)?;
+            Ok(curve::render(&city, day(date, city.date(now))?))
+        }
+    }
+}
+
+/// The city the leading words of `fields` name, and the date after it.
+fn split<'a>(
+    cities: &Cities,
+    fields: &'a [String],
+) -> Result<(City, &'a [String]), String> {
+    let is_word = |f: &&String| f.trim().starts_with(char::is_alphabetic);
+    let words = fields.iter().take_while(is_word).count();
+    let (name, date) = fields.split_at(words);
+    let city = match name {
+        [] => cities.find(CURR)?,
+        name => cities.find(&name.join(" "))?,
+    };
+    Ok((city, date))
 }
 
 /// `now`, moved to the date `fields` name in `city`.
