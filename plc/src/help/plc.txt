@@ -31,7 +31,7 @@ THE VAULT
     doctor            Check the vault's health; --fix repairs it.
     init [DIR]        Create the vault's directories.
     plugin            List plugins, and turn them on and off: ledger, graph,
-                      orphans and voice come with plc.
+                      orphans, voice and earth come with plc.
 
     -h, --help        This page; plc COMMAND -h explains a command.
     -V, --version     Print the version.

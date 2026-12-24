@@ -37,6 +37,7 @@ PLC PLUGIN):
     plc orphans    list notes with no links in or out
     plc bar        type a shot in a bar in the terminal, or edit a note
     plc voice      leave what you say in today's note
+    plc earth      the date, the Sun and daylight in a few cities
 
 
 -------------------------------------------------------------------------------
@@ -817,6 +818,59 @@ and in .plcrc:
     recording goes after -f. One with no extension, or .md, is a note's.
   - plc daily --fold moves the files -n made into their day's note, and plc
     weekly --fold those of -w -n into their week's.
+
+-------------------------------------------------------------------------------
+PLC EARTH
+-------------------------------------------------------------------------------
+
+Usage: plc earth [DATE] [--bar height|shades]
+       plc earth sun [CITY] [DATE]
+       plc earth year [CITY] [DATE]
+       plc earth map [DATE] [--style braille|blocks]
+
+A plugin, in this repo:
+
+    > cargo install --path plc-earth && plc plugin enable earth
+
+It shows the date, how far the Earth is from the Sun, and day and night in a
+few cities. All of it is worked out from the date and the cities'
+coordinates: it reads no vault and no network, and writes nothing.
+
+    > plc earth
+      Thursday 24 December 2026   day 358 of 365   week 52
+      Earth  147.14 M km from the Sun, 30.28 km/s, declination -23.41°
+
+      city        time   0h    6h    12h   18h       day   change   height
+      Paris       16:24  ·········▂▄▅▆▆▅▃┃·······   8h15     +12s    +3.4°
+      New York    10:24  ·······▁▄▆┃██▇▆▃▁·······   9h16     +10s   +22.5°
+      Moscow      18:24  ·········▁▃▄▄▄▃▁··┃·····   7h01     +17s   -18.5°
+      ...
+
+    sun     the Sun's height through a day, with its rise, noon and set, and
+            the three twilights
+    year    a row for the 21st of each month: daylight on the clock, how
+            long the day is, and the year's longest and shortest day
+    map     the world, land by day apart from land by night
+
+  - The date is read as plc daily reads it; plc earth year takes a whole
+    month or year too. On another date, the time of day is the present one.
+  - A bar has a cell an hour, and ┃ at the present one. The heights in it
+    are next to the highest Sun on the board, so cities compare.
+  - change is how much longer the day is than the one before, and height how
+    high the Sun is now, below the horizon when negative.
+  - Times are good to about a minute, less so near the poles.
+
+It knows Paris, London, Amsterdam, New York, Moscow, Saransk and Chamzinka.
+The rest is in .plcrc:
+
+    earth.city.curr = paris       # where you are, by default Paris
+    earth.city.home = 48.11, -1.68, Europe/Paris
+    earth.city.NAME = LAT, LON, ZONE
+    earth.cities = paris, new york, home   # those to show, by default all
+    earth.bar = shades            # or height, by default
+    earth.map = blocks            # or braille, by default
+
+An empty home is left out.
 
 -------------------------------------------------------------------------------
 WRITING A PLUGIN
