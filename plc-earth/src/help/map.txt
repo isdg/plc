@@ -1,0 +1,15 @@
+PLC EARTH MAP
+=============
+
+Draw the world, with the land where it is day apart from the rest.
+
+    > plc earth map             # now
+    > plc earth map 21 6        # the 21st of June, at this time of day
+
+    DATE              DD [MM [YY]], or +N/-N days from today.
+
+FLAGS
+
+        --style       How land is drawn:
+                        braille  in dots, fewer at night (default)
+                        blocks   in blocks, darker at night

@@ -14,6 +14,7 @@ VIEWS
 
     sun [CITY]        The Sun's height through a day.
     year [CITY]       Daylight over a year, a row per month.
+    map               Where it is day.
 
 FLAGS
 
@@ -31,3 +32,4 @@ SETTINGS, IN .PLCRC
                       48.11, -1.68, Europe/Paris. home is one, for you to set.
     earth.cities      Those to show: paris, new york, home.
     earth.bar         As --bar.
+    earth.map         As --style of plc earth map.

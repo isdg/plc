@@ -4,6 +4,7 @@
 pub mod board;
 pub mod city;
 pub mod curve;
+pub mod map;
 mod show;
 pub mod sun;
 pub mod year;

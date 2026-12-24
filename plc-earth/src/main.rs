@@ -12,6 +12,7 @@ use plc_core::rc;
 use plc_core::when::{self, Scope};
 use plc_earth::board::{self, Bar};
 use plc_earth::city::{Cities, City, CURR};
+use plc_earth::map::{self, Style};
 use plc_earth::{curve, year};
 use plc_plugin::Context;
 
@@ -22,6 +23,7 @@ const PAGES: &Pages = &[
     ("plc earth", include_str!("help/earth.txt")),
     ("plc earth sun", include_str!("help/sun.txt")),
     ("plc earth year", include_str!("help/year.txt")),
+    ("plc earth map", include_str!("help/map.txt")),
 ];
 
 #[derive(Parser)]
@@ -47,6 +49,14 @@ enum View {
     Sun(CityArgs),
     /// Daylight over a year.
     Year(CityArgs),
+    /// Where it is day.
+    Map {
+        #[command(flatten)]
+        date: DateArgs,
+        /// How land is drawn (default: `earth.map`, else braille).
+        #[arg(long, value_enum, value_name = "STYLE")]
+        style: Option<Style>,
+    },
 }
 
 #[derive(Args)]
@@ -91,6 +101,12 @@ fn run(ctx: &Context, cli: Cli, now: DateTime<Utc>) -> Result<String, String> {
             let (city, date) = split(&cities, &args.fields)?;
             let (first, _) = scope(date, city.date(now))?.span();
             Ok(year::render(&city, first.year()))
+        }
+        Some(View::Map { date, style }) => {
+            let curr = cities.curr()?;
+            let at = moment(&curr, &date.date, now)?;
+            let style = choice(ctx, style, "map")?;
+            Ok(map::render(&curr, at, style))
         }
     }
 }
