@@ -81,11 +81,16 @@ impl Inbox {
         Ok(found)
     }
 
-    /// Make the dir [`Inbox::put_away`] moves to, before there is a note
-    /// whose recording could not be moved.
+    /// Make the dir [`Inbox::put_away`] moves to, and try a move: a recording
+    /// that is a note but can't be moved would be one again next time.
     pub fn prepare(&self) -> Result<(), String> {
-        fs::create_dir_all(self.dir.join(DONE))
-            .map_err(|e| format!("{}/{DONE}: {e}", self.shown))
+        let name = format!(".plc-voice-{}", std::process::id());
+        let (from, to) = (self.dir.join(&name), self.dir.join(DONE).join(name));
+        let tried = fs::create_dir_all(self.dir.join(DONE))
+            .and_then(|()| fs::write(&from, ""))
+            .and_then(|()| fs::rename(&from, &to));
+        let _ = fs::remove_file(if tried.is_ok() { to } else { from });
+        tried.map_err(|e| format!("can't move to {}/{DONE}: {e}", self.shown))
     }
 
     /// Move `recording` to the dir of those done, over none that is there.
@@ -273,6 +278,27 @@ mod tests {
         for unset in ["1990-01-01 00:00:00", "2030-01-01 00:00:00"] {
             assert_eq!(super::made("", "a.wav", at(unset), now), now);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_done_that_takes_nothing_is_found_first() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let name = format!("plc-voice-locked-{}", std::process::id());
+        let dir = std::env::temp_dir().join(name);
+        let done = dir.join(DONE);
+        fs::create_dir_all(&done).unwrap();
+        let mode = |mode| {
+            fs::set_permissions(&done, fs::Permissions::from_mode(mode))
+        };
+        mode(0o555).unwrap();
+        let tried = Inbox::new(dir.clone(), "~/in".into()).prepare();
+        mode(0o755).unwrap();
+        let left = fs::read_dir(&dir).unwrap().count();
+        fs::remove_dir_all(&dir).unwrap();
+        let err = tried.unwrap_err();
+        assert!(err.starts_with("can't move to ~/in/done: "), "{err}");
+        assert_eq!(left, 1);
     }
 
     #[test]
