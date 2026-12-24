@@ -35,7 +35,7 @@ PLC PLUGIN):
     plc ledger     plain-text double-entry ledger
     plc graph      draw the notes and their links like git log --graph
     plc orphans    list notes with no links in or out
-    plc bar        type a shot in a bar in the terminal
+    plc bar        type a shot in a bar in the terminal, or edit a note
     plc voice      leave what you say in today's note
 
 
@@ -672,6 +672,7 @@ PLC BAR
 -------------------------------------------------------------------------------
 
 Usage: plc bar [-w | -n NAME] [-x TEXT] [-t TAG]
+       plc bar -m [NAME] | -e PATH
 
 A plugin, in this repo: it takes a shot typed in place in the terminal, with
 no editor, and prints the path of its note:
@@ -684,6 +685,9 @@ no editor, and prints the path of its note:
 
     -w, --weekly        go to this week's note rather than today's
     -n, --note NAME     go to the note NAME, found or made as plc add does
+    -m, --murmur NAME   go to the murmur note NAME, asked for when not given;
+                        change its text when plc murmur finds one
+    -e, --edit PATH     change the text of the note at PATH
     -x, --postfix TEXT  sign it TEXT rather than isg, as plc shot does
     -t, --tag TAG       put a @TAG line above the text
 
@@ -704,7 +708,7 @@ and in .plcrc, if you like, how the bar looks, in plc voice too:
   - The text wraps at 66 columns, or sooner in a narrower terminal. Its
     note gets only the lines you start.
   - Tab switches between today's note and this week's, and the status line
-    says which; with -n it does nothing.
+    says which; with -n, -m or -e it does nothing.
   - Shift-Enter starts a new line; Alt-Enter and Ctrl-J do too, in a
     terminal that can't tell Shift-Enter from Enter. In tmux it takes:
 
@@ -718,6 +722,16 @@ and in .plcrc, if you like, how the bar looks, in plc voice too:
     this bar or a later one; with a text in both, they change places. The
     status line says when one waits. It is kept in ~/.plc/<vault>/bar, as
     plain text, and goes to the note of the bar it is saved from.
+  - A note there already is shown without its stamp and the tags on top,
+    which are kept. Enter saves its text, and does nothing while there is
+    none; Esc asks twice only after a change, and Ctrl-S is off. To change
+    the last isg or todo note:
+
+        > plc bar -e "$(plc isg)"
+        > plc bar -e "$(plc todo)"
+
+  - A note that changed on disk since is not saved over: Enter says so, and
+    leaving prints your text. One with control characters is refused.
   - Ctrl-_ undoes, a cleared text too, and Ctrl-Y puts back what Ctrl-C,
     Ctrl-W, Ctrl-U or Ctrl-K deleted.
   - The crate is a library too: plc voice draws its bar with it.
@@ -827,8 +841,10 @@ fn main() -> std::process::ExitCode {
 ```
 
 What it returns is printed on stdout, an error on stderr with exit code 1.
-ctx also gives it the vault's root, its own settings (jot.KEY in .plcrc) and
-a dir for its state on this machine, ~/.plc/<vault>/jot.
+ctx.open gives it the text of a note to change, and saves it if the note is
+still as it was. ctx also gives it the vault's root, its own settings
+(jot.KEY in .plcrc) and a dir for its state on this machine,
+~/.plc/<vault>/jot.
 plc-plugin/examples/plc-jot.rs is a whole plugin.
 
 The arguments, the terminal and stdin are the plugin's own. plc adds only

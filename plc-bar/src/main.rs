@@ -1,27 +1,23 @@
 //! `plc bar` — a plugin that takes a shot typed in a bar, in place in the
-//! terminal, where `plc shot` prints a path for an editor to open.
+//! terminal, where `plc shot` prints a path for an editor to open. It
+//! changes the text of a note there too.
 
+mod page;
 mod stash;
 
 use std::io::{self, IsTerminal as _};
+use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::Duration;
 
 use clap::Parser;
-use plc_bar::event::{Event, KeyCode, KeyEventKind};
-use plc_bar::input::{Asked, Input};
-use plc_bar::style::Stylize as _;
-use plc_bar::{Bar, Look, Span, View};
-use plc_plugin::{Context, Shot};
+use page::{typed, Edit, Name, NewShot, Page as _};
+use plc_bar::input::Input;
+use plc_bar::{Bar, Look};
+use plc_plugin::{Context, Open, Shot};
 use stash::Stash;
 
-const KEYS: [&str; 3] = ["enter save", "shift-enter line", "esc cancel"];
-const AGAIN: &str = "esc again to discard the text";
-const STASHED: &str = " · 1 stashed (ctrl-s)";
-/// How long to wait for a key; the bar only changes on one.
-const WAIT: Duration = Duration::from_secs(3600);
-
-/// Type a shot in a bar, into today's note, this week's or a named one.
+/// Type a shot in a bar, into today's note, this week's or a named one, or
+/// change the text of a note.
 #[derive(Parser)]
 #[command(
     name = "plc-bar",
@@ -41,6 +37,23 @@ struct Cli {
         conflicts_with = "weekly"
     )]
     note: Option<String>,
+    /// Change the text of the note at PATH.
+    #[arg(
+        short = 'e',
+        long = "edit",
+        value_name = "PATH",
+        conflicts_with_all = ["weekly", "note", "murmur", "postfix", "tag"]
+    )]
+    edit: Option<PathBuf>,
+    /// Write the murmur note NAME, asked for when not given, or change its
+    /// text when plc murmur finds one.
+    #[arg(
+        short = 'm',
+        long = "murmur",
+        value_name = "NAME",
+        conflicts_with_all = ["weekly", "note", "postfix", "tag"]
+    )]
+    murmur: Option<Option<String>>,
     /// Sign the shot TEXT rather than isg.
     #[arg(short = 'x', long = "postfix", value_name = "TEXT")]
     postfix: Option<String>,
@@ -51,10 +64,11 @@ struct Cli {
 
 impl Cli {
     fn shot(&self) -> Shot {
-        let shot = match &self.note {
-            Some(name) => Shot::note(name),
-            None if self.weekly => Shot::weekly(),
-            None => Shot::daily(),
+        let shot = match (&self.note, &self.murmur) {
+            (Some(name), _) => Shot::note(name),
+            (_, Some(Some(name))) => Shot::murmur(name),
+            _ if self.weekly => Shot::weekly(),
+            _ => Shot::daily(),
         };
         let shot = match &self.postfix {
             Some(postfix) => shot.postfix(postfix),
@@ -66,8 +80,16 @@ impl Cli {
         }
     }
 
+    /// Whether it goes to a note of its own name, not a day's or a week's.
+    fn is_named(&self) -> bool {
+        self.note.is_some() || self.murmur.is_some()
+    }
+
     /// Where the shot goes, for people: `daily · call`.
     fn label(&self) -> String {
+        if let Some(Some(name)) = &self.murmur {
+            return format!("murmur · {}", name.trim());
+        }
         let note = match &self.note {
             Some(name) => name.trim(),
             None if self.weekly => "weekly",
@@ -84,82 +106,75 @@ fn main() -> ExitCode {
     plc_plugin::run("bar", |ctx| take(ctx, Cli::parse()))
 }
 
-/// Have the shot typed, and leave it. All that can be wrong with it is
-/// found before it is.
+/// Have a shot or the text of a note typed, and save it. All that can be
+/// wrong with it is found before it is.
 fn take(ctx: &Context, mut cli: Cli) -> Result<String, String> {
-    ctx.check(&cli.shot())?;
     let look = Look::of(ctx)?;
+    let mut note = match (&cli.edit, &cli.murmur) {
+        (Some(path), _) => Some(ctx.open(path)?),
+        (_, Some(Some(name))) => murmur(ctx, name)?,
+        _ => None,
+    };
+    let asks = matches!(cli.murmur, Some(None));
+    if note.is_none() && !asks {
+        ctx.check(&cli.shot())?;
+    }
     if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
         return Err("needs a terminal; plc shot -i TEXT does not".into());
     }
     let mut bar = Bar::open(look).map_err(terminal)?;
-    let stash = Stash::of(ctx);
-    let text = typed(&mut bar, &mut cli, &stash).map_err(terminal)?;
+    if asks {
+        let mut name = Input::default();
+        if !typed(&mut bar, &mut name, &mut Name(ctx)).map_err(terminal)? {
+            return Err("cancelled".into());
+        }
+        let name = name.text().trim();
+        note = murmur(ctx, name)?;
+        cli.murmur = Some(Some(name.to_string()));
+    }
+    match note {
+        Some(note) => edit(bar, note),
+        None => shoot(ctx, bar, cli),
+    }
+}
+
+/// The murmur note `name`, opened, if there is one.
+fn murmur(ctx: &Context, name: &str) -> Result<Option<Open>, String> {
+    ctx.murmur(name)?.map(|path| ctx.open(&path)).transpose()
+}
+
+fn shoot(
+    ctx: &Context,
+    mut bar: Bar,
+    mut cli: Cli,
+) -> Result<String, String> {
+    let mut input = Input::default();
+    let mut page = NewShot { cli: &mut cli, stash: Stash::of(ctx) };
+    let done = typed(&mut bar, &mut input, &mut page).map_err(terminal)?;
     drop(bar);
-    let text = text.ok_or("cancelled")?;
-    let left = ctx.shot(&cli.shot().text(&text));
+    if !done {
+        return Err("cancelled".into());
+    }
+    let text = input.text().trim_end().trim_start_matches('\n');
+    let left = ctx.shot(&cli.shot().text(text));
     // The bar may show only the end of a long text.
     let note = left.map_err(|e| format!("{e}\n\n{text}"))?;
     Ok(note.display().to_string())
 }
 
-/// The text typed until Enter; none when it was cancelled. Tab moves the
-/// shot between the daily and the weekly note, but not out of a named one.
-fn typed(
-    bar: &mut Bar,
-    cli: &mut Cli,
-    stash: &Stash,
-) -> io::Result<Option<String>> {
-    let mut input = Input::default();
-    let mut leaving = false;
-    let mut alert = None;
-    let saved = loop {
-        show(bar, &input, status(cli, stash), alert.take())?;
-        let Some(event) = bar.event(WAIT)? else { continue };
-        cli.weekly ^= cli.note.is_none() && is_tab(&event);
-        let asked = input.on(&event, plc_bar::text_width()?);
-        let blank = input.text().trim().is_empty();
-        match asked {
-            Some(Asked::Enter) if !blank => break true,
-            Some(Asked::Cancel) if blank || leaving => break false,
-            Some(Asked::Stash) => alert = stash.trade(&mut input).err(),
-            Some(Asked::Cancel) => alert = Some(AGAIN.to_string()),
-            _ => {}
-        }
-        leaving = asked == Some(Asked::Cancel);
-    };
-    show(bar, &input, status(cli, stash), None)?;
-    let text = input.text().trim_end().trim_start_matches('\n');
-    Ok(saved.then(|| text.to_string()))
-}
-
-/// Where the shot goes, and whether a text waits in the stash.
-fn status(cli: &Cli, stash: &Stash) -> Vec<Span> {
-    let stashed = stash.is_full().then(|| STASHED.to_string().dim());
-    [cli.label().dim()].into_iter().chain(stashed).collect()
-}
-
-/// Draw the bar, with `alert` in place of the status and the keys.
-fn show(
-    bar: &mut Bar,
-    input: &Input,
-    status: Vec<Span>,
-    alert: Option<String>,
-) -> io::Result<()> {
-    let keys: &[&str] = if alert.is_some() { &[] } else { &KEYS };
-    let status = alert.map_or(status, |alert| vec![alert.yellow()]);
-    bar.draw(&View {
-        text: input.text(),
-        cursor: Some(input.cursor()),
-        status: vec![status],
-        keys,
-        ..View::default()
+fn edit(mut bar: Bar, note: Open) -> Result<String, String> {
+    let mut input = Input::holding(note.text());
+    let mut page = Edit { note, refused: false };
+    let done = typed(&mut bar, &mut input, &mut page).map_err(terminal)?;
+    drop(bar);
+    if done {
+        return Ok(page.note.path().display().to_string());
+    }
+    // What could not be saved is there to be copied.
+    Err(match page.refused && page.is_dirty(input.text()) {
+        true => format!("not saved\n\n{}", input.text()),
+        false => "cancelled".to_string(),
     })
-}
-
-fn is_tab(event: &Event) -> bool {
-    matches!(event, Event::Key(key)
-        if key.code == KeyCode::Tab && key.kind == KeyEventKind::Press)
 }
 
 fn terminal(e: io::Error) -> String {

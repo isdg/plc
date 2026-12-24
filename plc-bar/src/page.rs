@@ -1,0 +1,180 @@
+//! What the bar is open for: a shot, the name of a note, or its text.
+
+use std::io;
+use std::time::Duration;
+
+use plc_bar::event::{Event, KeyCode, KeyEventKind};
+use plc_bar::input::{Asked, Input};
+use plc_bar::style::Stylize as _;
+use plc_bar::{Bar, Span, View};
+use plc_plugin::{Context, Open};
+
+use crate::stash::Stash;
+use crate::Cli;
+
+const STASHED: &str = " · 1 stashed (ctrl-s)";
+/// How long to wait for a key; the bar only changes on one.
+const WAIT: Duration = Duration::from_secs(3600);
+
+pub trait Page {
+    const KEYS: &[&str] = &["enter save", "shift-enter line", "esc cancel"];
+    /// Said when leaving would lose something.
+    const AGAIN: &str = "esc again to discard the text";
+
+    /// What the text is for.
+    fn status(&self) -> Vec<Span>;
+
+    fn tab(&mut self) {}
+
+    /// Whether leaving `text` would lose something.
+    fn is_dirty(&self, text: &str) -> bool {
+        !text.trim().is_empty()
+    }
+
+    /// Whether Enter is done with `text`; if not, why, when there is more
+    /// to say than that it is blank.
+    fn enter(&mut self, text: &str) -> Result<bool, String> {
+        Ok(!text.trim().is_empty())
+    }
+
+    fn stash(&mut self, _: &mut Input) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// Have `page` typed in `input`, until Enter; false when it was cancelled.
+pub fn typed<P: Page>(
+    bar: &mut Bar,
+    input: &mut Input,
+    page: &mut P,
+) -> io::Result<bool> {
+    let mut leaving = false;
+    let mut alert = None;
+    let done = loop {
+        show(bar, input, page, alert.take())?;
+        let Some(event) = bar.event(WAIT)? else { continue };
+        if is_tab(&event) {
+            page.tab();
+        }
+        let asked = input.on(&event, plc_bar::text_width()?);
+        let dirty = page.is_dirty(input.text());
+        match asked {
+            Some(Asked::Enter) => match page.enter(input.text()) {
+                Ok(true) => break true,
+                Ok(false) => {}
+                Err(why) => alert = Some(why),
+            },
+            Some(Asked::Cancel) if !dirty || leaving => break false,
+            Some(Asked::Cancel) => alert = Some(P::AGAIN.to_string()),
+            Some(Asked::Stash) => alert = page.stash(input).err(),
+            None => {}
+        }
+        leaving = asked == Some(Asked::Cancel);
+    };
+    show(bar, input, page, None)?;
+    Ok(done)
+}
+
+/// Draw the bar, with `alert` in place of the status and the keys.
+fn show<P: Page>(
+    bar: &mut Bar,
+    input: &Input,
+    page: &P,
+    alert: Option<String>,
+) -> io::Result<()> {
+    let keys: &[&str] = if alert.is_some() { &[] } else { P::KEYS };
+    let status = match alert {
+        Some(alert) => vec![alert.yellow()],
+        None => page.status(),
+    };
+    bar.draw(&View {
+        text: input.text(),
+        cursor: Some(input.cursor()),
+        status: vec![status],
+        keys,
+        ..View::default()
+    })
+}
+
+/// A new shot. Tab moves it between the daily and the weekly note, but not
+/// out of a named one.
+pub struct NewShot<'a> {
+    pub cli: &'a mut Cli,
+    pub stash: Stash,
+}
+
+impl Page for NewShot<'_> {
+    fn status(&self) -> Vec<Span> {
+        let stashed = self.stash.is_full();
+        let stashed = stashed.then(|| STASHED.to_string().dim());
+        let label = self.cli.label().dim();
+        [label].into_iter().chain(stashed).collect()
+    }
+
+    fn tab(&mut self) {
+        self.cli.weekly ^= !self.cli.is_named();
+    }
+
+    fn stash(&mut self, input: &mut Input) -> Result<(), String> {
+        self.stash.trade(input)
+    }
+}
+
+/// The name of a murmur note.
+pub struct Name<'a>(pub &'a Context);
+
+impl Page for Name<'_> {
+    const KEYS: &[&str] = &["enter next", "esc cancel"];
+    const AGAIN: &str = "esc again to leave";
+
+    fn status(&self) -> Vec<Span> {
+        vec!["murmur name".to_string().dim()]
+    }
+
+    fn enter(&mut self, name: &str) -> Result<bool, String> {
+        if name.trim().contains('\n') {
+            return Err("a name is one line".to_string());
+        }
+        if name.trim().is_empty() {
+            return Ok(false);
+        }
+        self.0.murmur(name).map(|_| true)
+    }
+}
+
+/// The text of a note there already, saved on Enter.
+pub struct Edit {
+    pub note: Open,
+    /// Whether the last save was refused.
+    pub refused: bool,
+}
+
+impl Page for Edit {
+    const AGAIN: &str = "esc again to discard the changes";
+
+    fn status(&self) -> Vec<Span> {
+        let name = self.note.path().file_stem().unwrap_or_default();
+        vec![format!("{} · editing", name.to_string_lossy()).dim()]
+    }
+
+    fn is_dirty(&self, text: &str) -> bool {
+        text != self.note.text()
+    }
+
+    fn enter(&mut self, text: &str) -> Result<bool, String> {
+        if !self.is_dirty(text) {
+            return Ok(true);
+        }
+        if text.trim().is_empty() {
+            return Ok(false);
+        }
+        let saved = self.note.save(text);
+        self.refused = saved.is_err();
+        saved.map(|()| true)
+    }
+}
+
+fn is_tab(event: &Event) -> bool {
+    matches!(event, Event::Key(key)
+        if key.code == KeyCode::Tab && key.kind == KeyEventKind::Press)
+}

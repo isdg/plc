@@ -39,6 +39,10 @@ fn what_cannot_be_saved_is_refused_before_it_is_typed() {
         (&["-x", "a/b"][..], "bar: --postfix must not contain a path"),
         (&["-n", "a/b"], "bar: name must not contain a path separator"),
         (&["-n", " "], "bar: empty name"),
+        (&["-m", "a/b"], "bar: name must not contain a path separator"),
+        (&["-m", "idea"], "bar: needs a terminal"),
+        (&["-m"], "bar: needs a terminal"),
+        (&["-e", "/etc/hosts"], "bar: /etc/hosts: not a note of the vault"),
         (&["-n", "idea"], "bar: needs a terminal"),
         (&["-w"], "bar: needs a terminal; plc shot -i TEXT does not"),
     ] {
