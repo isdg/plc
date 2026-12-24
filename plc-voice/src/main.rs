@@ -2,6 +2,7 @@
 //!
 //!   `plc voice`           record until Enter, showing the text so far
 //!   `plc voice -f FILE`   transcribe a recording
+//!   `plc voice -i`        transcribe those synced to the inbox
 //!   `… | plc voice`       take the text on stdin
 //!
 //! With a NAME it goes in that note, with `-n` in a file of its own, else in
@@ -10,11 +11,12 @@
 
 mod audio;
 mod engine;
+mod inbox;
 mod live;
 mod status;
 
 use std::fs;
-use std::io::{self, IsTerminal as _, Read as _};
+use std::io::{self, IsTerminal as _, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -26,6 +28,7 @@ use plc_plugin::{Context, Shot};
 
 use audio::{Ffmpeg, Recording, Temp, RATE};
 use engine::Engine;
+use inbox::{Inbox, Recording as Memo};
 use live::Live;
 use status::{Key, Stage};
 
@@ -57,6 +60,10 @@ struct Cli {
     /// Transcribe a recording, in any format ffmpeg reads.
     #[arg(short = 'f', long = "file", value_name = "FILE")]
     file: Option<PathBuf>,
+    /// Transcribe every recording in `voice.inbox`, each into the note of
+    /// the day it was made, and move it to `done` there.
+    #[arg(short = 'i', long = "inbox", conflicts_with = "file")]
+    inbox: bool,
     /// Add to the signature: `-x call` signs the text `voice+call`.
     #[arg(short = 'x', long = "postfix", value_name = "TEXT")]
     postfix: Option<String>,
@@ -134,6 +141,7 @@ fn main() -> ExitCode {
         let shot = cli.shot()?;
         match &cli.file {
             Some(path) => transcribe(ctx, shot, path),
+            None if cli.inbox => import(ctx, &shot),
             None if io::stdin().is_terminal() => {
                 record(ctx, shot, &cli.label())
             }
@@ -254,11 +262,69 @@ fn transcribe(
 ) -> Result<String, String> {
     ctx.check(&shot)?;
     let engine = Engine::of(ctx)?;
+    let samples = sound(ctx, path)?;
+    leave(ctx, shot, &engine.load()?.hear(&samples)?)
+}
+
+/// The sound of the file at `path`, as the engine hears it.
+fn sound(ctx: &Context, path: &Path) -> Result<Vec<f32>, String> {
     let name = format!("file-{}.wav", std::process::id());
     let wav = Temp(state_dir(ctx)?.join(name));
     Ffmpeg::default().convert(path, &wav.0)?;
-    let samples = audio::samples(&wav.0)?;
-    leave(ctx, shot, &engine.load()?.hear(&samples)?)
+    audio::samples(&wav.0)
+}
+
+/// Leave the speech in each recording of the inbox as `shot`, taken when it
+/// was made, and return the paths of the notes.
+fn import(ctx: &Context, shot: &Shot) -> Result<String, String> {
+    ctx.check(shot)?;
+    let inbox = Inbox::of(ctx)?;
+    let engine = Engine::of(ctx)?;
+    let memos = inbox.recordings(&Ffmpeg::default())?;
+    if memos.is_empty() {
+        eprintln!("voice: nothing new in {}", inbox.shown);
+        return Ok(String::new());
+    }
+    inbox.prepare()?;
+    let mut ears = engine.load()?;
+    import_each(&inbox, &memos, |memo| {
+        let text = ears.hear(&sound(ctx, &memo.path)?)?;
+        leave(ctx, shot.clone().at(memo.made.into()), &text)
+    })
+}
+
+/// Make a note of each of `memos` with `note`, which returns its path, and
+/// put it away. One that fails stays, said on stderr, and the rest go on.
+fn import_each<F>(
+    inbox: &Inbox,
+    memos: &[Memo],
+    mut note: F,
+) -> Result<String, String>
+where
+    F: FnMut(&Memo) -> Result<String, String>,
+{
+    let (mut notes, mut failed) = (Vec::new(), 0);
+    for memo in memos {
+        let made = note(memo).and_then(|path| {
+            if !notes.contains(&path) {
+                notes.push(path);
+            }
+            inbox.put_away(&memo.path)
+        });
+        if let Err(e) = made {
+            eprintln!("voice: {}: {e}", memo.name());
+            failed += 1;
+        }
+    }
+    let notes = notes.join("\n");
+    if failed == 0 {
+        return Ok(notes);
+    }
+    if !notes.is_empty() {
+        let _ = writeln!(io::stdout(), "{notes}");
+    }
+    let (n, dir) = (memos.len(), &inbox.shown);
+    Err(format!("{failed} of {n} recordings stay in {dir}"))
 }
 
 fn state_dir(ctx: &Context) -> Result<PathBuf, String> {
@@ -334,6 +400,38 @@ mod tests {
         assert_eq!(quote, r"plc voice -f 'it'\''s.m4a'");
         let dash = again(Path::new("-a.m4a"));
         assert_eq!(dash, "plc voice -f './-a.m4a'");
+    }
+
+    #[test]
+    fn a_recording_that_fails_stays_in_the_inbox() {
+        let name = format!("plc-voice-import-{}", std::process::id());
+        let dir = std::env::temp_dir().join(name);
+        fs::create_dir_all(&dir).unwrap();
+        for name in ["a 2026-12-20", "b 2026-12-21", "c 2026-12-19"] {
+            fs::write(dir.join(name), "no sound").unwrap();
+        }
+        fs::write(dir.join(".hidden"), "").unwrap();
+        let inbox = Inbox::new(dir.clone(), "~/in".into());
+        inbox.prepare().unwrap();
+        let memos = inbox.recordings(&Ffmpeg("true".into())).unwrap();
+        let mut heard = Vec::new();
+        let result = import_each(&inbox, &memos, |memo| {
+            heard.push(memo.name());
+            match memo.name().starts_with('a') {
+                true => Err("no text".into()),
+                false => Ok("note".into()),
+            }
+        });
+        let there = |name| dir.join(name).is_file();
+        let stays = [there("a 2026-12-20"), there("b 2026-12-21")];
+        let done = [there("done/b 2026-12-21"), there("done/c 2026-12-19")];
+        let rest = inbox.recordings(&Ffmpeg("true".into())).unwrap();
+        let again = import_each(&inbox, &rest, |_| Ok("note".into()));
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(heard, ["c 2026-12-19", "a 2026-12-20", "b 2026-12-21"]);
+        assert_eq!(result, Err("1 of 3 recordings stay in ~/in".into()));
+        assert_eq!((stays, done), ([true, false], [true, true]));
+        assert_eq!(again, Ok("note".into()));
     }
 
     #[test]

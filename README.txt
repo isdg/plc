@@ -720,7 +720,7 @@ and in .plcrc, if you like, how the bar looks, in plc voice too:
 PLC VOICE
 -------------------------------------------------------------------------------
 
-Usage: plc voice [NAME | [-w] [-n]] [-f FILE] [-x TEXT] [-t TAG]
+Usage: plc voice [NAME | [-w] [-n]] [-f FILE | -i] [-x TEXT] [-t TAG]
 
 A plugin, in this repo: it leaves what you say in today's note, or the note
 NAME, and prints the note's path. The text is a block as plc shot makes one,
@@ -749,9 +749,28 @@ is piped, from a transcriber say.
     -n, --new           make a file of its own beside the note, as plc shot
                         -n does: YYYY-MM-DDTHH.MM+voice.md, stamped isg+voice
     -f, --file FILE     transcribe a recording, which stays as it is
+    -i, --inbox         transcribe every recording in voice.inbox
     -x, --postfix TEXT  add +TEXT to the signature; ledger needs -n, as a
                         +ledger note is a file of its own
     -t, --tag TAG       put a @TAG line above the text
+
+What you record away from this machine, on a phone say, comes in with -i.
+Have it sync to a folder here, and name that in .plcrc:
+
+    voice.inbox = ~/voice
+
+    > plc voice -i              # each into the note of its day
+    > plc voice -i idea         # all into the note idea
+
+Each is stamped with the time it was made and goes into the note of that
+day, or with -w of that week, at its end. Then it moves to done in the
+folder. The notes are printed, one a line. A recording that fails, or has no
+speech, stays where it is, and the rest go on.
+
+The time a recording was made is what it says itself, else what its name
+does (2026-12-21 21.40.m4a, REC20261221214005.wav), else when the file last
+changed, which a sync may have touched. With a date alone in its name it is
+stamped 00:00:00, unless the file changed that day.
 
 It listens on this machine alone, with a model for Russian and English.
 Building it takes CMake and a C++ compiler, so it is built only when asked

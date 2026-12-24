@@ -4,6 +4,7 @@
 mod common;
 
 use std::fs;
+use std::time::UNIX_EPOCH;
 
 use plc_plugin::{API, API_ENV};
 
@@ -186,6 +187,33 @@ fn at_a_terminal_it_records() {
     }
 }
 
+#[test]
+fn an_inbox_is_refused_before_anything_moves() {
+    let home = Home::new("inbox");
+    let run = |args: &[&str]| home.voice(args).output().unwrap();
+    let rc = |more: &str| {
+        home.write(".plc/.plcrc", &format!("vault = ~/palace\n{more}"));
+    };
+    let err = fail(run(&["-i"]));
+    assert!(err.starts_with("voice: no inbox is set"), "{err}");
+    rc("voice.inbox = ~/in\n");
+    assert_eq!(fail(run(&["-i"])), "voice: voice.inbox: no folder ~/in");
+    let memo = home.write("in/memo.m4a", "sound");
+    let err = fail(run(&["-i"]));
+    assert!(err.starts_with("voice: no speech model is set"), "{err}");
+    let out = run(&["-i", "-f", "memo.m4a"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(memo.exists() && !home.0.join("in/done").exists());
+
+    fs::remove_file(memo).unwrap();
+    rc("voice.inbox = ~/in\nvoice.model = ~/model.gguf\n");
+    home.write("model.gguf", "no model\n");
+    let out = run(&["-i"]);
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(said, "voice: nothing new in ~/in\n");
+    assert_eq!(ok(out), "");
+}
+
 /// With `PLC_VOICE_MODEL` and `PLC_VOICE_CLIP`, a model and some speech.
 #[test]
 fn a_real_model_hears_a_clip_but_not_silence() {
@@ -214,6 +242,27 @@ fn a_real_model_hears_a_clip_but_not_silence() {
     let silent = silent.to_str().unwrap();
     let err = fail(home.voice(&["-f", silent]).output().unwrap());
     assert_eq!(err, "voice: no text");
+
+    let rc = format!("{rc}voice.inbox = ~/in\n");
+    home.write(".plc/.plcrc", &rc);
+    let memo = home.0.join("in/2020-02-03 04.05.06.m4a");
+    fs::create_dir(memo.parent().unwrap()).unwrap();
+    fs::copy(&clip, &memo).unwrap();
+    fs::File::open(&memo).unwrap().set_modified(UNIX_EPOCH).unwrap();
+    fs::copy(silent, home.0.join("in/silent.wav")).unwrap();
+    let out = home.voice(&["-i"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let note = String::from_utf8_lossy(&out.stdout).trim_end().to_string();
+    assert!(note.ends_with("/2020/02/2020-02-03.md"), "{note}");
+    let text = fs::read_to_string(&note).unwrap();
+    assert!(text.contains("\nvoice 2020-02-03 04:05:06 "), "{text}");
+    assert!(text.lines().next().unwrap().ends_with(" *"), "{text}");
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    let want = "voice: silent.wav: no text\n\
+                voice: 1 of 2 recordings stay in ~/in\n";
+    assert_eq!(err, want);
+    assert!(home.0.join("in/done/2020-02-03 04.05.06.m4a").exists());
+
     let left = fs::read_dir(home.0.join(".plc/palace/voice")).unwrap();
     assert_eq!(left.count(), 0);
 }

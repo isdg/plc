@@ -8,6 +8,7 @@ Leave what you say in today's note, signed voice, and print its path.
     > plc voice -n              # a file of its own, beside today's note
     > plc voice -x call         # signed voice+call
     > plc voice -f memo.m4a     # a recording you have
+    > plc voice -i              # all those synced to the inbox
     > pbpaste | plc voice       # text you have already
 
 It records until Enter, showing the text so far, then transcribes the whole
@@ -25,6 +26,9 @@ WHAT IT HOLDS
 
     -f, --file        The speech in this recording, in any format ffmpeg
                       reads; it stays as it is.
+    -i, --inbox       The speech in each recording in voice.inbox, dated by
+                      when it was made: today's note is then that day's. It
+                      moves to done, there.
     -x, --postfix     Add +TEXT to the signature.
     -t, --tag         Add a @TAG line above the text.
 
@@ -35,5 +39,6 @@ SETTINGS
 
     voice.model       The speech model, a .gguf file; piped text needs none.
     voice.input       The microphone, as ffmpeg numbers them (default: :0).
+    voice.inbox       The folder your recordings sync to, for -i.
 
 These go in .plcrc, as key = value. README.txt says where to get a model.

@@ -1,6 +1,7 @@
 //! Speech in and out of files, by way of `ffmpeg`: 16 kHz mono WAV, which
 //! the engine hears.
 
+use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read, Write as _};
 use std::path::{Path, PathBuf};
@@ -60,14 +61,27 @@ impl Ffmpeg {
         if !from.is_file() {
             return Err(format!("{}: no such file", from.display()));
         }
-        // A name may hold a `:`, which ffmpeg would read as a protocol.
-        let mut file = std::ffi::OsString::from("file:");
-        file.push(from);
         let mut command = self.command();
-        command.arg("-i").arg(file).arg("-vn").stdin(Stdio::null());
+        command.arg("-i").arg(url(from)).arg("-vn").stdin(Stdio::null());
         let mut child = self.spawn(into_wav(&mut command, wav))?;
         let status = child.wait().map_err(|e| format!("ffmpeg: {e}"))?;
         done(status, &format!("read {}", from.display()))
+    }
+
+    /// What `from` says of itself, a `key=value` line each; nothing when it
+    /// can't be read.
+    pub fn tags(&self, from: &Path) -> Result<String, String> {
+        let mut command = self.command();
+        command
+            .arg("-i")
+            .arg(url(from))
+            .args(["-map_metadata", "0", "-f", "ffmetadata", "pipe:1"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        let out = self.spawn(&mut command)?.wait_with_output();
+        let out = out.map_err(|e| format!("ffmpeg: {e}"))?;
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
     fn command(&self) -> Command {
@@ -84,6 +98,13 @@ impl Ffmpeg {
             _ => format!("ffmpeg: {e}"),
         })
     }
+}
+
+/// `path` for ffmpeg, which would read a `:` in a bare one as a protocol.
+fn url(path: &Path) -> OsString {
+    let mut url = OsString::from("file:");
+    url.push(path);
+    url
 }
 
 fn into_wav<'a>(command: &'a mut Command, wav: &Path) -> &'a mut Command {
