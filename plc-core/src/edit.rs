@@ -76,6 +76,8 @@ fn header(text: &str) -> usize {
 /// leaves either text whole.
 fn replace(path: &Path, text: &str) -> io::Result<()> {
     let path = fs::canonicalize(path)?;
+    // A rename would replace a read-only file too.
+    fs::OpenOptions::new().write(true).open(&path)?;
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let new = path.with_file_name(format!(".{name}.{}.tmp", process::id()));
     fs::write(&new, text)
@@ -162,6 +164,19 @@ mod tests {
         let mode = fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
         assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_read_only_note_is_left_alone() {
+        let dir = Dir::new("read-only");
+        let path = dir.note("one\n");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+        // Root may write it all the same.
+        let may = fs::OpenOptions::new().write(true).open(&path).is_ok();
+        let saved = Open::read(&path).unwrap().save("two");
+        assert_eq!(saved.is_ok(), may);
+        let want = if may { "two\n" } else { "one\n" };
+        assert_eq!(fs::read_to_string(&path).unwrap(), want);
     }
 
     #[test]
