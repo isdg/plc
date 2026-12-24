@@ -1,0 +1,13 @@
+PLC EARTH YEAR
+==============
+
+Draw daylight over a year in a city: the 21st of each month, hour by hour,
+with how long the day is and when the Sun rises and sets.
+
+    > plc earth year            # this year, where you are
+    > plc earth year saransk    # in Saransk
+    > plc earth year - - 27     # in 2027
+
+    CITY              A known city, or one from .plcrc (default:
+                      earth.city.curr). plc earth -h says how to add one.
+    DATE              Any date in the year, or - - YY for the year itself.

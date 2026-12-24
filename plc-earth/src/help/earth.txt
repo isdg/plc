@@ -13,6 +13,7 @@ Show the date, the Earth's place around the Sun, and daylight in a few cities.
 VIEWS
 
     sun [CITY]        The Sun's height through a day.
+    year [CITY]       Daylight over a year, a row per month.
 
 FLAGS
 

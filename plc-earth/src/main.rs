@@ -12,7 +12,7 @@ use plc_core::rc;
 use plc_core::when::{self, Scope};
 use plc_earth::board::{self, Bar};
 use plc_earth::city::{Cities, City, CURR};
-use plc_earth::curve;
+use plc_earth::{curve, year};
 use plc_plugin::Context;
 
 const NAME: &str = "plc earth";
@@ -21,6 +21,7 @@ const NAME: &str = "plc earth";
 const PAGES: &Pages = &[
     ("plc earth", include_str!("help/earth.txt")),
     ("plc earth sun", include_str!("help/sun.txt")),
+    ("plc earth year", include_str!("help/year.txt")),
 ];
 
 #[derive(Parser)]
@@ -44,6 +45,8 @@ struct Cli {
 enum View {
     /// The Sun's height through a day.
     Sun(CityArgs),
+    /// Daylight over a year.
+    Year(CityArgs),
 }
 
 #[derive(Args)]
@@ -84,6 +87,11 @@ fn run(ctx: &Context, cli: Cli, now: DateTime<Utc>) -> Result<String, String> {
             let (city, date) = split(&cities, &args.fields)?;
             Ok(curve::render(&city, day(date, city.date(now))?))
         }
+        Some(View::Year(args)) => {
+            let (city, date) = split(&cities, &args.fields)?;
+            let (first, _) = scope(date, city.date(now))?.span();
+            Ok(year::render(&city, first.year()))
+        }
     }
 }
 
@@ -118,7 +126,7 @@ fn moment(
 fn day(fields: &[String], today: NaiveDate) -> Result<NaiveDate, String> {
     match scope(fields, today)? {
         Scope::Day(day) => Ok(day),
-        _ => Err("a view is of one day".into()),
+        _ => Err("only plc earth year takes a whole month or year".into()),
     }
 }
 
