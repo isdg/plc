@@ -264,11 +264,7 @@ fn lines(
         lines.push(line);
     }
     lines.extend(below);
-    // Under rules, it ends where they do.
-    lines.push(match look {
-        Look::Claude => status(look, view, framed),
-        Look::Fx => status(look, view, width),
-    });
+    lines.push(status(look, view, width));
     let at = at.map(|(row, column)| {
         let edge = width.saturating_sub(1).min(LEAD + TEXT);
         (row - first + above, (column + LEAD).min(edge))
@@ -329,6 +325,8 @@ fn status(look: Look, view: &View, width: usize) -> Vec<Span> {
     let left = width - width_of(&line);
     match look {
         Look::Claude => {
+            // The keys end where the rules do.
+            let left = left.saturating_sub(width.saturating_sub(LEAD + TEXT));
             // Two columns at least on either side.
             let keys = fitting(view.keys, left.saturating_sub(4));
             if !keys.is_empty() {
@@ -460,7 +458,16 @@ mod tests {
     }
 
     #[test]
-    fn only_the_status_of_fx_goes_past_the_text() {
+    fn a_long_alert_goes_past_the_rules() {
+        let alert = "x".repeat(90);
+        let status = vec![vec![alert.clone().yellow()]];
+        let view = View { status, ..View::default() };
+        let lines = plain(&lines(Look::Claude, &view, 120, 24).0);
+        assert_eq!(lines.last().unwrap().trim(), alert);
+    }
+
+    #[test]
+    fn only_the_keys_of_fx_go_past_the_text() {
         let long = "x".repeat(60);
         let keys = &[long.as_str(), "esc cancel"];
         let status = |look| {
