@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::{
     DateTime, Datelike as _, Local, NaiveDate, NaiveDateTime, NaiveTime,
-    TimeDelta, TimeZone as _,
+    TimeZone as _,
 };
 use plc_plugin::{expand_tilde, Context};
 
@@ -111,31 +111,27 @@ impl Inbox {
 }
 
 /// When a recording was made: by its own `tags`, else by its `name`, else
-/// when it was `modified`, which a sync may change. A time before 2000 or
-/// ahead of `now` is a clock never set, and is passed over.
+/// when it was `modified`, which a sync may change, else `now`. A time before
+/// 2000 or ahead of `now` is a clock never set, or no time at all, and is
+/// passed over.
 fn made(
     tags: &str,
     name: &str,
     modified: DateTime<Local>,
     now: DateTime<Local>,
 ) -> DateTime<Local> {
-    let sane = |at: &DateTime<Local>| {
-        at.year() >= 2000 && *at <= now + TimeDelta::days(1)
-    };
-    let named = || {
-        let (day, time) = named(name)?;
-        match time {
-            Some(time) => local(day.and_time(time)),
-            None if modified.date_naive() == day => Some(modified),
-            None => local(day.and_time(NaiveTime::MIN)),
-        }
-    };
-    let own = tagged(tags).filter(sane);
-    own.or_else(|| named().filter(sane)).unwrap_or(modified)
+    let named = dates(name).filter_map(|(day, time)| match time {
+        Some(time) => local(day.and_time(time)),
+        None if modified.date_naive() == day => Some(modified),
+        None => local(day.and_time(NaiveTime::MIN)),
+    });
+    let mut times = tagged(tags).chain(named).chain([modified]);
+    times.find(|at| at.year() >= 2000 && *at <= now).unwrap_or(now)
 }
 
-/// The time in `tags`, `key=value` lines as ffmpeg writes them.
-fn tagged(tags: &str) -> Option<DateTime<Local>> {
+/// The times in `tags`, `key=value` lines as ffmpeg writes them, the surest
+/// first.
+fn tagged(tags: &str) -> impl Iterator<Item = DateTime<Local>> + '_ {
     let tag = |key: &str| {
         let mut pairs = tags.lines().filter_map(|l| l.split_once('='));
         Some(pairs.find(|(k, _)| k.eq_ignore_ascii_case(key))?.1)
@@ -144,26 +140,29 @@ fn tagged(tags: &str) -> Option<DateTime<Local>> {
         let at = DateTime::parse_from_str(at, "%Y-%m-%dT%H:%M:%S%.f%#z");
         Some(DateTime::<Local>::from(at.ok()?))
     };
+    // A WAV recorder splits the two, and has no zone.
+    let split = || {
+        let both = format!("{} {}", tag("date")?, tag("creation_time")?);
+        let (day, time) = dates(&both).next()?;
+        local(day.and_time(time?))
+    };
     let own = tag("com.apple.quicktime.creationdate").and_then(zoned);
-    own.or_else(|| {
-        let time = tag("creation_time")?;
-        // A WAV recorder splits the two, and has no zone.
-        zoned(time).or_else(|| {
-            let (day, time) = named(&format!("{} {time}", tag("date")?))?;
-            local(day.and_time(time?))
-        })
-    })
+    let made = tag("creation_time").and_then(zoned);
+    [own, made, split()].into_iter().flatten()
 }
 
-/// The date in a file's `name`, and the time after it, as recorders write
-/// them: `2026-12-21 21.40.05`, `20261221_214005`, `PTT-20261221-WA0001`.
-fn named(name: &str) -> Option<(NaiveDate, Option<NaiveTime>)> {
+/// The dates in a file's `name`, each with the time after it, as recorders
+/// write them: `2026-12-21 21.40.05`, `20261221_214005`,
+/// `PTT-20261221-WA0001`. A phone number may look like one too.
+fn dates(
+    name: &str,
+) -> impl Iterator<Item = (NaiveDate, Option<NaiveTime>)> + '_ {
     let digit = |c: char| c.is_ascii_digit();
-    let starts = name.char_indices().filter(|(i, c)| {
+    let starts = name.char_indices().filter(move |(i, c)| {
         digit(*c) && !name[..*i].ends_with(digit)
     });
-    starts.map(|(i, _)| &name[i..]).find_map(|rest| {
-        let (year, rest) = digits(rest, 4)?;
+    starts.filter_map(|(i, _)| {
+        let (year, rest) = digits(&name[i..], 4)?;
         let (month, rest) = digits(after(rest), 2)?;
         let (day, rest) = digits(after(rest), 2)?;
         let date = NaiveDate::from_ymd_opt(year as i32, month, day)?;
@@ -211,7 +210,7 @@ mod tests {
     #[test]
     fn a_name_may_hold_when_it_was_made() {
         let of = |name| {
-            let (day, time) = named(name)?;
+            let (day, time) = dates(name).next()?;
             Some(match time {
                 Some(time) => format!("{day} {time}"),
                 None => day.to_string(),
@@ -261,6 +260,19 @@ mod tests {
         assert_eq!(made("", "2026-12-23.m4a"), modified);
         assert_eq!(made("", "2031-01-01.m4a"), modified);
         assert_eq!(made("encoder=x", "memo.m4a"), modified);
+        for call in [
+            "2125101234_20261221_214000.m4a",
+            "0612101234 2026-12-21 21.40.m4a",
+        ] {
+            assert_eq!(made("", call), named, "{call}");
+        }
+        assert_eq!(made("", "2026-12-25 09.00.m4a"), modified);
+        let both = "com.apple.quicktime.creationdate=1904-01-01T00:00:00Z\n\
+                    creation_time=2026-12-20T08:15:00Z";
+        assert_eq!(made(both, "a.mov"), instant);
+        for unset in ["1990-01-01 00:00:00", "2030-01-01 00:00:00"] {
+            assert_eq!(super::made("", "a.wav", at(unset), now), now);
+        }
     }
 
     #[test]
