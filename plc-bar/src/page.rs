@@ -145,8 +145,8 @@ impl Page for Name<'_> {
 /// The text of a note there already, saved on Enter.
 pub struct Edit {
     pub note: Open,
-    /// Whether the last save was refused.
-    pub refused: bool,
+    /// Why the last save was refused, if it was.
+    pub refused: Option<String>,
 }
 
 impl Page for Edit {
@@ -169,7 +169,7 @@ impl Page for Edit {
             return Ok(false);
         }
         let saved = self.note.save(text);
-        self.refused = saved.is_err();
+        self.refused = saved.clone().err();
         saved.map(|()| true)
     }
 }

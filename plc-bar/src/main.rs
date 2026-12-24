@@ -164,16 +164,17 @@ fn shoot(
 
 fn edit(mut bar: Bar, note: Open) -> Result<String, String> {
     let mut input = Input::holding(note.text());
-    let mut page = Edit { note, refused: false };
+    let mut page = Edit { note, refused: None };
     let done = typed(&mut bar, &mut input, &mut page).map_err(terminal)?;
     drop(bar);
     if done {
         return Ok(page.note.path().display().to_string());
     }
     // What could not be saved is there to be copied.
-    Err(match page.refused && page.is_dirty(input.text()) {
-        true => format!("not saved\n\n{}", input.text()),
-        false => "cancelled".to_string(),
+    let dirty = page.is_dirty(input.text());
+    Err(match page.refused.filter(|_| dirty) {
+        Some(why) => format!("{why}\n\n{}", input.text()),
+        None => "cancelled".to_string(),
     })
 }
 

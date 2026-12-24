@@ -330,10 +330,14 @@ fn status(look: Look, view: &View, width: usize) -> Vec<Span> {
         line.extend(part.iter().cloned());
     }
     // One too long would wrap, and the next draw would miss a row.
-    while width_of(&line) > width {
+    while width_of(&line) > width && line.len() > 2 {
         line.pop();
     }
-    let left = width - width_of(&line);
+    if let [indent, only] = &mut line[..] {
+        let room = width.saturating_sub(indent.content().width());
+        *only = StyledContent::new(*only.style(), cut(only.content(), room));
+    }
+    let left = width.saturating_sub(width_of(&line));
     match look {
         Look::Claude => {
             // The keys end where the rules do.
@@ -354,6 +358,19 @@ fn status(look: Look, view: &View, width: usize) -> Vec<Span> {
         }
     }
     line
+}
+
+/// `text` in at most `room` columns, ending in `…` when cut.
+fn cut(text: &str, room: usize) -> String {
+    if text.width() <= room {
+        return text.to_string();
+    }
+    let ends = text.grapheme_indices(true).map(|(i, _)| i);
+    let fits = ends.take_while(|&i| text[..i].width() < room).last();
+    match fits {
+        Some(end) => format!("{}…", &text[..end]),
+        None => String::new(),
+    }
 }
 
 /// The first of `keys`, as many as `room` columns take.
@@ -475,6 +492,22 @@ mod tests {
         let view = View { status, ..View::default() };
         let lines = plain(&lines(Look::Claude, &view, 120, 24).0);
         assert_eq!(lines.last().unwrap().trim(), alert);
+    }
+
+    #[test]
+    fn an_alert_wider_than_the_terminal_is_cut() {
+        let alert = "две заметки share the name: a, b";
+        for look in [Look::Claude, Look::Fx] {
+            for width in 0..40 {
+                let status = vec![vec![alert.to_string().yellow()]];
+                let view = View { status, ..View::default() };
+                let lines = plain(&lines(look, &view, width, 24).0);
+                let shown = lines.last().unwrap();
+                assert!(shown.width() <= width.max(2), "{width}: {shown}");
+                let whole = shown.trim() == alert;
+                assert!(whole || width < 5 || shown.ends_with('…'));
+            }
+        }
     }
 
     #[test]
