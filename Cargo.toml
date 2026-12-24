@@ -9,6 +9,7 @@ members = [
     "plc-lsp",
     "plc-plugin",
     "plc-bar",
+    "plc-earth",
     "plc-voice",
     "plc",
 ]
@@ -22,6 +23,7 @@ default-members = [
     "plc-lsp",
     "plc-plugin",
     "plc-bar",
+    "plc-earth",
     "plc",
 ]
 

@@ -1,0 +1,11 @@
+[package]
+name = "plc-earth"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+chrono.workspace = true
+chrono-tz = "0.10"
