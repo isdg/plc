@@ -452,7 +452,11 @@ impl LanguageServer for Backend {
         }
         // A note made or removed changes which links elsewhere resolve.
         if self.setup.get().is_some_and(|s| s.refresh) {
-            let _ = self.client.semantic_tokens_refresh().await;
+            // Awaited here, a burst of events would block its own replies.
+            let client = self.client.clone();
+            tokio::spawn(async move {
+                let _ = client.semantic_tokens_refresh().await;
+            });
         }
     }
 

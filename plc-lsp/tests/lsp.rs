@@ -108,6 +108,7 @@ impl Lsp {
                 "capabilities": {
                     "general": { "positionEncodings": encodings },
                     "workspace": {
+                        "semanticTokens": { "refreshSupport": watch },
                         "didChangeWatchedFiles": {
                             "dynamicRegistration": watch
                         }
@@ -427,4 +428,16 @@ fn tokens_mark_the_links_that_resolve() {
     let got = lsp.request(method, ask);
     let want = json!([0, 5, 5, 0, 0]);
     assert_eq!(got["data"].as_array().unwrap()[5..10], want.as_array().unwrap()[..]);
+}
+
+#[test]
+fn a_burst_of_file_events_does_not_hang() {
+    let vault = Vault::new("burst");
+    let mut lsp = Lsp::start(&vault, false, true);
+    for _ in 0..300 {
+        file_event(&mut lsp, vault.uri("notes/b.md"), 2);
+    }
+    let ask = json!({ "textDocument": { "uri": vault.uri("notes/b.md") } });
+    let got = lsp.request("textDocument/semanticTokens/full", ask);
+    assert_eq!(got["data"].as_array().unwrap().len(), 5);
 }
