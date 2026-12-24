@@ -4,9 +4,8 @@ use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers,
 };
 use unicode_segmentation::UnicodeSegmentation as _;
-use unicode_width::UnicodeWidthStr as _;
 
-use crate::{place, wrap};
+use crate::{columns, place, wrap};
 
 #[derive(Default)]
 pub struct Input {
@@ -57,6 +56,12 @@ pub fn latin(key: &KeyEvent) -> KeyCode {
 }
 
 impl Input {
+    /// A text to change, as it is, its cursor at the end.
+    pub fn holding(text: &str) -> Input {
+        let (text, cursor) = (text.to_string(), text.len());
+        Input { text, cursor, ..Input::default() }
+    }
+
     pub fn text(&self) -> &str {
         &self.text
     }
@@ -159,7 +164,8 @@ impl Input {
                 self.kill(self.right(), was);
             }
             'k' => self.kill(self.line_end(), was),
-            'y' => self.insert(&self.killed.clone()),
+            // As it was killed: a text held may have tabs.
+            'y' => self.put(&self.killed.clone()),
             // Ctrl-_, which is also what terminals send as Ctrl-7 or Ctrl-/.
             '_' | '-' | '7' | '/' => self.undo(),
             _ => {}
@@ -175,7 +181,11 @@ impl Input {
             .chars()
             .filter(|&c| c == '\n' || !c.is_control())
             .collect();
-        self.text.insert_str(self.cursor, &text);
+        self.put(&text);
+    }
+
+    fn put(&mut self, text: &str) {
+        self.text.insert_str(self.cursor, text);
         self.cursor += text.len();
         // What was typed may join the grapheme after it, as an accent does.
         let ends = self.text.grapheme_indices(true).map(|(i, _)| i);
@@ -265,7 +275,7 @@ impl Input {
         let mut at = 0;
         for (i, piece) in line.grapheme_indices(true) {
             let end = i + piece.len();
-            if line[..end].width() > column || (wrapped && end == line.len())
+            if columns(&line[..end]) > column || (wrapped && end == line.len())
             {
                 break;
             }
@@ -400,6 +410,20 @@ mod tests {
         input.on(&Event::Paste("a\r\nb\rc\td\x1b[31m".into()), 80);
         assert_eq!(input.text(), "a\nb\nc    d[31m");
         assert_eq!(input.cursor(), input.text().len());
+    }
+
+    #[test]
+    fn a_text_held_keeps_its_tabs() {
+        let mut input = Input::holding("a\n\tb");
+        assert_eq!(input.cursor(), 4);
+        for c in ['u', 'y'] {
+            let key = KeyEvent::new(KeyCode::Char(c), CTRL);
+            input.on(&Event::Key(key), 80);
+        }
+        assert_eq!(input.text(), "a\n\tb");
+        // Drawn four wide: up from past the tab is past the `a`.
+        let up = &[(KeyCode::Up, NONE)];
+        assert_eq!(after("abcdef\n\t|b", up), "abcd|ef\n\tb");
     }
 
     #[test]

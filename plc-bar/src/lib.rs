@@ -29,6 +29,8 @@ const SHORT: usize = 10;
 const LEAD: usize = 2;
 /// The widest the text gets: that of a line prettier wraps in the vault.
 const TEXT: usize = 66;
+/// What a tab is drawn as.
+const TAB: &str = "    ";
 
 /// Has xterm, and tmux, which knows no keyboard flags, tell Shift-Enter from
 /// Enter; and the way back.
@@ -246,21 +248,23 @@ fn lines(
     // The status and the row the cursor ends on take one each.
     let taken = above + below.len() + 2;
     let tall = height.saturating_sub(taken).max(1);
-    // The end of the text, unless the cursor is above it.
+    // The end of the text, unless the cursor is above it: then the rows
+    // around the cursor.
     let end = rows.len().saturating_sub(tall);
-    let first = at.map_or(end, |(row, _)| end.min(row));
+    let near = |(row, _): (usize, usize)| row.saturating_sub(tall / 2);
+    let first = at.map_or(end, |at| end.min(near(at)));
     for (i, row) in rows.iter().enumerate().skip(first).take(tall) {
         let mut line = vec![look.lead(i)];
         let shown = &text[row.clone()];
         // Spaces at a wrap hang past the edge, where nobody misses them.
-        let shown = match shown.width() > room {
+        let shown = match columns(shown) > room {
             true => shown.trim_end(),
             false => shown,
         };
         let dim = view.text.len().saturating_sub(row.start).min(shown.len());
         let (plain, guess) = shown.split_at(dim);
-        line.push(plain.to_string().stylize());
-        line.push(guess.to_string().dim());
+        line.push(plain.replace('\t', TAB).stylize());
+        line.push(guess.replace('\t', TAB).dim());
         lines.push(line);
     }
     lines.extend(below);
@@ -282,13 +286,14 @@ fn wrap(text: &str, room: usize) -> Vec<Range<usize>> {
         for (i, piece) in line.grapheme_indices(true) {
             let at = from + i;
             let space = piece.chars().all(char::is_whitespace);
-            if used + piece.width() > room && !space && at > start {
+            let wide = columns(piece);
+            if used + wide > room && !space && at > start {
                 let cut = if word > start { word } else { at };
                 rows.push(start..cut);
                 start = cut;
-                used = text[start..at].width();
+                used = columns(&text[start..at]);
             }
-            used += piece.width();
+            used += wide;
             if space {
                 word = at + piece.len();
             }
@@ -303,7 +308,13 @@ fn wrap(text: &str, room: usize) -> Vec<Range<usize>> {
 fn place(text: &str, rows: &[Range<usize>], at: usize) -> (usize, usize) {
     let after = rows.partition_point(|row| row.start <= at);
     let row = after.saturating_sub(1);
-    (row, text[rows[row].start..at].width())
+    (row, columns(&text[rows[row].start..at]))
+}
+
+/// How wide `text` is drawn.
+fn columns(text: &str) -> usize {
+    let tabs = text.matches('\t').count() * TAB.len();
+    tabs + text.split('\t').map(|s| s.width()).sum::<usize>()
 }
 
 fn status(look: Look, view: &View, width: usize) -> Vec<Span> {
@@ -492,6 +503,29 @@ mod tests {
         let stashed = shown("daily · 1 stashed (ctrl-s)");
         assert!(stashed.ends_with("enter save · shift-enter line"));
         assert_eq!(stashed.width(), 66);
+    }
+
+    #[test]
+    fn rows_are_seen_on_both_sides_of_the_cursor() {
+        let text = "1\n2\n3\n4\n5\n6\n7\n8";
+        let shown = |cursor| {
+            let view = View { text, cursor: Some(cursor), ..View::default() };
+            let (lines, at) = lines(Look::Fx, &view, 10, 6);
+            (plain(&lines)[..3].join(" "), at.unwrap().0)
+        };
+        assert_eq!(shown(15), ("┃ 6 ┃ 7 ┃ 8".to_string(), 2));
+        assert_eq!(shown(6), ("┃ 3 ┃ 4 ┃ 5".to_string(), 1));
+        assert_eq!(shown(0), ("┃ 1 ┃ 2 ┃ 3".to_string(), 0));
+    }
+
+    #[test]
+    fn a_tab_is_drawn_and_wrapped_four_wide() {
+        let text = "\tab\tcd";
+        let view = View { text, cursor: Some(6), ..View::default() };
+        let (lines, at) = lines(Look::Fx, &view, 12, 24);
+        let shown = plain(&lines);
+        assert_eq!(shown[2..4], ["┃     ab    ", "┃ cd"]);
+        assert_eq!(at, Some((3, 4)));
     }
 
     #[test]
