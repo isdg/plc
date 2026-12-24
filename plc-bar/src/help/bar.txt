@@ -33,6 +33,8 @@ KEYS
     tab               Switch between today's note and this week's; not with -n.
     esc               Leave without saving; twice when there is text.
     ctrl-c            Clear the text; leave when there is none.
+    ctrl-s            Stash the text, for this bar or a later one; with none
+                      typed, bring it back. With both, they change places.
     ctrl-_, ctrl-/    Undo: a word typed, or any other edit, a cleared text
                       too.
     ctrl-y            Put back what ctrl-w, ctrl-u, ctrl-k, alt-d or

@@ -37,6 +37,7 @@ enum Step {
 pub enum Asked {
     Enter,
     Cancel,
+    Stash,
 }
 
 /// The key's code, a Russian letter under Ctrl or Alt as the Latin one on
@@ -62,6 +63,14 @@ impl Input {
 
     pub fn cursor(&self) -> usize {
         self.cursor
+    }
+
+    /// Start over with `text`, its cursor at the end. Undo can't go back
+    /// past it: the text there may by now be elsewhere.
+    pub fn replace(&mut self, text: &str) {
+        let killed = std::mem::take(&mut self.killed);
+        *self = Input { killed, ..Input::default() };
+        self.insert(text);
     }
 
     /// Take `event` in a text wrapped to `width`; what it asks for, if it
@@ -134,6 +143,7 @@ impl Input {
                 self.cursor = 0;
             }
             'd' => self.cut_to(self.right()),
+            's' => return Some(Asked::Stash),
             'j' => self.insert("\n"),
             'a' => self.cursor = self.line_start(),
             'e' => self.cursor = self.line_end(),
@@ -404,6 +414,24 @@ mod tests {
         // Ctrl-C empties the text before it asks to leave.
         assert_eq!(on(KeyCode::Char('c'), CTRL), None);
         assert_eq!(on(KeyCode::Char('c'), CTRL), Some(Asked::Cancel));
+        assert_eq!(on(KeyCode::Char('s'), CTRL), Some(Asked::Stash));
+        assert_eq!(on(KeyCode::Char('ы'), CTRL), Some(Asked::Stash));
         assert_eq!((input.text(), input.cursor()), ("", 0));
+    }
+
+    #[test]
+    fn undo_stops_at_a_replaced_text() {
+        let mut input = Input::default();
+        input.on(&Event::Paste("one two".into()), 80);
+        let on = |input: &mut Input, c| {
+            input.on(&Event::Key(KeyEvent::new(KeyCode::Char(c), CTRL)), 80)
+        };
+        on(&mut input, 'w');
+        input.replace("да\n");
+        assert_eq!((input.text(), input.cursor()), ("да\n", 5));
+        on(&mut input, '_');
+        assert_eq!(input.text(), "да\n");
+        on(&mut input, 'y');
+        assert_eq!(input.text(), "да\ntwo");
     }
 }
