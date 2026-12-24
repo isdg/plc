@@ -147,7 +147,8 @@ fn tagged(tags: &str) -> impl Iterator<Item = DateTime<Local>> + '_ {
     };
     // A WAV recorder splits the two, and has no zone.
     let split = || {
-        let both = format!("{} {}", tag("date")?, tag("creation_time")?);
+        let time = tag("creation_time").filter(|t| zoned(t).is_none())?;
+        let both = format!("{} {time}", tag("date")?);
         let (day, time) = dates(&both).next()?;
         local(day.and_time(time?))
     };
@@ -265,6 +266,8 @@ mod tests {
         assert_eq!(made("", "2026-12-23.m4a"), modified);
         assert_eq!(made("", "2031-01-01.m4a"), modified);
         assert_eq!(made("encoder=x", "memo.m4a"), modified);
+        let ahead = "date=2026-12-01\ncreation_time=2030-01-01T09:10:11Z";
+        assert_eq!(made(ahead, "a 2026-12-21 21.40.m4a"), named);
         for call in [
             "2125101234_20261221_214000.m4a",
             "0612101234 2026-12-21 21.40.m4a",
