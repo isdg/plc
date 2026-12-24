@@ -133,6 +133,12 @@ fn doctor_leaves_code_and_citations_as_written() {
         "a \\` then `[[a b]]` x\n",
         "```\n    ```\n[[bin]]\n```\n",
         "[see [[1]]](u)\n",
+        "a\n\n---\n## S\n```toml\n[[bin]]\nm = [[1 2]]\n```\n\n---\n## M\n",
+        "a\n\n---\nuse `echo [[bin]] now`\n---\n",
+        "a\n\n+++\n```\n[[bin]]\n```\n+++\n",
+        "---\nup: x\n---\n```\n[[bin]]\n```\n",
+        "---\n- ```\n  [[bin]] [[a b]]\n  ```\n\n---\n",
+        "np.array([[1, 2]]) and [[1, 2], [3, 4]]\n",
         "text\n\n    m = [[1]]\n    if [[ $a ]]; then\n",
         "<!-- [[a]] -->\n",
     ];

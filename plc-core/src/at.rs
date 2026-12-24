@@ -8,9 +8,7 @@
 
 use std::ops::Range;
 
-use pulldown_cmark::{
-    CodeBlockKind, Event, OffsetIter, Options, Parser, Tag,
-};
+use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag};
 
 use crate::{links, Link};
 
@@ -170,25 +168,63 @@ fn holds(spans: &[Range<usize>], at: usize) -> bool {
     spans.get(next).is_some_and(|s| s.contains(&at))
 }
 
-/// The parts of `content` CommonMark reads as code, in order. A block that is
-/// code only by its indent does not count: notes indent prose.
+/// The parts of `content` CommonMark reads as code, in order. Text that is
+/// code only by its indent, as notes indent prose, or that stands in an HTML
+/// block, is read again for the code in it.
 fn code_spans(content: &str) -> Vec<Range<usize>> {
     let mut out = Vec::new();
     for (event, range) in markdown(content) {
         match event {
             Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_)))
             | Event::Code(_) => out.push(range),
+            Event::Start(
+                Tag::CodeBlock(CodeBlockKind::Indented) | Tag::HtmlBlock,
+            ) => out.extend(inner_code(content, range)),
             _ => {}
         }
     }
     out
 }
 
-fn markdown(content: &str) -> OffsetIter<'_> {
-    let options = Options::ENABLE_TABLES
-        | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
-        | Options::ENABLE_PLUSES_DELIMITED_METADATA_BLOCKS;
-    Parser::new_ext(content, options).into_offset_iter()
+/// The code in `block` of `content` once its lines lose their indent, and
+/// those that open with a tag are left out.
+fn inner_code(content: &str, block: Range<usize>) -> Vec<Range<usize>> {
+    let mut text = String::new();
+    // Where each line kept starts, in `text` and in `content`.
+    let mut starts = Vec::new();
+    let mut at = block.start;
+    for line in content[block].split_inclusive('\n') {
+        let body = line.trim_start_matches([' ', '\t']);
+        if !body.starts_with('<') {
+            starts.push((text.len(), at + line.len() - body.len()));
+            text.push_str(body);
+        }
+        at += line.len();
+    }
+    let place = |at: usize| {
+        let n = starts.partition_point(|(start, _)| *start <= at) - 1;
+        starts[n].1 + at - starts[n].0
+    };
+    Parser::new(&text)
+        .into_offset_iter()
+        .filter(|(event, _)| {
+            let block = Event::Start(Tag::CodeBlock(CodeBlockKind::Indented));
+            matches!(event, Event::Code(_) | Event::Start(Tag::CodeBlock(_)))
+                && *event != block
+        })
+        .map(|(_, r)| place(r.start)..place(r.end - 1) + 1)
+        .collect()
+}
+
+/// The Markdown of `content` past its front matter, which the parser itself
+/// would also see between two rules further down.
+fn markdown(
+    content: &str,
+) -> impl Iterator<Item = (Event<'_>, Range<usize>)> {
+    let start = front_matter(content);
+    Parser::new_ext(&content[start..], Options::ENABLE_TABLES)
+        .into_offset_iter()
+        .map(move |(event, r)| (event, start + r.start..start + r.end))
 }
 
 /// Tells the links of a text from what only looks like one: code, HTML, a
@@ -226,7 +262,10 @@ impl<'a> Plain<'a> {
         let spaced = inner.starts_with(char::is_whitespace)
             && inner.ends_with(char::is_whitespace);
         let test = spaced && inner.split_whitespace().nth(1).is_some();
+        let number = |c: char| c.is_ascii_digit() || " ,.-".contains(c);
+        let matrix = inner.contains(',') && inner.chars().all(number);
         !test
+            && !matrix
             && !inner.contains(['\n', '[', '`'])
             && !inner.contains("||")
             && !self.content[link.range.end..].starts_with(['(', '['])
@@ -300,6 +339,7 @@ pub fn to_bare(content: &str) -> Bared {
 }
 
 /// Where `content`'s front matter, YAML or TOML, ends: 0 when it has none.
+/// A code fence tells a note that opens with a rule from one with matter.
 fn front_matter(content: &str) -> usize {
     let mut lines = content.split_inclusive('\n');
     let Some(first) = lines.next() else { return 0 };
@@ -313,6 +353,9 @@ fn front_matter(content: &str) -> usize {
         end += line.len();
         if ends.contains(&line.trim_end()) {
             return end;
+        }
+        if line.contains("```") || line.contains("~~~") {
+            return 0;
         }
     }
     0
@@ -348,6 +391,15 @@ mod tests {
     fn code_holds_no_bare_link() {
         let text = "`x @a` @b ``c ` @d`` `@e\n```py\n@f\n```\n@g\n~~~\n@h";
         assert_eq!(found(text), ["@b", "@g"]);
+    }
+
+    #[test]
+    fn code_is_seen_in_indented_text_and_between_rules() {
+        let text = "a\n\n    see @b, `npm i @c/d` now\n\n    ```\n    @e\n\
+                    \x20   ```\n    @f\n\n---\nuse `@g` @h\n---\n\
+                    - a\n\n      ```\n      @i\n      ```\n\t@j\n\n\
+                    <details>\n```\n@k\n```\n</details>\n\n@l";
+        assert_eq!(found(text), ["@b", "@f", "@h", "@j", "@l"]);
     }
 
     #[test]
