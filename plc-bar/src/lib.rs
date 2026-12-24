@@ -329,25 +329,31 @@ fn status(look: Look, view: &View, width: usize) -> Vec<Span> {
     let left = width - width_of(&line);
     match look {
         Look::Claude => {
-            let keys = view.keys.join(" · ");
-            let gap = left.saturating_sub(keys.width() + 2);
-            if !keys.is_empty() && gap >= 2 {
-                line.push(format!("{}{keys}", " ".repeat(gap)).dim());
+            // Two columns at least on either side.
+            let keys = fitting(view.keys, left.saturating_sub(4));
+            if !keys.is_empty() {
+                let gap = " ".repeat(left - keys.width() - 2);
+                line.push(format!("{gap}{keys}").dim());
             }
         }
         Look::Fx => {
-            let mut keys = String::new();
-            for key in view.keys {
-                let more = format!("{between}{key}");
-                if keys.width() + more.width() > left {
-                    break;
-                }
-                keys += &more;
+            let room = left.saturating_sub(between.width());
+            let keys = fitting(view.keys, room);
+            if !keys.is_empty() {
+                line.push(format!("{between}{keys}").dim());
             }
-            line.push(keys.dim());
         }
     }
     line
+}
+
+/// The first of `keys`, as many as `room` columns take.
+fn fitting(keys: &[&str], room: usize) -> String {
+    (1..=keys.len())
+        .rev()
+        .map(|n| keys[..n].join(" · "))
+        .find(|shown| shown.width() <= room)
+        .unwrap_or_default()
 }
 
 fn width_of(line: &[Span]) -> usize {
@@ -465,6 +471,20 @@ mod tests {
         };
         assert!(status(Look::Fx).ends_with("esc cancel"));
         assert_eq!(status(Look::Claude), "  ● 1:14   daily");
+    }
+
+    #[test]
+    fn under_rules_the_keys_give_way_from_the_right() {
+        let shown = |label: &str| {
+            let status = vec![vec![label.to_string().dim()]];
+            let keys = &["enter save", "shift-enter line", "esc cancel"];
+            let view = View { status, keys, ..View::default() };
+            plain(&lines(Look::Claude, &view, 120, 24).0).pop().unwrap()
+        };
+        assert!(shown("daily").ends_with("line · esc cancel"));
+        let stashed = shown("daily · 1 stashed (ctrl-s)");
+        assert!(stashed.ends_with("enter save · shift-enter line"));
+        assert_eq!(stashed.width(), 66);
     }
 
     #[test]
