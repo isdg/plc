@@ -27,6 +27,8 @@ const VERSION: &str = concat!(" v", env!("CARGO_PKG_VERSION"));
 const SHORT: usize = 10;
 /// The width of what leads each row of the text, in either style.
 const LEAD: usize = 2;
+/// The widest the text gets: that of a line prettier wraps in the vault.
+const TEXT: usize = 66;
 
 /// Has xterm, and tmux, which knows no keyboard flags, tell Shift-Enter from
 /// Enter; and the way back.
@@ -217,7 +219,7 @@ fn cells(n: usize) -> u16 {
 
 /// How wide the text can be in a terminal of `width`.
 fn room(width: usize) -> usize {
-    width.saturating_sub(LEAD).max(1)
+    width.saturating_sub(LEAD).clamp(1, TEXT)
 }
 
 /// The width of the text in this terminal, which decides where it wraps.
@@ -238,11 +240,12 @@ fn lines(
     let room = room(width);
     let rows = wrap(&text, room);
     let at = view.cursor.map(|at| place(&text, &rows, at));
-    let (mut lines, below) = look.frame(width, height);
+    let framed = width.min(LEAD + TEXT);
+    let (mut lines, below) = look.frame(framed, height);
     let above = lines.len();
     // The status and the row the cursor ends on take one each.
-    let framed = above + below.len() + 2;
-    let tall = height.saturating_sub(framed).max(1);
+    let taken = above + below.len() + 2;
+    let tall = height.saturating_sub(taken).max(1);
     // The end of the text, unless the cursor is above it.
     let end = rows.len().saturating_sub(tall);
     let first = at.map_or(end, |(row, _)| end.min(row));
@@ -261,9 +264,13 @@ fn lines(
         lines.push(line);
     }
     lines.extend(below);
-    lines.push(status(look, view, width));
+    // Under rules, it ends where they do.
+    lines.push(match look {
+        Look::Claude => status(look, view, framed),
+        Look::Fx => status(look, view, width),
+    });
     let at = at.map(|(row, column)| {
-        let edge = width.saturating_sub(1);
+        let edge = width.saturating_sub(1).min(LEAD + TEXT);
         (row - first + above, (column + LEAD).min(edge))
     });
     (lines, at)
@@ -424,6 +431,40 @@ mod tests {
         assert_eq!(shown(24), ["> one two ", "  abcdefgh", "  ijkl end"]);
         assert_eq!(shown(6), ["  abcdefgh", "  ijkl end"]);
         assert_eq!(shown(1), ["  ijkl end"]);
+    }
+
+    #[test]
+    fn a_wide_terminal_leaves_the_text_readable() {
+        let text = format!("{} {}  ", "a".repeat(66), "b".repeat(66));
+        for look in [Look::Claude, Look::Fx] {
+            let shown = |width| {
+                let cursor = Some(text.len());
+                let view = View { cursor, ..view(&text, "") };
+                let (lines, at) = lines(look, &view, width, 24);
+                (plain(&lines), at.unwrap())
+            };
+            let (wide, at) = shown(200);
+            let letters = |c| wide.iter().find(|l| l.contains(c)).unwrap();
+            assert_eq!(letters("aa").width(), 68);
+            assert_eq!(letters("bb").width(), 68);
+            // Past the last letter, however many spaces hang there.
+            assert_eq!(at.1, 68);
+            assert_eq!(wide, shown(69).0);
+        }
+    }
+
+    #[test]
+    fn only_the_status_of_fx_goes_past_the_text() {
+        let long = "x".repeat(60);
+        let keys = &[long.as_str(), "esc cancel"];
+        let status = |look| {
+            let view = View { keys, ..view("one", "") };
+            let lines = plain(&lines(look, &view, 200, 24).0);
+            assert!(lines[..lines.len() - 1].iter().all(|l| l.width() <= 68));
+            lines.last().unwrap().clone()
+        };
+        assert!(status(Look::Fx).ends_with("esc cancel"));
+        assert_eq!(status(Look::Claude), "  ● 1:14   daily");
     }
 
     #[test]

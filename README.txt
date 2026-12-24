@@ -677,10 +677,10 @@ A plugin, in this repo: it takes a shot typed in place in the terminal, with
 no editor, and prints the path of its note:
 
     > plc bar
-    ────────────────────────────────────────────────────────────────────────
+    ────────────────────────────────────────────────────────────────────
     > call Anna about the lease
-    ────────────────────────────────────────────────────────────────────────
-      daily                     enter save · shift-enter line · esc cancel
+    ────────────────────────────────────────────────────────────────────
+      daily                 enter save · shift-enter line · esc cancel
 
     -w, --weekly        go to this week's note rather than today's
     -n, --note NAME     go to the note NAME, found or made as plc add does
@@ -701,6 +701,8 @@ and in .plcrc, if you like, how the bar looks, in plc voice too:
 
     daily · enter save · shift-enter line · esc cancel
 
+  - The text wraps at 66 columns, or sooner in a narrower terminal. Its
+    note gets only the lines you start.
   - Tab switches between today's note and this week's, and the status line
     says which; with -n it does nothing.
   - Shift-Enter starts a new line; Alt-Enter and Ctrl-J do too, in a
@@ -732,10 +734,10 @@ signed voice rather than isg, so what you said can be told from what you
 typed:
 
     > plc voice -x call
-    ────────────────────────────────────────────────────────────────────────
+    ────────────────────────────────────────────────────────────────────
     > позвонить Анне насчёт договора
-    ────────────────────────────────────────────────────────────────────────
-      ● 0:04  ▂▅▇▃▁▂▆▄   daily · voice+call       enter save · esc cancel
+    ────────────────────────────────────────────────────────────────────
+      ● 0:04  ▂▅▇▃▁▂▆▄   daily · voice+call   enter save · esc cancel
 
     voice+call 2026-12-22 14:03:05 +0100
 
