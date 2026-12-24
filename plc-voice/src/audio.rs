@@ -75,7 +75,9 @@ impl Ffmpeg {
         command
             .arg("-i")
             .arg(url(from))
-            .args(["-map_metadata", "0", "-f", "ffmetadata", "pipe:1"])
+            // Ogg has them on the stream, other formats on the file.
+            .args(["-map_metadata", "0", "-map_metadata", "0:s:a:0"])
+            .args(["-f", "ffmetadata", "pipe:1"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());

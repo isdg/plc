@@ -250,6 +250,12 @@ fn a_real_model_hears_a_clip_but_not_silence() {
     fs::copy(&clip, &memo).unwrap();
     fs::File::open(&memo).unwrap().set_modified(UNIX_EPOCH).unwrap();
     fs::copy(silent, home.0.join("in/silent.wav")).unwrap();
+    let ogg = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-i", &clip, "-metadata:s:a"])
+        .args(["creation_time=2020-02-03T12:00:00Z", "-c:a", "libopus"])
+        .arg(home.0.join("in/memo.ogg"))
+        .status();
+    assert!(ogg.unwrap().success());
     let out = home.voice(&["-i"]).output().unwrap();
     assert_eq!(out.status.code(), Some(1));
     let note = String::from_utf8_lossy(&out.stdout).trim_end().to_string();
@@ -257,9 +263,10 @@ fn a_real_model_hears_a_clip_but_not_silence() {
     let text = fs::read_to_string(&note).unwrap();
     assert!(text.contains("\nvoice 2020-02-03 04:05:06 "), "{text}");
     assert!(text.lines().next().unwrap().ends_with(" *"), "{text}");
+    assert_eq!(text.matches("\nvoice 2020-02-03 ").count(), 2, "{text}");
     let err = String::from_utf8_lossy(&out.stderr).into_owned();
     let want = "voice: silent.wav: no text\n\
-                voice: 1 of 2 recordings stay in ~/in\n";
+                voice: 1 of 3 recordings stay in ~/in\n";
     assert_eq!(err, want);
     assert!(home.0.join("in/done/2020-02-03 04.05.06.m4a").exists());
 
