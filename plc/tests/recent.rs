@@ -110,7 +110,7 @@ fn triage_is_where_add_puts_notes() {
     home.write(".plc/.plcrc", rc);
     ok(&mut home.plc(&["add", "idea"]));
     let got = ok(&mut home.plc(&["recent"]));
-    assert!(got.ends_with("  tg  idea"), "{got}");
+    assert!(got.ends_with("  nt  idea"), "{got}");
 }
 
 #[test]

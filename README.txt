@@ -510,7 +510,7 @@ The type says where the note is:
     ds    a shot                  ws    a weekly shot
     td    a todo note             mm    a murmur note
     ig    an isg note             pt    TOP.md
-    tg    a note where plc add    lr    a +ledger note
+    nt    a note where plc add    lr    a +ledger note
           puts them               --    any other, by its path
 
 A note is dated by its mtime, so an edit in any editor counts, but so does
