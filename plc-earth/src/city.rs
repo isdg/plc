@@ -107,13 +107,14 @@ impl Cities {
         self.follow(name, &mut Vec::new())
     }
 
-    /// The cities to show: those `earth.cities` lists, else the known ones
-    /// led by the current one, with home when it is set.
+    /// The cities to show: those `earth.cities` lists, else the current one
+    /// and home when it is set, those `.plcrc` adds, then the known ones.
     pub fn shown(&self) -> Result<Vec<City>, String> {
         let names: Vec<String> = match &self.listed {
             Some(list) => list.split(',').map(plain).collect(),
             None => [CURR, HOME]
                 .into_iter()
+                .chain(self.own.keys().map(String::as_str))
                 .chain(KNOWN.iter().map(|(name, ..)| *name))
                 .map(plain)
                 .collect(),
@@ -264,6 +265,10 @@ mod tests {
         assert_eq!((all.len(), all[0].as_str()), (7, "Saransk"));
         let all = shown(&[("city.home", "1, 2, UTC")]).unwrap();
         assert_eq!((all.len(), all[1].as_str()), (8, "Home"));
+        let tokyo = ("city.Tokyo", "35.68, 139.69, Asia/Tokyo");
+        let all = shown(&[tokyo]).unwrap();
+        assert_eq!((all.len(), all[1].as_str()), (8, "Tokyo"));
+        assert_eq!(shown(&[tokyo, ("cities", "paris")]).unwrap(), ["Paris"]);
         let rc = [("cities", "curr, new_york, home, paris,")];
         assert_eq!(shown(&rc).unwrap(), ["Paris", "New York"]);
         assert!(shown(&[("cities", "paris, mars")]).is_err());

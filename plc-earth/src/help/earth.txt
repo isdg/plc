@@ -30,6 +30,7 @@ SETTINGS, IN .PLCRC
     earth.city.curr   The city you are in: paris (default), or another name.
     earth.city.NAME   A city of your own, as LAT, LON, ZONE:
                       48.11, -1.68, Europe/Paris. home is one, for you to set.
-    earth.cities      Those to show: paris, new york, home.
+    earth.cities      Those to show, as paris, new york, home
+                      (default: all, your own too).
     earth.bar         As --bar.
     earth.map         As --style of plc earth map.
