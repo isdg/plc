@@ -214,7 +214,8 @@ fn splits(before: &str, lead: &str, after: &str) -> bool {
     // Alone on its line, a tag opens a block of HTML.
     let tag = before.ends_with('>') && before.rfind('<') == Some(0);
     // And `[a]: b` is the target of a link, which is not shown.
-    let target = before.starts_with('[') && before.contains("]:");
+    let target = before.starts_with('[')
+        && (before.ends_with("]:") || at::markdown(before).next().is_none());
     let stamp = [after, &format!("{lead}{after}")]
         .iter()
         .any(|line| notes::stamp(line).is_some());
@@ -315,6 +316,15 @@ mod tests {
             "one\ntwo  \n\n\nthree\t\n".to_string(),
         ] {
             assert_eq!(text(&whole), whole);
+        }
+    }
+
+    #[test]
+    fn a_name_and_a_colon_start_prose() {
+        for name in ["[[Anna]]:", "[Anna]:", "- [ ] [[Anna]]:", "[^1]:"] {
+            let broken = text(&format!("{name} {}", words(7)));
+            assert_eq!(broken.lines().count(), 2, "{broken}");
+            assert!(broken.lines().all(|l| columns(l) <= WIDTH), "{broken}");
         }
     }
 
