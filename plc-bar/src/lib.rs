@@ -170,6 +170,16 @@ impl Bar {
         Ok(())
     }
 
+    /// Clear the screen: the next draw is at its top.
+    pub fn clear(&mut self) -> io::Result<()> {
+        if self.shown {
+            let all = terminal::Clear(terminal::ClearType::All);
+            execute!(io::stderr(), all, cursor::MoveTo(0, 0))?;
+        }
+        self.drawn = Drawn::default();
+        Ok(())
+    }
+
     fn erase(&self, err: &mut impl Write, width: usize) -> io::Result<()> {
         // A narrower terminal has wrapped what was drawn before.
         let above = self.drawn.widths.iter().take(self.drawn.row);

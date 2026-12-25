@@ -52,6 +52,7 @@ KEYS
                       alt-backspace deleted last.
     alt-<, alt->      Go to the start or the end of the text.
     alt-{, alt-}      Go to the blank line before or after the paragraph.
+    ctrl-l            Clear the screen, not the text.
 
 The note gets lines of 66 columns at most: longer ones are broken, but for
 code, tables, headings, links and ledger entries. In a note already there,

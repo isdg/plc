@@ -67,6 +67,7 @@ pub fn typed<P: Page>(
             Some(Asked::Cancel) if !dirty || leaving => break false,
             Some(Asked::Cancel) => alert = Some(P::AGAIN.to_string()),
             Some(Asked::Stash) => alert = page.stash(input).err(),
+            Some(Asked::Clear) => bar.clear()?,
             None => {}
         }
         leaving = asked == Some(Asked::Cancel);

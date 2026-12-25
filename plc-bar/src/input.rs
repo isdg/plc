@@ -38,6 +38,7 @@ pub enum Asked {
     Enter,
     Cancel,
     Stash,
+    Clear,
 }
 
 /// The key's code, a Russian letter under Ctrl or Alt as the Latin one on
@@ -155,6 +156,7 @@ impl Input {
             }
             'd' => self.cut_to(self.right()),
             's' => return Some(Asked::Stash),
+            'l' => return Some(Asked::Clear),
             'j' => self.insert("\n"),
             'a' => self.cursor = self.line_start(),
             'e' => self.cursor = self.line_end(),
@@ -489,6 +491,7 @@ mod tests {
         assert_eq!(on(KeyCode::Char('c'), CTRL), Some(Asked::Cancel));
         assert_eq!(on(KeyCode::Char('s'), CTRL), Some(Asked::Stash));
         assert_eq!(on(KeyCode::Char('ы'), CTRL), Some(Asked::Stash));
+        assert_eq!(on(KeyCode::Char('l'), CTRL), Some(Asked::Clear));
         assert_eq!((input.text(), input.cursor()), ("", 0));
     }
 
