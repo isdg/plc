@@ -36,8 +36,6 @@ pub fn text(text: &str) -> String {
     let mut start = 0;
     for line in text.split_inclusive('\n') {
         let end = start + line.len();
-        in_entry |= at::is_entry_head(line);
-        in_entry &= !line.trim().is_empty();
         let mut spaces = Vec::new();
         let mut first = None;
         while let Some(span) = prose.next_if(|s| s.range.start < end) {
@@ -48,6 +46,9 @@ pub fn text(text: &str) -> String {
                 }));
             }
         }
+        // In code, a `$` is a shell's.
+        in_entry |= first.is_some() && at::is_entry_head(line);
+        in_entry &= !line.trim().is_empty();
         match first {
             Some(first) if !in_entry && is_over(line.trim_end(), WIDTH) => {
                 push_broken(&mut out, line, first, &spaces);
@@ -308,6 +309,13 @@ mod tests {
         ] {
             assert_eq!(text(&whole), whole);
         }
+    }
+
+    #[test]
+    fn a_shell_prompt_in_code_opens_no_entry() {
+        let code = "```\n$ cargo build\n```\n";
+        let want = format!("{code}{}\n{}", words(6), words(1));
+        assert_eq!(text(&format!("{code}{}", words(7))), want);
     }
 
     #[test]
