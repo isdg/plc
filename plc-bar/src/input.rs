@@ -267,13 +267,15 @@ impl Input {
 
     /// The blank line before the paragraph, or the start of the text.
     fn paragraph_left(&self) -> usize {
-        let before = self.text[..self.cursor].trim_end();
-        let mut end = before.len();
-        for line in before.rsplit('\n') {
+        let mut end = self.line_end();
+        let mut inside = false;
+        for line in self.text[..end].rsplit('\n') {
             let start = end - line.len();
-            if line.trim().is_empty() {
+            let blank = line.trim().is_empty();
+            if inside && blank {
                 return start;
             }
+            inside |= !blank;
             end = start.saturating_sub(1);
         }
         0
@@ -382,7 +384,10 @@ mod tests {
             ("a\nb|c", Char('Б'), ALT, "|a\nbc"),
             ("a|b\nc", Char('Ю'), ALT, "ab\nc|"),
             ("a\n\nb\nc|", Char('{'), ALT, "a\n|\nb\nc"),
-            ("a\n \n\n|b", Char('{'), ALT, "|a\n \n\nb"),
+            ("a\n \n\n|b", Char('{'), ALT, "a\n \n|\nb"),
+            ("a\n\n |b", Char('{'), ALT, "a\n|\n b"),
+            ("a\n \n|\nb", Char('{'), ALT, "|a\n \n\nb"),
+            ("a\nb|c", Char('{'), ALT, "|a\nbc"),
             ("a\n  \nb|", Char('Х'), ALT, "a\n|  \nb"),
             ("|", Char('{'), ALT, "|"),
             ("a|\nb\n\nc", Char('}'), ALT, "a\nb\n|\nc"),
