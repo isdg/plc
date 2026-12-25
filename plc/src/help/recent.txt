@@ -21,7 +21,7 @@ FLAGS
 TYPES
 
     dl  wk            A daily or weekly note.
-    sd  sw            A shot, or a weekly one, with its first line of text.
+    ds  ws            A shot, or a weekly one, with its first line of text.
     td  mm  ig        A todo, murmur or isg note.
     tg                A note where plc add puts them.
     pt  lr            TOP.md, or a +ledger note.

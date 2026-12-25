@@ -499,15 +499,15 @@ its type and its name; a shot's first line of text follows:
 
     > plc recent -n 5
     2026-12-23 15:10  dl  2026-12-23
-    2026-12-23 11:42  sd  2026-12-23T11.42  call back
+    2026-12-23 11:42  ds  2026-12-23T11.42  call back
     2026-12-23 10:20  mm  on-reading
-    2026-12-22 17:05  sw  2026-12-22T17.05  trip
+    2026-12-22 17:05  ws  2026-12-22T17.05  trip
     2026-12-21 20:15  --  projects/plc
 
 The type says where the note is:
 
     dl    a daily note            wk    a weekly note
-    sd    a shot                  sw    a weekly shot
+    ds    a shot                  ws    a weekly shot
     td    a todo note             mm    a murmur note
     ig    an isg note             pt    TOP.md
     tg    a note where plc add    lr    a +ledger note

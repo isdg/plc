@@ -57,9 +57,9 @@ fn sample(tag: &str) -> (Home, PathBuf) {
 fn notes_and_shots_are_listed_newest_first() {
     let (home, _) = sample("recent-list");
     let want = "2026-12-23 15:10  dl  2026-12-23\n\
-                2026-12-23 11:42  sd  2026-12-23T11.42  call back\n\
+                2026-12-23 11:42  ds  2026-12-23T11.42  call back\n\
                 2026-12-23 10:20  mm  on\n\
-                2026-12-22 17:05  sw  2026-12-22T17.05  trip\n\
+                2026-12-22 17:05  ws  2026-12-22T17.05  trip\n\
                 2026-12-21 20:15  --  projects/plc";
     assert_eq!(ok(&mut home.plc(&["recent"])), want);
     let two: Vec<&str> = want.lines().take(2).collect();
@@ -78,7 +78,7 @@ fn tsv_has_the_path_line_and_text_of_a_shot() {
     let path = display(&daily);
     let want = format!(
         "2026-12-23 15:10\tdl\t2026-12-23\t{path}\t1\t\n\
-         2026-12-23 11:42\tsd\t2026-12-23T11.42\t{path}\t5\tcall back"
+         2026-12-23 11:42\tds\t2026-12-23T11.42\t{path}\t5\tcall back"
     );
     assert_eq!(got, want);
 }
@@ -89,7 +89,7 @@ fn a_shot_file_is_dated_by_its_last_change() {
     let text = format!("{}\n\n@shots\nidea\n", stamp("2026-12-20 09:00"));
     let rel = format!("{DAY}/2026-12-20T09.00.md");
     note(&home, &rel, &text, "2026-12-23 12:00");
-    let want = "2026-12-23 12:00  sd  2026-12-20T09.00  idea";
+    let want = "2026-12-23 12:00  ds  2026-12-20T09.00  idea";
     assert_eq!(ok(&mut home.plc(&["recent"])), want);
 }
 
@@ -100,7 +100,7 @@ fn shots_plc_takes_are_listed_without_their_note() {
     ok(&mut home.plc(&["shot", "-i", "call back"]));
     let got = ok(&mut home.plc(&["recent"]));
     assert_eq!(got.lines().count(), 1, "{got}");
-    assert!(got.contains("  sd  ") && got.ends_with("call back"), "{got}");
+    assert!(got.contains("  ds  ") && got.ends_with("call back"), "{got}");
 }
 
 #[test]
@@ -137,11 +137,11 @@ fn a_postfix_or_a_tag_keeps_only_what_has_it() {
     let rel = format!("{DAY}/2026-12-20T09.00.md");
     note(&home, &rel, &file, "2026-12-20 09:00");
 
-    let shot = "2026-12-23 11:42  sd  2026-12-23T11.42+a+b  call back";
+    let shot = "2026-12-23 11:42  ds  2026-12-23T11.42+a+b  call back";
     let day = "2026-12-23 12:00  dl  2026-12-23";
     let own = "2026-12-22 08:00  dl  2026-12-22+b";
     let project = "2026-12-21 20:15  --  a+b/plc";
-    let file = "2026-12-20 09:00  sd  2026-12-20T09.00";
+    let file = "2026-12-20 09:00  ds  2026-12-20T09.00";
     let recent = |args: &[&str]| {
         ok(&mut home.plc(&[&["recent"], args].concat()))
     };

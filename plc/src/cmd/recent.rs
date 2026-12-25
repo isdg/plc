@@ -76,8 +76,8 @@ impl Kind {
         match self {
             Kind::Daily => "dl",
             Kind::Weekly => "wk",
-            Kind::Shot => "sd",
-            Kind::WeeklyShot => "sw",
+            Kind::Shot => "ds",
+            Kind::WeeklyShot => "ws",
             Kind::Todo => "td",
             Kind::Murmur => "mm",
             Kind::Isg => "ig",
@@ -370,10 +370,10 @@ mod tests {
         for (rel, code, name) in [
             (format!("{day}/2026-12-23.md"), "dl", "2026-12-23"),
             (format!("{day}/2026-12-23+x.md"), "dl", "2026-12-23+x"),
-            (format!("{day}/2026-12-23T11.42.md"), "sd", "2026-12-23T11.42"),
+            (format!("{day}/2026-12-23T11.42.md"), "ds", "2026-12-23T11.42"),
             (format!("{day}/2026-12-23+ledger.md"), "lr", "2026-12-23+ledger"),
             (format!("{week}/2026-W52.md"), "wk", "2026-W52"),
-            (format!("{week}/2026-12-22T17.05.md"), "sw", "2026-12-22T17.05"),
+            (format!("{week}/2026-12-22T17.05.md"), "ws", "2026-12-22T17.05"),
             ("notes/management/todo/t.md".into(), "td", "t"),
             ("notes/me/writing/murmur/on.x.md".into(), "mm", "on.x"),
             ("notes/me/writing/isg/isg0.md".into(), "ig", "isg0"),
