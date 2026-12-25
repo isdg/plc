@@ -44,6 +44,9 @@ fn what_cannot_be_saved_is_refused_before_it_is_typed() {
         (&["-m"], "bar: needs a terminal"),
         (&["-e", "/etc/hosts"], "bar: /etc/hosts: not a note of the vault"),
         (&["-n", "idea"], "bar: needs a terminal"),
+        (&["-n"], "bar: needs a terminal"),
+        (&["-n", "-x", "call"], "bar: needs a terminal"),
+        (&["-n", "-x", "ledger"], "bar: a +ledger postfix makes a file"),
         (&["-w"], "bar: needs a terminal; plc shot -i TEXT does not"),
     ] {
         let out = home.bar(args);

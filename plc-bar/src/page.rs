@@ -7,7 +7,7 @@ use plc_bar::event::{Event, KeyCode, KeyEventKind};
 use plc_bar::input::{Asked, Input};
 use plc_bar::style::Stylize as _;
 use plc_bar::{Bar, Span, View};
-use plc_plugin::{wrap, Context, Open};
+use plc_plugin::{wrap, Context, Open, Shot};
 
 use crate::stash::Stash;
 use crate::Cli;
@@ -121,15 +121,21 @@ impl Page for NewShot<'_> {
     }
 }
 
-/// The name of a murmur note.
-pub struct Name<'a>(pub &'a Context);
+/// The name of a note.
+pub struct Name<'a> {
+    pub ctx: &'a Context,
+    /// What kind of note, for people.
+    pub of: &'static str,
+    /// The shot that goes to the note of a name.
+    pub shot: fn(&str) -> Shot,
+}
 
 impl Page for Name<'_> {
     const KEYS: &[&str] = &["enter next", "esc cancel"];
     const AGAIN: &str = "esc again to leave";
 
     fn status(&self) -> Vec<Span> {
-        vec!["murmur name".to_string().dim()]
+        vec![format!("{} name", self.of).dim()]
     }
 
     fn enter(&mut self, name: &str) -> Result<bool, String> {
@@ -139,7 +145,7 @@ impl Page for Name<'_> {
         if name.trim().is_empty() {
             return Ok(false);
         }
-        self.0.murmur(name).map(|_| true)
+        self.ctx.check(&(self.shot)(name)).map(|()| true)
     }
 }
 

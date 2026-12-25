@@ -7,6 +7,7 @@ and print the path of the note.
     > plc bar                   # into today's note
     > plc bar -w                # into this week's
     > plc bar -n idea           # into the note plc add idea prints
+    > plc bar -n                # the same, its name asked first
     > plc bar -x call -t pr     # signed call, under a @pr line
     > plc bar -m                # a murmur note, its name asked first
     > plc bar -e "$(plc todo)"  # change the last todo note
@@ -14,8 +15,9 @@ and print the path of the note.
 FLAGS
 
     -w, --weekly      This week's note rather than today's.
-    -n, --note        The note of this NAME, found anywhere in the vault or
-                      made in the notes dir, as plc add does.
+    -n, --note        The note of this NAME, asked for when not given: found
+                      anywhere in the vault or made in the notes dir, as plc
+                      add does.
     -m, --murmur      The murmur note of this NAME, asked for when not given:
                       a new one, made when saved, or the text of the one plc
                       murmur finds, to change.

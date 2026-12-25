@@ -29,14 +29,15 @@ struct Cli {
     /// Go to this week's note rather than today's.
     #[arg(short = 'w', long = "weekly")]
     weekly: bool,
-    /// Go to the note NAME, found or made as plc add does.
+    /// Go to the note NAME, asked for when not given, found or made as plc
+    /// add does.
     #[arg(
         short = 'n',
         long = "note",
         value_name = "NAME",
         conflicts_with = "weekly"
     )]
-    note: Option<String>,
+    note: Option<Option<String>>,
     /// Change the text of the note at PATH.
     #[arg(
         short = 'e',
@@ -65,7 +66,7 @@ struct Cli {
 impl Cli {
     fn shot(&self) -> Shot {
         let shot = match (&self.note, &self.murmur) {
-            (Some(name), _) => Shot::note(name),
+            (Some(Some(name)), _) => Shot::note(name),
             (_, Some(Some(name))) => Shot::murmur(name),
             _ if self.weekly => Shot::weekly(),
             _ => Shot::daily(),
@@ -91,9 +92,9 @@ impl Cli {
             return format!("murmur · {}", name.trim());
         }
         let note = match &self.note {
-            Some(name) => name.trim(),
-            None if self.weekly => "weekly",
-            None => "daily",
+            Some(Some(name)) => name.trim(),
+            _ if self.weekly => "weekly",
+            _ => "daily",
         };
         match &self.postfix {
             Some(postfix) => format!("{note} · {postfix}"),
@@ -115,27 +116,36 @@ fn take(ctx: &Context, mut cli: Cli) -> Result<String, String> {
         (_, Some(Some(name))) => murmur(ctx, name)?,
         _ => None,
     };
-    let asks = matches!(cli.murmur, Some(None));
-    if note.is_none() && !asks {
+    if note.is_none() {
         ctx.check(&cli.shot())?;
     }
     if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
         return Err("needs a terminal; plc shot -i TEXT does not".into());
     }
     let mut bar = Bar::open(look).map_err(terminal)?;
-    if asks {
-        let mut name = Input::default();
-        if !typed(&mut bar, &mut name, &mut Name(ctx)).map_err(terminal)? {
-            return Err("cancelled".into());
-        }
-        let name = name.text().trim();
-        note = murmur(ctx, name)?;
-        cli.murmur = Some(Some(name.to_string()));
+    if let Some(None) = cli.note {
+        let page = Name { ctx, of: "note", shot: |name| Shot::note(name) };
+        cli.note = Some(Some(ask(&mut bar, page)?));
+    }
+    if let Some(None) = cli.murmur {
+        let page = Name { ctx, of: "murmur", shot: |name| Shot::murmur(name) };
+        let name = ask(&mut bar, page)?;
+        note = murmur(ctx, &name)?;
+        cli.murmur = Some(Some(name));
     }
     match note {
         Some(note) => edit(bar, note),
         None => shoot(ctx, bar, cli),
     }
+}
+
+/// Have the name of a note typed.
+fn ask(bar: &mut Bar, mut page: Name) -> Result<String, String> {
+    let mut name = Input::default();
+    if !typed(bar, &mut name, &mut page).map_err(terminal)? {
+        return Err("cancelled".into());
+    }
+    Ok(name.text().trim().to_string())
 }
 
 /// The murmur note `name`, opened, if there is one.
