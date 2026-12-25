@@ -82,6 +82,16 @@ fn settings_choose_the_cities_and_the_looks() {
 }
 
 #[test]
+fn a_city_is_found_however_its_key_is_written() {
+    let rc = "earth.city.Rennes = 48.11, -1.68, Europe/Paris\n";
+    let home = Home::new("case", rc);
+    for args in ["sun rennes", "sun Rennes"] {
+        let out = home.earth(args).unwrap();
+        assert!(out.starts_with("  Rennes, "), "{out}");
+    }
+}
+
+#[test]
 fn an_error_says_what_to_change() {
     let home = Home::new("errors", "earth.bar = x\nearth.map = x\n");
     for (args, says) in [

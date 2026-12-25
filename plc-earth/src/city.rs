@@ -1,5 +1,7 @@
 //! The cities: seven known ones, and those `.plcrc` adds.
 
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, NaiveDate, NaiveTime, TimeDelta, TimeZone, Utc};
 use chrono_tz::Tz;
 
@@ -73,17 +75,25 @@ impl City {
     }
 }
 
-/// The plugin's settings, by key: `get("city.home")` reads
-/// `earth.city.home`.
-pub struct Cities<'a> {
-    get: &'a dyn Fn(&str) -> Result<Option<String>, String>,
+/// The cities there are, by the plugin's settings.
+pub struct Cities {
+    /// The names `earth.cities` lists.
+    listed: Option<String>,
+    /// The key and value of each `earth.city.NAME`, by its plain name.
+    own: BTreeMap<String, (String, String)>,
 }
 
-impl<'a> Cities<'a> {
-    pub fn new(
-        get: &'a dyn Fn(&str) -> Result<Option<String>, String>,
-    ) -> Cities<'a> {
-        Cities { get }
+impl Cities {
+    /// `settings` are by key, `city.home` for `earth.city.home`.
+    pub fn new(settings: &BTreeMap<String, String>) -> Cities {
+        let own = settings.iter().filter_map(|(key, value)| {
+            let name = plain(key.strip_prefix("city.")?);
+            Some((name, (key.clone(), value.clone())))
+        });
+        Cities {
+            listed: settings.get("cities").cloned(),
+            own: own.collect(),
+        }
     }
 
     /// The city `earth.city.curr` names, else Paris.
@@ -100,7 +110,7 @@ impl<'a> Cities<'a> {
     /// The cities to show: those `earth.cities` lists, else the known ones
     /// led by the current one, with home when it is set.
     pub fn shown(&self) -> Result<Vec<City>, String> {
-        let names: Vec<String> = match (self.get)("cities")? {
+        let names: Vec<String> = match &self.listed {
             Some(list) => list.split(',').map(plain).collect(),
             None => [CURR, HOME]
                 .into_iter()
@@ -110,7 +120,7 @@ impl<'a> Cities<'a> {
         };
         let mut shown: Vec<City> = Vec::new();
         for name in names.iter().filter(|name| !name.is_empty()) {
-            if name == HOME && self.setting(HOME)?.is_none() {
+            if name == HOME && !self.own.contains_key(HOME) {
                 continue;
             }
             let city = self.find(name)?;
@@ -134,13 +144,13 @@ impl<'a> Cities<'a> {
         if seen.contains(&name) {
             return Err(format!("earth.city.{name} leads back to itself"));
         }
-        if let Some((key, value)) = self.setting(&name)? {
+        if let Some((key, value)) = self.own.get(&name) {
             if value.contains(',') {
-                return place(&name, &value)
+                return place(&name, value)
                     .map_err(|e| format!("earth.{key}: {e}"));
             }
             seen.push(name);
-            return self.follow(&value, seen);
+            return self.follow(value, seen);
         }
         let known = |name: &str| {
             let mut all = KNOWN.iter();
@@ -159,20 +169,6 @@ impl<'a> Cities<'a> {
                 )
             }),
         }
-    }
-
-    /// The setting of the city `name`, with its key.
-    fn setting(
-        &self,
-        name: &str,
-    ) -> Result<Option<(String, String)>, String> {
-        for joint in [" ", "-", "_"] {
-            let key = format!("city.{}", name.replace(' ', joint));
-            if let Some(value) = (self.get)(&key)? {
-                return Ok(Some((key, value)));
-            }
-        }
-        Ok(None)
     }
 }
 
@@ -222,11 +218,8 @@ mod tests {
     use crate::sun::{Light, HORIZON};
 
     fn with<T>(rc: &[(&str, &str)], f: impl FnOnce(Cities) -> T) -> T {
-        let get = |key: &str| {
-            let found = rc.iter().find(|(k, _)| *k == key);
-            Ok(found.map(|(_, v)| v.to_string()))
-        };
-        f(Cities::new(&get))
+        let own = |(k, v): &(&str, &str)| (k.to_string(), v.to_string());
+        f(Cities::new(&rc.iter().map(own).collect()))
     }
 
     fn find(rc: &[(&str, &str)], name: &str) -> Result<String, String> {
@@ -245,6 +238,8 @@ mod tests {
         }
         let rc = [("city.saint-malo", "48.65, -2.03, Europe/Paris")];
         assert_eq!(find(&rc, "saint malo").unwrap(), "Saint Malo");
+        let rc = [("city.Rennes", "48.11, -1.68, Europe/Paris")];
+        assert_eq!(find(&rc, "rennes").unwrap(), "Rennes");
         assert!(find(&[], "mars").unwrap_err().contains("Chamzinka"));
     }
 

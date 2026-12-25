@@ -9,11 +9,11 @@ use plc_earth::sun::{Light, HORIZON};
 use plc_earth::{curve, year};
 
 fn known() -> Vec<City> {
-    Cities::new(&|_| Ok(None)).shown().unwrap()
+    Cities::new(&Default::default()).shown().unwrap()
 }
 
 fn city(name: &str) -> City {
-    Cities::new(&|_| Ok(None)).find(name).unwrap()
+    Cities::new(&Default::default()).find(name).unwrap()
 }
 
 fn long() -> City {

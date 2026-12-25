@@ -83,8 +83,7 @@ fn main() -> ExitCode {
 }
 
 fn run(ctx: &Context, cli: Cli, now: DateTime<Utc>) -> Result<String, String> {
-    let get = |key: &str| ctx.setting(key);
-    let cities = Cities::new(&get);
+    let cities = Cities::new(&ctx.settings()?);
     match cli.view {
         None => {
             let curr = cities.curr()?;
