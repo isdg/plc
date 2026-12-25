@@ -186,7 +186,7 @@ fn push_broken(
             if at.start < from {
                 continue;
             }
-            if splits(&line[from..at.start], &line[at.end..]) {
+            if splits(&line[from..at.start], &lead, &line[at.end..]) {
                 found = Some(i);
             }
         }
@@ -201,9 +201,9 @@ fn push_broken(
     out.push_str(&line[start..]);
 }
 
-/// Whether a line can end after `before` with `after` on the next one, and
-/// both still read as the prose they are.
-fn splits(before: &str, after: &str) -> bool {
+/// Whether a line can end after `before` with `after` on the next one, past
+/// `lead`, and both still read as the prose they are.
+fn splits(before: &str, lead: &str, after: &str) -> bool {
     let word = after.split_whitespace().next().unwrap_or_default();
     let number = word.trim_start_matches(|c: char| c.is_ascii_digit());
     let marks = number.len() < word.len() && matches!(number, "." | ")");
@@ -213,9 +213,15 @@ fn splits(before: &str, after: &str) -> bool {
         && !before.trim_start_matches('`').contains('`');
     // Alone on its line, a tag opens a block of HTML.
     let tag = before.ends_with('>') && before.rfind('<') == Some(0);
+    // And `[a]: b` is the target of a link, which is not shown.
+    let target = before.starts_with('[') && before.contains("]:");
+    let stamp = [after, &format!("{lead}{after}")]
+        .iter()
+        .any(|line| notes::stamp(line).is_some());
     !(marks
         || fence
         || tag
+        || target
         || rule(word)
         || rule(before)
         || word.starts_with(['>', '<', '|'])
@@ -223,7 +229,7 @@ fn splits(before: &str, after: &str) -> bool {
         || word.starts_with("~~~")
         || before.ends_with('\\')
         || lone_link(before).is_some()
-        || notes::stamp(after).is_some())
+        || stamp)
 }
 
 #[cfg(test)]
@@ -304,6 +310,7 @@ mod tests {
             format!("$ -4.50 EUR @cash {seven}\n{seven}"),
             // Alone on its line, it would be a tag.
             format!("@anna {url}"),
+            format!("[^1]: word {url}"),
             url,
             "one\ntwo  \n\n\nthree\t\n".to_string(),
         ] {
@@ -331,6 +338,14 @@ mod tests {
             let starts = |l: &str| l.starts_with(mark);
             assert!(!broken.lines().any(starts), "{broken}");
         }
+    }
+
+    #[test]
+    fn a_quote_mark_makes_no_stamp_of_a_time() {
+        let time = "2026-02-03 12:05:06 +0000";
+        let long = format!("> {} abc {time} {}", words(5), words(2));
+        let stamped = |l: &str| notes::stamp(l).is_some();
+        assert!(!text(&long).lines().any(stamped), "{}", text(&long));
     }
 
     /// What `content` reads as, its line breaks as spaces.
