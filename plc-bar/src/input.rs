@@ -43,14 +43,15 @@ pub enum Asked {
 /// The key's code, a Russian letter under Ctrl or Alt as the Latin one on
 /// the same key: shortcuts are where they are, whatever the layout.
 pub fn latin(key: &KeyEvent) -> KeyCode {
-    const RUSSIAN: &str = "йцукенгшщзфывапролдячсмить";
-    const LATIN: &str = "qwertyuiopasdfghjklzxcvbnm";
+    const RUSSIAN: &str = "йцукенгшщзфывапролдячсмитьХЪБЮ";
+    const LATIN: &str = "qwertyuiopasdfghjklzxcvbnm{}<>";
     let shortcut = KeyModifiers::CONTROL | KeyModifiers::ALT;
     match key.code {
         KeyCode::Char(c) if key.modifiers.intersects(shortcut) => {
             let mut pairs = RUSSIAN.chars().zip(LATIN.chars());
             let twin = pairs.find(|&(russian, _)| russian == c);
-            KeyCode::Char(twin.map_or(c, |(_, latin)| latin))
+            let c = twin.map_or(c, |(_, latin)| latin);
+            KeyCode::Char(c.to_ascii_lowercase())
         }
         code => code,
     }
@@ -130,6 +131,10 @@ impl Input {
             KeyCode::Char('b') if alt => self.cursor = self.word_left(),
             KeyCode::Char('f') if alt => self.cursor = self.word_right(),
             KeyCode::Char('d') if alt => self.kill(self.word_right(), was),
+            KeyCode::Char('<') if alt => self.cursor = 0,
+            KeyCode::Char('>') if alt => self.cursor = self.text.len(),
+            KeyCode::Char('{') if alt => self.cursor = self.paragraph_left(),
+            KeyCode::Char('}') if alt => self.cursor = self.paragraph_right(),
             KeyCode::Char(c) if !alt => {
                 self.insert(c.encode_utf8(&mut [0; 4]));
                 let space = c.is_whitespace();
@@ -258,6 +263,35 @@ impl Input {
         self.cursor + after.find('\n').unwrap_or(after.len())
     }
 
+    /// The blank line before the paragraph, or the start of the text.
+    fn paragraph_left(&self) -> usize {
+        let before = self.text[..self.cursor].trim_end();
+        let mut end = before.len();
+        for line in before.rsplit('\n') {
+            let start = end - line.len();
+            if line.trim().is_empty() {
+                return start;
+            }
+            end = start.saturating_sub(1);
+        }
+        0
+    }
+
+    /// The blank line after the paragraph, or the end of the text.
+    fn paragraph_right(&self) -> usize {
+        let mut start = self.line_start();
+        let mut inside = false;
+        for line in self.text[start..].split('\n') {
+            let blank = line.trim().is_empty();
+            if inside && blank {
+                return start;
+            }
+            inside |= !blank;
+            start += line.len() + 1;
+        }
+        self.text.len()
+    }
+
     /// Move `by` rows as they are on screen, to the nearest column.
     fn vertical(&mut self, width: usize, by: isize) {
         let rows = wrap(&self.text, width);
@@ -341,6 +375,19 @@ mod tests {
             ("|раз два", Char('в'), ALT, "| два"),
             ("да|", Char('ф'), ALT, "да|"),
             ("да|", Char('ф'), NONE, "даф|"),
+            ("a\nb|c", Char('<'), ALT, "|a\nbc"),
+            ("a|b\nc", Char('>'), ALT, "ab\nc|"),
+            ("a\nb|c", Char('Б'), ALT, "|a\nbc"),
+            ("a|b\nc", Char('Ю'), ALT, "ab\nc|"),
+            ("a\n\nb\nc|", Char('{'), ALT, "a\n|\nb\nc"),
+            ("a\n \n\n|b", Char('{'), ALT, "|a\n \n\nb"),
+            ("a\n  \nb|", Char('Х'), ALT, "a\n|  \nb"),
+            ("|", Char('{'), ALT, "|"),
+            ("a|\nb\n\nc", Char('}'), ALT, "a\nb\n|\nc"),
+            ("a\n|\nb", Char('}'), ALT, "a\n\nb|"),
+            ("a|\n  \nb", Char('Ъ'), ALT, "a\n|  \nb"),
+            ("a\n|", Char('}'), ALT, "a\n|"),
+            ("one two|", Char('B'), ALT, "one |two"),
         ] {
             assert_eq!(after(text, &[(code, mods)]), want, "{text} {code:?}");
         }

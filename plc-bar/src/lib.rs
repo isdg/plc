@@ -123,8 +123,10 @@ impl Bar {
         let shown = io::stderr().is_terminal();
         let bar = Bar { look, shown, drawn: Drawn::default() };
         if shown {
-            // Shift-Enter is plain Enter without the keyboard flags.
-            let flags = KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES;
+            // Shift-Enter is plain Enter without the keyboard flags, and
+            // Alt-< would be Alt-Shift-comma without the alternate keys.
+            let flags = KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+                | KeyboardEnhancementFlags::REPORT_ALTERNATE_KEYS;
             execute!(
                 io::stderr(),
                 cursor::Hide,
