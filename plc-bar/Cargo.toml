@@ -18,3 +18,6 @@ clap.workspace = true
 crossterm = "0.29"
 unicode-segmentation = "1"
 unicode-width.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { version = "1", features = ["pty", "termios"] }

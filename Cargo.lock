@@ -829,6 +829,7 @@ dependencies = [
  "clap",
  "crossterm",
  "plc-plugin",
+ "rustix",
  "unicode-segmentation",
  "unicode-width",
 ]
