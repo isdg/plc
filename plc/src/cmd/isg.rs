@@ -90,10 +90,7 @@ pub fn run(
     let pointer = note::pointer(palace, note::LAST_ISG)
         .map_err(|e| format!("isg: {e}"))?;
     if let Some(name) = args.mark {
-        let file = with_md(name.trim())?;
-        if !note_dir.join(&file).is_file() {
-            return Err(format!("isg: no such note: {file}"));
-        }
+        let file = existing(&note_dir, &name)?;
         note::write_pointer(&pointer, &file).map_err(|e| format!("isg: {e}"))?;
         return Ok(format!("Marked as last: {file}"));
     }
@@ -114,7 +111,7 @@ pub fn run(
         format!("isg{}.md", next_index(&names))
     } else if let Some(n) = args.name {
         // NAME: open an existing note by basename.
-        with_md(n.trim())?
+        existing(&note_dir, &n)?
     } else {
         last.ok_or_else(|| "isg: no isg notes yet — create one with `plc isg -n`".to_string())?
     };
@@ -128,6 +125,15 @@ pub fn run(
         note::write_pointer(&pointer, name).map_err(|e| format!("isg: {e}"))?;
     }
     Ok(path.display().to_string())
+}
+
+/// The file of the note `name`, which has to be there.
+fn existing(note_dir: &Path, name: &str) -> Result<String, String> {
+    let file = with_md(name.trim())?;
+    if !note_dir.join(&file).is_file() {
+        return Err(format!("isg: no such note: {file}"));
+    }
+    Ok(file)
 }
 
 /// The last note: the one the pointer names while it exists, else the most

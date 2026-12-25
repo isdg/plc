@@ -101,3 +101,13 @@ fn old_flags_are_gone() {
         fail(&mut home.plc(&["isg", flag]));
     }
 }
+
+#[test]
+fn a_name_that_is_no_note_makes_none() {
+    let (home, _) = isg_home("isg-unknown");
+    let made = ok(&mut home.plc(&["isg", "-n"]));
+    let refused = fail(&mut home.plc(&["isg", "isg9"]));
+    assert!(refused.contains("no such note: isg9.md"), "{refused}");
+    assert_eq!(ok(&mut home.plc(&["isg", "-l"])), "isg0.md");
+    assert_eq!(ok(&mut home.plc(&["isg"])), made);
+}
