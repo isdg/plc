@@ -694,6 +694,8 @@ no editor, and prints the path of its note:
     -x, --postfix TEXT  sign it TEXT rather than isg, as plc shot does
     -t, --tag TAG       put a @TAG line above the text
 
+The NAME of -n or -m can come after the other flags: plc bar -n -x call idea.
+
 To set it up:
 
     > cargo install --path plc-bar && plc plugin enable bar

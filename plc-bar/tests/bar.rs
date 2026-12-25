@@ -46,6 +46,9 @@ fn what_cannot_be_saved_is_refused_before_it_is_typed() {
         (&["-n", "idea"], "bar: needs a terminal"),
         (&["-n"], "bar: needs a terminal"),
         (&["-n", "-x", "call"], "bar: needs a terminal"),
+        (&["-n", "-x", "call", "idea"], "bar: needs a terminal"),
+        (&["-n", "-x", "call", "a/b"], "bar: name must not contain a path"),
+        (&["-n", "my", "idea"], r#"bar: one NAME, not "my" and "idea""#),
         (&["-n", "-x", "ledger"], "bar: a +ledger postfix makes a file"),
         (&["-w"], "bar: needs a terminal; plc shot -i TEXT does not"),
     ] {
@@ -56,6 +59,15 @@ fn what_cannot_be_saved_is_refused_before_it_is_typed() {
     }
     let notes = fs::read_dir(home.0.join("palace/notes")).unwrap();
     assert_eq!(notes.count(), 0);
+}
+
+#[test]
+fn a_name_needs_the_flag_of_its_note() {
+    let home = Home::new("no-flag");
+    for args in [&["idea"][..], &["-w", "idea"], &["-e", "a.md", "idea"]] {
+        let out = home.bar(args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {out:?}");
+    }
 }
 
 #[test]

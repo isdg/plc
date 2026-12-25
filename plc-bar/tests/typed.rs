@@ -118,8 +118,8 @@ fn a_note_is_named_then_takes_the_shot() {
     assert!(end.contains("@pr") && end.ends_with("ring Anna\n"), "{note}");
     assert!(home.0.join("palace/notes/triage/idea.md").is_file());
 
-    let again =
-        home.typed(&["-n"], &[("note name", "idea\r"), ("idea", "twice\r")]);
+    let after = &["-n", "-x", "call", "idea"];
+    let again = home.typed(after, &[("idea · call", "twice\r")]);
     assert!(again.starts_with(&note) && again.ends_with("twice\n"), "{again}");
 }
 

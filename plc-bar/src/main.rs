@@ -9,7 +9,7 @@ use std::io::{self, IsTerminal as _};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::Parser;
+use clap::{ArgGroup, Parser};
 use page::{typed, Edit, Name, NewShot, Page as _};
 use plc_bar::input::Input;
 use plc_bar::{Bar, Look};
@@ -23,7 +23,8 @@ use stash::Stash;
     name = "plc-bar",
     bin_name = "plc bar",
     version,
-    override_help = include_str!("help/bar.txt")
+    override_help = include_str!("help/bar.txt"),
+    group = ArgGroup::new("named").args(["note", "murmur"])
 )]
 struct Cli {
     /// Go to this week's note rather than today's.
@@ -61,9 +62,26 @@ struct Cli {
     /// Put a `@TAG` line above the text.
     #[arg(short = 't', long = "tag", value_name = "TAG")]
     tag: Option<String>,
+    /// The NAME of -n or -m, when flags come between.
+    #[arg(value_name = "NAME", requires = "named")]
+    name: Option<String>,
 }
 
 impl Cli {
+    /// Give -n or -m the NAME that came after other flags.
+    fn join_name(&mut self) -> Result<(), String> {
+        let Some(name) = self.name.take() else { return Ok(()) };
+        let slot = match self.note {
+            Some(_) => &mut self.note,
+            None => &mut self.murmur,
+        };
+        if let Some(Some(first)) = slot {
+            return Err(format!("one NAME, not {first:?} and {name:?}"));
+        }
+        *slot = Some(Some(name));
+        Ok(())
+    }
+
     fn shot(&self) -> Shot {
         let shot = match (&self.note, &self.murmur) {
             (Some(Some(name)), _) => Shot::note(name),
@@ -111,6 +129,7 @@ fn main() -> ExitCode {
 /// wrong with it is found before it is.
 fn take(ctx: &Context, mut cli: Cli) -> Result<String, String> {
     let look = Look::of(ctx)?;
+    cli.join_name()?;
     let mut note = match (&cli.edit, &cli.murmur) {
         (Some(path), _) => Some(ctx.open(path)?),
         (_, Some(Some(name))) => murmur(ctx, name)?,
