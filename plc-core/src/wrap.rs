@@ -125,9 +125,10 @@ fn runs<'a>(
     })
 }
 
-/// The part of `before`, what precedes a line's text, that quotes it or
-/// makes it a list item, as further lines have it: quoted and indented.
-fn lead(before: &str) -> String {
+/// The part of `line` that quotes its text, from `first` on, or makes it a
+/// list item or a task, as further lines have it: quoted and indented.
+fn lead(line: &str, first: usize) -> String {
+    let before = &line[..first];
     let same = |c| if matches!(c, '>' | '\t') { c } else { ' ' };
     let mut rest = before;
     loop {
@@ -139,9 +140,24 @@ fn lead(before: &str) -> String {
             Some(after) if after.starts_with([' ', '\t']) => after,
             _ => {
                 let end = before.len() - text.len();
-                return before[..end].chars().map(same).collect();
+                let is_item = rest.len() < before.len();
+                let box_len = if is_item { task(&line[end..]) } else { 0 };
+                return line[..end + box_len].chars().map(same).collect();
             }
         };
+    }
+}
+
+/// The length of the checkbox `item` starts with, and the spaces after it.
+fn task(item: &str) -> usize {
+    let boxes = ["[ ]", "[x]", "[X]"];
+    let after = boxes.iter().find_map(|b| item.strip_prefix(b));
+    let text = after.map(|a| a.trim_start_matches([' ', '\t']));
+    match (after, text) {
+        (Some(after), Some(text)) if text.len() < after.len() => {
+            item.len() - text.len()
+        }
+        _ => 0,
     }
 }
 
@@ -153,7 +169,7 @@ fn push_broken(
     first: usize,
     mut spaces: &[Range<usize>],
 ) {
-    let lead = lead(&line[..first]);
+    let lead = lead(line, first);
     let end = line.trim_end().len();
     // Where the line being filled starts, with its lead, and its text.
     let (mut start, mut indent, mut from) = (0, 0, lead.len());
@@ -164,6 +180,10 @@ fn push_broken(
             let fits = indent + columns(&line[start..at.start]) <= WIDTH;
             if at.end >= end || !fits && found.is_some() {
                 break;
+            }
+            // A checkbox has a space too.
+            if at.start < from {
+                continue;
             }
             if splits(&line[from..at.start], &line[at.end..]) {
                 found = Some(i);
@@ -226,6 +246,15 @@ mod tests {
                  yet.\n",
             ),
             (
+                "- [ ] call the landlord about the lease before Friday \
+                 and tell him that we want the flat in March, but only if \
+                 the kitchen window is repaired and the rent stays",
+                "- [ ] call the landlord about the lease before Friday \
+                 and tell him\n      that we want the flat in March, but \
+                 only if the kitchen\n      window is repaired and the \
+                 rent stays",
+            ),
+            (
                 "- book the night train to Vienna, the one that leaves \
                  after nine so that we can still have dinner\n- pay rent",
                 "- book the night train to Vienna, the one that leaves \
@@ -241,7 +270,9 @@ mod tests {
     fn new_lines_are_in_the_same_block() {
         let (seven, five, two) = (words(7), words(5), words(2));
         for (mark, lead) in [
-            ("- [ ] ", "  "),
+            ("- [ ] ", "      "),
+            ("> 1. [x] ", ">        "),
+            ("[ ] ", ""),
             ("12. ", "    "),
             ("> ", "> "),
             ("> - ", ">   "),
