@@ -685,9 +685,9 @@ no editor, and prints the path of its note:
       daily                 enter save · shift-enter line · esc cancel
 
     -w, --weekly        go to this week's note rather than today's
-    -n, --note NAME     go to the note NAME, asked for when not given, found
+    -n, --note [NAME]   go to the note NAME, asked for when not given, found
                         or made as plc add does
-    -m, --murmur NAME   go to the murmur note NAME, asked for when not given;
+    -m, --murmur [NAME] go to the murmur note NAME, asked for when not given;
                         change its text when plc murmur finds one
     -e, --edit PATH     change the text of the note at PATH
     -x, --postfix TEXT  sign it TEXT rather than isg, as plc shot does
