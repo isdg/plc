@@ -707,7 +707,10 @@ and in .plcrc, if you like, how the bar looks, in plc voice too:
     daily · enter save · shift-enter line · esc cancel
 
   - The text wraps at 66 columns, or sooner in a narrower terminal. Its
-    note gets only the lines you start.
+    note gets lines of 66 at most too, broken as prettier does with
+    proseWrap: always, but your own short lines are not joined. Code,
+    tables, headings, links and ledger entries stay whole. A note you
+    change has all its long lines broken.
   - Tab switches between today's note and this week's, and the status line
     says which; with -n, -m or -e it does nothing.
   - Shift-Enter starts a new line; Alt-Enter and Ctrl-J do too, in a
@@ -813,6 +816,7 @@ and in .plcrc:
     will do: https://github.com/handy-computer/transcribe.cpp
   - A recording is deleted once its note is written. If anything fails, or
     you press Esc or Ctrl-C, it stays in ~/.plc/<vault>/voice.
+  - Its lines are 66 columns at most, as those of plc bar.
   - With no speech, or no text, it fails and writes nothing.
   - A NAME that is a file here, as memo.m4a or ./memo, is refused: a
     recording goes after -f. One with no extension, or .md, is a note's.
@@ -895,6 +899,7 @@ fn main() -> std::process::ExitCode {
 ```
 
 What it returns is printed on stdout, an error on stderr with exit code 1.
+plc_plugin::wrap::text breaks long lines as the notes have them.
 ctx.open gives it the text of a note to change, and saves it if the note is
 still as it was. ctx also gives it the vault's root, its own settings
 (jot.KEY in .plcrc) and a dir for its state on this machine,

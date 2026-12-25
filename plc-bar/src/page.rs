@@ -7,7 +7,7 @@ use plc_bar::event::{Event, KeyCode, KeyEventKind};
 use plc_bar::input::{Asked, Input};
 use plc_bar::style::Stylize as _;
 use plc_bar::{Bar, Span, View};
-use plc_plugin::{Context, Open};
+use plc_plugin::{wrap, Context, Open};
 
 use crate::stash::Stash;
 use crate::Cli;
@@ -168,7 +168,10 @@ impl Page for Edit {
         if text.trim().is_empty() {
             return Ok(false);
         }
-        let saved = self.note.save(text);
+        let saved = match self.note.is_ledger() {
+            true => self.note.save(text),
+            false => self.note.save(&wrap::text(text)),
+        };
         self.refused = saved.clone().err();
         saved.map(|()| true)
     }

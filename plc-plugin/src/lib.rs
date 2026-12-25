@@ -29,6 +29,7 @@ use plc_core::{cli, notes, shot};
 
 pub use plc_core::edit::Open;
 pub use plc_core::rc::expand_tilde;
+pub use plc_core::wrap;
 
 /// The version of what plc and its plugins share. Raise it when the format
 /// of a note, or anything here, changes so that an older plugin would be

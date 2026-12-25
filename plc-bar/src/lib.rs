@@ -17,6 +17,7 @@ use crossterm::event::{
 };
 use crossterm::style::{Print, StyledContent, Stylize as _};
 use crossterm::{cursor, execute, queue, terminal};
+use plc_plugin::wrap::{columns, TAB};
 use plc_plugin::Context;
 use unicode_segmentation::UnicodeSegmentation as _;
 use unicode_width::UnicodeWidthStr as _;
@@ -27,10 +28,8 @@ const VERSION: &str = concat!(" v", env!("CARGO_PKG_VERSION"));
 const SHORT: usize = 10;
 /// The width of what leads each row of the text, in either style.
 const LEAD: usize = 2;
-/// The widest the text gets: that of a line prettier wraps in the vault.
-const TEXT: usize = 66;
-/// What a tab is drawn as.
-const TAB: &str = "    ";
+/// The widest the text gets: that of its lines once saved.
+const TEXT: usize = plc_plugin::wrap::WIDTH;
 
 /// Has xterm, and tmux, which knows no keyboard flags, tell Shift-Enter from
 /// Enter; and the way back.
@@ -309,12 +308,6 @@ fn place(text: &str, rows: &[Range<usize>], at: usize) -> (usize, usize) {
     let after = rows.partition_point(|row| row.start <= at);
     let row = after.saturating_sub(1);
     (row, columns(&text[rows[row].start..at]))
-}
-
-/// How wide `text` is drawn.
-fn columns(text: &str) -> usize {
-    let tabs = text.matches('\t').count() * TAB.len();
-    tabs + text.split('\t').map(|s| s.width()).sum::<usize>()
 }
 
 fn status(look: Look, view: &View, width: usize) -> Vec<Span> {

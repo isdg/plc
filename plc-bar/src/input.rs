@@ -3,9 +3,10 @@
 use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers,
 };
+use plc_plugin::wrap::columns;
 use unicode_segmentation::UnicodeSegmentation as _;
 
-use crate::{columns, place, wrap};
+use crate::{place, wrap};
 
 #[derive(Default)]
 pub struct Input {

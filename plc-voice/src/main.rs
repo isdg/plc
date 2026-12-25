@@ -24,7 +24,7 @@ use std::time::Duration;
 use chrono::Local;
 use clap::Parser;
 use plc_bar::{Bar, Look, View};
-use plc_plugin::{Context, Shot};
+use plc_plugin::{wrap, Context, Shot};
 
 use audio::{Ffmpeg, Recording, Temp, RATE};
 use engine::Engine;
@@ -356,7 +356,7 @@ fn leave(ctx: &Context, shot: Shot, text: &str) -> Result<String, String> {
     if text.is_empty() {
         return Err("no text".into());
     }
-    Ok(ctx.shot(&shot.text(text))?.display().to_string())
+    Ok(ctx.shot(&shot.text(wrap::text(text)))?.display().to_string())
 }
 
 /// The text on stdin.

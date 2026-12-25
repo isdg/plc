@@ -13,7 +13,7 @@ use clap::Parser;
 use page::{typed, Edit, Name, NewShot, Page as _};
 use plc_bar::input::Input;
 use plc_bar::{Bar, Look};
-use plc_plugin::{Context, Open, Shot};
+use plc_plugin::{wrap, Context, Open, Shot};
 use stash::Stash;
 
 /// Type a shot in a bar, into today's note, this week's or a named one, or
@@ -156,7 +156,7 @@ fn shoot(
         return Err("cancelled".into());
     }
     let text = input.text().trim_end().trim_start_matches('\n');
-    let left = ctx.shot(&cli.shot().text(text));
+    let left = ctx.shot(&cli.shot().text(wrap::text(text)));
     // The bar may show only the end of a long text.
     let note = left.map_err(|e| format!("{e}\n\n{text}"))?;
     Ok(note.display().to_string())

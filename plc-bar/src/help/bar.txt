@@ -51,6 +51,10 @@ KEYS
     ctrl-y            Put back what ctrl-c, ctrl-w, ctrl-u, ctrl-k, alt-d or
                       alt-backspace deleted last.
 
+The note gets lines of 66 columns at most: longer ones are broken, but for
+code, tables, headings, links and ledger entries. In a note already there,
+that goes for all its text.
+
 A note that changed on disk since the bar opened is not saved over: enter
 says so, and leaving prints your text.
 
