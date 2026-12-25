@@ -35,6 +35,11 @@ impl Open {
         &self.path
     }
 
+    /// Whether it is a ledger, whose lines have a format of their own.
+    pub fn is_ledger(&self) -> bool {
+        notes::stem(&self.path).is_some_and(|s| s.ends_with("+ledger"))
+    }
+
     /// What is under the header, less the newlines that end it.
     pub fn text(&self) -> &str {
         self.held[self.body..].trim_end_matches('\n')

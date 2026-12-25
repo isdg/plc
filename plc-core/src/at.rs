@@ -218,7 +218,7 @@ fn inner_code(content: &str, block: Range<usize>) -> Vec<Range<usize>> {
 
 /// The Markdown of `content` past its front matter, which the parser itself
 /// would also see between two rules further down.
-fn markdown(
+pub(crate) fn markdown(
     content: &str,
 ) -> impl Iterator<Item = (Event<'_>, Range<usize>)> {
     let start = front_matter(content);

@@ -16,6 +16,7 @@ pub mod shot;
 pub mod vault;
 pub mod week;
 pub mod when;
+pub mod wrap;
 
 use std::collections::HashSet;
 use std::iter::Peekable;

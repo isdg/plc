@@ -850,6 +850,7 @@ dependencies = [
  "chrono",
  "pulldown-cmark",
  "unicode-normalization",
+ "unicode-width",
  "walkdir",
 ]
 
