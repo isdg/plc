@@ -241,7 +241,11 @@ impl Input {
     fn kill(&mut self, to: usize, was: Step) {
         let (from, end) = (self.cursor.min(to), self.cursor.max(to));
         let cut = &self.text[from..end];
-        self.step = if cut.is_empty() { was } else { Step::Kill };
+        self.step = match was {
+            _ if !cut.is_empty() => Step::Kill,
+            Step::Window(_) => Step::Other,
+            _ => was,
+        };
         if cut.is_empty() {
             return;
         }
@@ -542,8 +546,10 @@ mod tests {
         assert_eq!(on('r', ALT), bottom);
         assert_eq!(on('r', ALT), middle);
         // Another key in between starts over.
-        assert_eq!(on('b', CTRL), None);
-        assert_eq!(on('r', ALT), middle);
+        for (c, mods) in [('b', CTRL), ('u', CTRL), ('k', CTRL), ('d', ALT)] {
+            assert_eq!(on(c, mods), None);
+            assert_eq!(on('r', ALT), middle, "{c}");
+        }
     }
 
     #[test]
