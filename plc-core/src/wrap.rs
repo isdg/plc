@@ -31,6 +31,7 @@ fn is_over(text: &str, room: usize) -> bool {
 pub fn text(text: &str) -> String {
     let mut prose = prose(text).into_iter().peekable();
     let kept: Vec<_> = links(text).map(|link| link.range).collect();
+    let code = at::code_spans(text);
     let mut out = String::with_capacity(text.len() + 16);
     let mut in_entry = false;
     let mut start = 0;
@@ -47,7 +48,7 @@ pub fn text(text: &str) -> String {
             }
         }
         // In code, a `$` is a shell's.
-        in_entry |= first.is_some() && at::is_entry_head(line);
+        in_entry |= at::is_entry_head(line) && !at::holds(&code, start);
         in_entry &= !line.trim().is_empty();
         match first {
             Some(first) if !in_entry && is_over(line.trim_end(), WIDTH) => {
@@ -309,6 +310,7 @@ mod tests {
             format!("<div>\n{seven}\n</div>"),
             format!("---\nkey: {seven}\n---\n"),
             format!("$ -4.50 EUR @cash {seven}\n{seven}"),
+            format!("    $ -4.50 EUR @cash\n{seven}"),
             // Alone on its line, it would be a tag.
             format!("@anna {url}"),
             format!("[^1]: word {url}"),

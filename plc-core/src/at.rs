@@ -163,7 +163,7 @@ fn tokens(line: &str) -> impl Iterator<Item = (usize, &str)> {
         .map(|t| (t.as_ptr() as usize - line.as_ptr() as usize, t))
 }
 
-fn holds(spans: &[Range<usize>], at: usize) -> bool {
+pub(crate) fn holds(spans: &[Range<usize>], at: usize) -> bool {
     let next = spans.partition_point(|s| s.end <= at);
     spans.get(next).is_some_and(|s| s.contains(&at))
 }
@@ -171,7 +171,7 @@ fn holds(spans: &[Range<usize>], at: usize) -> bool {
 /// The parts of `content` CommonMark reads as code, in order. Text that is
 /// code only by its indent, as notes indent prose, or that stands in an HTML
 /// block, is read again for the code in it.
-fn code_spans(content: &str) -> Vec<Range<usize>> {
+pub(crate) fn code_spans(content: &str) -> Vec<Range<usize>> {
     let mut out = Vec::new();
     for (event, range) in markdown(content) {
         match event {
