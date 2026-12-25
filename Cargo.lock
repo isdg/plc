@@ -811,7 +811,7 @@ checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
 
 [[package]]
 name = "plc"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "chrono",
  "clap",
@@ -824,7 +824,7 @@ dependencies = [
 
 [[package]]
 name = "plc-bar"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "clap",
  "crossterm",
@@ -835,7 +835,7 @@ dependencies = [
 
 [[package]]
 name = "plc-cli"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "anstream",
  "chrono",
@@ -845,7 +845,7 @@ dependencies = [
 
 [[package]]
 name = "plc-core"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "chrono",
  "pulldown-cmark",
@@ -855,7 +855,7 @@ dependencies = [
 
 [[package]]
 name = "plc-earth"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -868,7 +868,7 @@ dependencies = [
 
 [[package]]
 name = "plc-graph"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "chrono",
  "clap",
@@ -880,7 +880,7 @@ dependencies = [
 
 [[package]]
 name = "plc-ledger"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "chrono",
  "clap",
@@ -893,7 +893,7 @@ dependencies = [
 
 [[package]]
 name = "plc-lsp"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "dashmap 6.2.1",
  "plc-core",
@@ -904,7 +904,7 @@ dependencies = [
 
 [[package]]
 name = "plc-orphans"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "clap",
  "plc-cli",
@@ -915,14 +915,14 @@ dependencies = [
 
 [[package]]
 name = "plc-plugin"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "plc-core",
 ]
 
 [[package]]
 name = "plc-voice"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "chrono",
  "clap",
