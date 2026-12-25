@@ -30,6 +30,15 @@ enum Step {
     Space,
     Kill,
     Undo,
+    Window(Spot),
+}
+
+/// A row among those in view.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Spot {
+    Middle,
+    Top,
+    Bottom,
 }
 
 /// What a key asks for that is not an edit.
@@ -39,6 +48,8 @@ pub enum Asked {
     Cancel,
     Stash,
     Clear,
+    /// To go to the start of this row, with `go_to_row`.
+    Window(Spot),
 }
 
 /// The key's code, a Russian letter under Ctrl or Alt as the Latin one on
@@ -79,6 +90,13 @@ impl Input {
         let killed = std::mem::take(&mut self.killed);
         *self = Input { killed, ..Input::default() };
         self.insert(text);
+    }
+
+    /// Go to the start of `row` of the text wrapped to `width`.
+    pub fn go_to_row(&mut self, row: usize, width: usize) {
+        if let Some(row) = wrap(&self.text, width).get(row) {
+            self.cursor = row.start;
+        }
     }
 
     /// Take `event` in a text wrapped to `width`; what it asks for, if it
@@ -136,6 +154,15 @@ impl Input {
             KeyCode::Char('>') if alt => self.cursor = self.text.len(),
             KeyCode::Char('{') if alt => self.cursor = self.paragraph_left(),
             KeyCode::Char('}') if alt => self.cursor = self.paragraph_right(),
+            KeyCode::Char('r') if alt => {
+                let spot = match was {
+                    Step::Window(Spot::Middle) => Spot::Top,
+                    Step::Window(Spot::Top) => Spot::Bottom,
+                    _ => Spot::Middle,
+                };
+                self.step = Step::Window(spot);
+                return Some(Asked::Window(spot));
+            }
             KeyCode::Char(c) if !alt => {
                 self.insert(c.encode_utf8(&mut [0; 4]));
                 let space = c.is_whitespace();
@@ -500,6 +527,32 @@ mod tests {
         assert_eq!(on(KeyCode::Char('ы'), CTRL), Some(Asked::Stash));
         assert_eq!(on(KeyCode::Char('l'), CTRL), Some(Asked::Clear));
         assert_eq!((input.text(), input.cursor()), ("", 0));
+    }
+
+    #[test]
+    fn alt_r_goes_around_the_rows_in_view() {
+        let mut input = Input::default();
+        let mut on = |c, mods| {
+            input.on(&Event::Key(KeyEvent::new(KeyCode::Char(c), mods)), 80)
+        };
+        let [middle, top, bottom] = [Spot::Middle, Spot::Top, Spot::Bottom]
+            .map(|spot| Some(Asked::Window(spot)));
+        assert_eq!(on('r', ALT), middle);
+        assert_eq!(on('к', ALT), top);
+        assert_eq!(on('r', ALT), bottom);
+        assert_eq!(on('r', ALT), middle);
+        // Another key in between starts over.
+        assert_eq!(on('b', CTRL), None);
+        assert_eq!(on('r', ALT), middle);
+    }
+
+    #[test]
+    fn a_row_is_gone_to_as_it_is_on_screen() {
+        let mut input = Input::holding("one two three\nx");
+        for (row, want) in [(1, 8), (0, 0), (2, 14), (3, 14)] {
+            input.go_to_row(row, 8);
+            assert_eq!(input.cursor(), want, "{row}");
+        }
     }
 
     #[test]

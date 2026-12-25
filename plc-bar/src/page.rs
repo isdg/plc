@@ -4,7 +4,7 @@ use std::io;
 use std::time::Duration;
 
 use plc_bar::event::{Event, KeyCode, KeyEventKind};
-use plc_bar::input::{Asked, Input};
+use plc_bar::input::{Asked, Input, Spot};
 use plc_bar::style::Stylize as _;
 use plc_bar::{Bar, Span, View};
 use plc_plugin::{wrap, Context, Open, Shot};
@@ -56,7 +56,8 @@ pub fn typed<P: Page>(
         if is_tab(&event) {
             page.tab();
         }
-        let asked = input.on(&event, plc_bar::text_width()?);
+        let width = plc_bar::text_width()?;
+        let asked = input.on(&event, width);
         let dirty = page.is_dirty(input.text());
         match asked {
             Some(Asked::Enter) => match page.enter(input.text()) {
@@ -68,6 +69,15 @@ pub fn typed<P: Page>(
             Some(Asked::Cancel) => alert = Some(P::AGAIN.to_string()),
             Some(Asked::Stash) => alert = page.stash(input).err(),
             Some(Asked::Clear) => bar.clear()?,
+            Some(Asked::Window(spot)) => {
+                let rows = bar.rows();
+                let row = match spot {
+                    Spot::Middle => rows.start + rows.len() / 2,
+                    Spot::Top => rows.start,
+                    Spot::Bottom => rows.end.saturating_sub(1),
+                };
+                input.go_to_row(row, width);
+            }
             None => {}
         }
         leaving = asked == Some(Asked::Cancel);
