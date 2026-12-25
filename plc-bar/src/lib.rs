@@ -36,6 +36,9 @@ const TEXT: usize = plc_plugin::wrap::WIDTH;
 const OTHER_KEYS: Print<&str> = Print("\x1b[>4;1m");
 const NO_OTHER_KEYS: Print<&str> = Print("\x1b[>4m");
 
+/// A row and a column.
+type Place = (usize, usize);
+
 /// A piece of a line, in one style.
 pub type Span = StyledContent<String>;
 
@@ -115,6 +118,8 @@ struct Drawn {
     widths: Vec<usize>,
     row: usize,
     column: usize,
+    /// The rows of the text in view.
+    rows: Range<usize>,
 }
 
 impl Bar {
@@ -144,7 +149,9 @@ impl Bar {
         }
         let (width, height) = terminal::size()?;
         let (width, height) = (usize::from(width), usize::from(height));
-        let (lines, at) = lines(self.look, view, width, height);
+        let from = self.drawn.rows.start;
+        let (lines, at, rows) =
+            lines(self.look, view, width, height, from);
         let mut err = io::stderr().lock();
         queue!(err, terminal::BeginSynchronizedUpdate, cursor::Hide)?;
         self.erase(&mut err, width)?;
@@ -166,8 +173,13 @@ impl Bar {
         queue!(err, terminal::EndSynchronizedUpdate)?;
         err.flush()?;
         let widths = lines.iter().map(|l| width_of(l)).collect();
-        self.drawn = Drawn { widths, row, column };
+        self.drawn = Drawn { widths, row, column, rows };
         Ok(())
+    }
+
+    /// The rows of the text in view, as it was drawn last.
+    pub fn rows(&self) -> Range<usize> {
+        self.drawn.rows.clone()
     }
 
     /// Clear the screen: the next draw is at its top.
@@ -176,7 +188,7 @@ impl Bar {
             let all = terminal::Clear(terminal::ClearType::All);
             execute!(io::stderr(), all, cursor::MoveTo(0, 0))?;
         }
-        self.drawn = Drawn::default();
+        self.drawn = Drawn { rows: self.rows(), ..Drawn::default() };
         Ok(())
     }
 
@@ -240,13 +252,15 @@ pub fn text_width() -> io::Result<usize> {
     Ok(room(usize::from(terminal::size()?.0)))
 }
 
-/// The lines to draw, and the row and column of the cursor in them.
+/// The lines to draw, the row and column of the cursor in them, and the rows
+/// of the text they show: those from `from` on, if the cursor is in them.
 fn lines(
     look: Look,
     view: &View,
     width: usize,
     height: usize,
-) -> (Vec<Vec<Span>>, Option<(usize, usize)>) {
+    from: usize,
+) -> (Vec<Vec<Span>>, Option<Place>, Range<usize>) {
     let both = !view.text.is_empty() && !view.dim.is_empty();
     let gap = if both { " " } else { "" };
     let text = format!("{}{gap}{}", view.text, view.dim);
@@ -260,10 +274,14 @@ fn lines(
     let taken = above + below.len() + 2;
     let tall = height.saturating_sub(taken).max(1);
     // The end of the text, unless the cursor is above it: then the rows
-    // around the cursor.
+    // around the cursor, once it has left those in view.
     let end = rows.len().saturating_sub(tall);
-    let near = |(row, _): (usize, usize)| row.saturating_sub(tall / 2);
-    let first = at.map_or(end, |at| end.min(near(at)));
+    let first = match at {
+        Some((row, _)) if (from..from + tall).contains(&row) => from,
+        Some((row, _)) => row.saturating_sub(tall / 2),
+        None => end,
+    };
+    let first = first.min(end);
     for (i, row) in rows.iter().enumerate().skip(first).take(tall) {
         let mut line = vec![look.lead(i)];
         let shown = &text[row.clone()];
@@ -284,7 +302,7 @@ fn lines(
         let edge = width.saturating_sub(1).min(LEAD + TEXT);
         (row - first + above, (column + LEAD).min(edge))
     });
-    (lines, at)
+    (lines, at, first..rows.len().min(first + tall))
 }
 
 /// The byte range of each row of `text`, no wider than `room` but for the
@@ -402,6 +420,16 @@ mod tests {
         let status = vec![time, vec!["daily".to_string().dim()]];
         let keys = &["enter save", "esc cancel"];
         View { text, dim, status, keys, cursor: None }
+    }
+
+    fn lines(
+        look: Look,
+        view: &View,
+        width: usize,
+        height: usize,
+    ) -> (Vec<Vec<Span>>, Option<(usize, usize)>) {
+        let (lines, at, _) = super::lines(look, view, width, height, 0);
+        (lines, at)
     }
 
     fn plain(lines: &[Vec<Span>]) -> Vec<String> {
@@ -554,6 +582,22 @@ mod tests {
         assert_eq!(shown(15), ("┃ 6 ┃ 7 ┃ 8".to_string(), 2));
         assert_eq!(shown(6), ("┃ 3 ┃ 4 ┃ 5".to_string(), 1));
         assert_eq!(shown(0), ("┃ 1 ┃ 2 ┃ 3".to_string(), 0));
+    }
+
+    #[test]
+    fn the_view_stays_until_the_cursor_leaves_it() {
+        let text = "1\n2\n3\n4\n5\n6\n7\n8";
+        let rows = |cursor, from| {
+            let view = View { text, cursor: Some(cursor), ..View::default() };
+            super::lines(Look::Fx, &view, 10, 6, from).2
+        };
+        for cursor in [4, 6, 8] {
+            assert_eq!(rows(cursor, 2), 2..5);
+        }
+        assert_eq!(rows(2, 2), 0..3);
+        assert_eq!(rows(10, 2), 4..7);
+        // One left past the end by a text cut short comes back to it.
+        assert_eq!(rows(14, 7), 5..8);
     }
 
     #[test]
