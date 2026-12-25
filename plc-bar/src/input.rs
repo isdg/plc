@@ -50,9 +50,9 @@ pub fn latin(key: &KeyEvent) -> KeyCode {
     match key.code {
         KeyCode::Char(c) if key.modifiers.intersects(shortcut) => {
             let mut pairs = RUSSIAN.chars().zip(LATIN.chars());
-            let twin = pairs.find(|&(russian, _)| russian == c);
-            let c = twin.map_or(c, |(_, latin)| latin);
-            KeyCode::Char(c.to_ascii_lowercase())
+            let lower = c.to_lowercase().next().unwrap_or(c);
+            let twin = pairs.find(|&(key, _)| key == c || key == lower);
+            KeyCode::Char(twin.map_or(lower, |(_, latin)| latin))
         }
         code => code,
     }
@@ -395,6 +395,8 @@ mod tests {
             ("a|\n  \nb", Char('Ъ'), ALT, "a\n|  \nb"),
             ("a\n|", Char('}'), ALT, "a\n|"),
             ("one two|", Char('B'), ALT, "one |two"),
+            ("раз два|", Char('И'), ALT, "раз |два"),
+            ("да|", Char('Ф'), CTRL, "|да"),
         ] {
             assert_eq!(after(text, &[(code, mods)]), want, "{text} {code:?}");
         }
