@@ -16,6 +16,7 @@
 //! }
 //! ```
 
+use std::collections::BTreeMap;
 use std::{env, fs};
 use std::path::{absolute, Path, PathBuf};
 use std::process::ExitCode;
@@ -192,6 +193,16 @@ impl Context {
     /// written. A path in it may need [`expand_tilde`].
     pub fn setting(&self, key: &str) -> Result<Option<String>, String> {
         self.setting_of(&self.name, key)
+    }
+
+    /// All the plugin's own settings that have a value, by key.
+    pub fn settings(&self) -> Result<BTreeMap<String, String>, String> {
+        let rc = Rc::read(&rc::path()?)?;
+        let own = rc.plugins.into_iter().filter_map(|(key, value)| {
+            let (plugin, key) = key.split_once('.')?;
+            (plugin == self.name).then(|| (key.to_string(), value))
+        });
+        Ok(own.collect())
     }
 
     /// The setting `key` of another `plugin`, for what the two share.
