@@ -9,7 +9,7 @@ Print the path of the last todo note, or create this week's.
 FLAGS
 
     -n, --new         Create this week's note and mark it last.
-    -l, --list        List the notes, the last marked with *.
+    -l, --list        List the notes, newest first, the last marked with *.
     -L, --mark        Mark this note last, without opening it.
         --last        The last note, as with no flag.
     -x, --postfix     Add +TEXT to the new note's file name.

@@ -7,7 +7,7 @@
 //! one, the last note is the one of the latest week.
 //!
 //!   `plc todo -n`         create this week's note, mark it last → its path
-//!   `plc todo -l`         list notes, the last marked with `*`  → a list
+//!   `plc todo -l`         list notes newest first, `*` the last → a list
 //!   `plc todo -L NAME`    mark NAME (basename) last             → a notice
 //!   `plc todo`, `--last`  resolve the last note                 → its path
 //!
@@ -36,7 +36,7 @@ pub struct TodoArgs {
         conflicts_with_all = ["list", "mark", "last"]
     )]
     new: bool,
-    /// List todo notes, the last marked with `*`.
+    /// List todo notes newest first, the last marked with `*`.
     #[arg(short = 'l', long = "list", conflicts_with_all = ["mark", "last"])]
     list: bool,
     /// Mark NAME (basename) as the last todo note, without opening it.
@@ -111,11 +111,13 @@ fn mark_last(
     Ok(format!("Marked as last: {file}"))
 }
 
-/// `-l`: list `*.md` notes (byte-sorted), marking the "last" one with `*`.
+/// `-l`: list the notes newest first, marking the "last" one with `*`.
 fn list_notes(note_dir: &Path, pointer: &Path) -> Result<String, String> {
     let names = md_names(note_dir).map_err(|e| format!("todo: {e}"))?;
     let last = last_note(note_dir, pointer, &names);
-    Ok(format_list(&names, last.as_deref()))
+    let newest = note::list_md_by_recency(note_dir)
+        .map_err(|e| format!("todo: {e}"))?;
+    Ok(format_list(&newest, last.as_deref()))
 }
 
 /// no-arg: resolve the "last" note's path, erroring if there is no note.

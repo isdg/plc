@@ -3,6 +3,9 @@
 
 mod common;
 
+use std::fs::File;
+use std::time::{Duration, SystemTime};
+
 use common::{display, fail, ok, Home};
 
 fn with_vault(tag: &str) -> Home {
@@ -61,4 +64,22 @@ fn isg_marks_and_opens_the_last() {
     assert!(!list.contains('*'), "{list}");
     assert!(fail(&mut home.plc(&["isg", "-L", "isg9"])).contains("no such"));
     assert!(fail(&mut home.plc(&["isg", "--last", "-n"])).contains("cannot"));
+}
+
+#[test]
+fn todo_lists_the_note_changed_last_first() {
+    let home = with_vault("last-todo-order");
+    let now = SystemTime::now();
+    for (name, hours) in [("todo-2026-W01", 1), ("todo-2026-W02", 2), ("x", 3)]
+    {
+        let rel = format!("palace/notes/management/todo/{name}.md");
+        let note = File::options().write(true).open(home.write(&rel, "a\n"));
+        let changed = now - Duration::from_secs(hours * 3600);
+        note.unwrap().set_modified(changed).unwrap();
+    }
+    let list = home.plc(&["todo", "-l"]).output().unwrap().stdout;
+    assert_eq!(
+        String::from_utf8(list).unwrap(),
+        "    todo-2026-W01.md\n  * todo-2026-W02.md\n    x.md\n"
+    );
 }

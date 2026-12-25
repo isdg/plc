@@ -359,7 +359,8 @@ latest week.
 
     (no flag), --last  resolve the "last" todo note's path
     -n, --new          create this week's todo note and mark it "last"
-    -l, --list         list todo notes, marking the "last" one with *
+    -l, --list         list todo notes newest-first, marking the "last" one
+                       with *
     -L, --mark NAME    mark an existing todo note "last" without opening it
                        (basename, .md optional)
 
