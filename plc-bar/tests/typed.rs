@@ -48,6 +48,9 @@ impl Home {
                 let more = screen.recv_timeout(WAIT);
                 shown += &more.unwrap_or_else(|_| panic!("{text}: {shown:?}"));
             }
+            if typed.is_empty() {
+                continue;
+            }
             shown.clear();
             keys.write_all(typed.as_bytes()).unwrap();
         }
@@ -111,15 +114,16 @@ fn a_note_is_named_then_takes_the_shot() {
         &[
             ("note name", "a/b\r"),
             ("path separator", "\x15idea\r"),
-            ("enter save", "ring Anna\r"),
+            ("enter create", "ring Anna\r"),
         ],
     );
     let end = note.split("call 20").nth(1).unwrap();
     assert!(end.contains("@pr") && end.ends_with("ring Anna\n"), "{note}");
     assert!(home.0.join("palace/notes/triage/idea.md").is_file());
 
+    let there = ("notes/triage/idea.md   10 lines   changed just now", "");
     let after = &["-n", "-x", "call", "idea"];
-    let again = home.typed(after, &[("enter save", "twice\r")]);
+    let again = home.typed(after, &[there, ("enter append", "twice\r")]);
     assert!(again.starts_with(&note) && again.ends_with("twice\n"), "{again}");
 }
 
@@ -127,7 +131,7 @@ fn a_note_is_named_then_takes_the_shot() {
 fn a_murmur_is_named_then_written_then_changed() {
     let home = Home::new("typed-murmur");
     let name = ("murmur name", "rain\r");
-    let new = home.typed(&["-m"], &[name, ("enter save", "It rai\r")]);
+    let new = home.typed(&["-m"], &[name, ("enter create", "It rai\r")]);
     assert!(new.ends_with("It rai\n"), "{new}");
     let changed = home.typed(&["-m"], &[name, ("editing", "ns.\r")]);
     assert_eq!(changed, new.replace("It rai\n", "It rains.\n"));

@@ -1,6 +1,7 @@
 //! What the bar is open for: a shot, the name of a note, or its text.
 
 use std::io;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use plc_bar::event::{Event, KeyCode, KeyEventKind};
@@ -8,8 +9,9 @@ use plc_bar::input::{latin, Asked, Input, Spot};
 use plc_bar::search::Search;
 use plc_bar::style::Stylize as _;
 use plc_bar::{Bar, Span, View};
-use plc_plugin::{wrap, Context, Open, Shot};
+use plc_plugin::{wrap, Context, Open};
 
+use crate::details;
 use crate::stash::Stash;
 use crate::Cli;
 
@@ -19,12 +21,23 @@ const SEARCHING: &[&str] = &["enter stay", "esc back"];
 const WAIT: Duration = Duration::from_secs(3600);
 
 pub trait Page {
-    const KEYS: &[&str] = &["enter save", "shift-enter line", "esc cancel"];
     /// Said when leaving would lose something.
     const AGAIN: &str = "esc again to discard the text";
 
     /// What the text is for.
     fn status(&self) -> Vec<Vec<Span>>;
+
+    fn keys(&self) -> &'static [&'static str] {
+        &["enter save", "shift-enter line", "esc cancel"]
+    }
+
+    /// What there is to say of the note, under the status.
+    fn details(&self) -> &[String] {
+        &[]
+    }
+
+    /// Take note of the `text` after each event.
+    fn on_text(&mut self, _text: &str) {}
 
     fn tab(&mut self) {}
 
@@ -60,6 +73,7 @@ pub fn typed<P: Page>(
         }
         let width = plc_bar::text_width()?;
         let asked = input.on(&event, width);
+        page.on_text(input.text());
         let dirty = page.is_dirty(input.text());
         match asked {
             Some(Asked::Enter) => match page.enter(input.text()) {
@@ -88,7 +102,7 @@ pub fn typed<P: Page>(
     Ok(done)
 }
 
-/// Draw the bar, with `alert` in place of the status and the keys.
+/// Draw the bar, with `alert` in place of all there is under the text.
 fn show<P: Page>(
     bar: &mut Bar,
     input: &Input,
@@ -96,10 +110,14 @@ fn show<P: Page>(
     alert: Option<String>,
 ) -> io::Result<()> {
     let search = input.search();
-    let (status, keys) = match (alert, search) {
-        (Some(alert), _) => (vec![vec![alert.yellow()]], &[][..]),
-        (_, Some(search)) => (parts([search.label()]), SEARCHING),
-        _ => (page.status(), P::KEYS),
+    let (status, keys, details) = match (alert, search) {
+        (Some(alert), _) => {
+            (vec![vec![alert.yellow()]], &[][..], &[][..])
+        }
+        (_, Some(search)) => {
+            (parts([search.label()]), SEARCHING, page.details())
+        }
+        _ => (page.status(), page.keys(), page.details()),
     };
     bar.draw(&View {
         text: input.text(),
@@ -107,6 +125,7 @@ fn show<P: Page>(
         mark: search.and_then(Search::found),
         status,
         keys,
+        details,
         ..View::default()
     })
 }
@@ -116,13 +135,45 @@ fn show<P: Page>(
 pub struct NewShot<'a> {
     pub cli: &'a mut Cli,
     pub stash: Stash,
+    pub to: To,
+}
+
+/// What a shot does to the note it goes to.
+pub enum To {
+    /// Today's or this week's.
+    Dated,
+    New,
+    /// One there already, and what there is to say of it.
+    There(Vec<String>),
 }
 
 impl Page for NewShot<'_> {
     fn status(&self) -> Vec<Vec<Span>> {
         let stashed = self.stash.is_full();
         let stashed = stashed.then(|| STASHED.to_string());
-        parts(self.cli.label().into_iter().chain(stashed))
+        let state = match self.to {
+            To::Dated => None,
+            To::New => Some("new".to_string()),
+            To::There(_) => Some("append".to_string()),
+        };
+        parts(self.cli.label().into_iter().chain(state).chain(stashed))
+    }
+
+    fn keys(&self) -> &'static [&'static str] {
+        match self.to {
+            To::Dated => &["enter save", "shift-enter line", "esc cancel"],
+            To::New => &["enter create", "shift-enter line", "esc cancel"],
+            To::There(_) => {
+                &["enter append", "shift-enter line", "esc cancel"]
+            }
+        }
+    }
+
+    fn details(&self) -> &[String] {
+        match &self.to {
+            To::There(details) => details,
+            To::Dated | To::New => &[],
+        }
     }
 
     fn tab(&mut self) {
@@ -139,16 +190,55 @@ pub struct Name<'a> {
     pub ctx: &'a Context,
     /// What kind of note, for people.
     pub of: &'static str,
-    /// The shot that goes to the note of a name.
-    pub shot: fn(&str) -> Shot,
+    /// The note there already of a name, if there is one.
+    pub find: Find,
+    pub seen: Seen,
+}
+
+pub type Find = fn(&Context, &str) -> Result<Option<PathBuf>, String>;
+
+/// What the name typed so far stands for.
+#[derive(Default)]
+pub struct Seen {
+    name: String,
+    state: Option<&'static str>,
+    details: Vec<String>,
 }
 
 impl Page for Name<'_> {
-    const KEYS: &[&str] = &["enter next", "esc cancel"];
     const AGAIN: &str = "esc again to leave";
 
     fn status(&self) -> Vec<Vec<Span>> {
-        parts([format!("{} name", self.of)])
+        let state = self.seen.state.map(str::to_string);
+        parts([format!("{} name", self.of)].into_iter().chain(state))
+    }
+
+    fn keys(&self) -> &'static [&'static str] {
+        &["enter next", "esc cancel"]
+    }
+
+    fn details(&self) -> &[String] {
+        &self.seen.details
+    }
+
+    fn on_text(&mut self, name: &str) {
+        let name = name.trim();
+        if name == self.seen.name {
+            return;
+        }
+        let found = match name.is_empty() || name.contains('\n') {
+            true => None,
+            false => Some((self.find)(self.ctx, name)),
+        };
+        let (state, details) = match found {
+            None => (None, vec![]),
+            Some(Ok(None)) => (Some("new"), vec![]),
+            Some(Ok(Some(path))) => {
+                (Some("exists"), details::of(self.ctx, &path))
+            }
+            Some(Err(why)) => (None, vec![why]),
+        };
+        self.seen = Seen { name: name.to_string(), state, details };
     }
 
     fn enter(&mut self, name: &str) -> Result<bool, String> {
@@ -158,13 +248,14 @@ impl Page for Name<'_> {
         if name.trim().is_empty() {
             return Ok(false);
         }
-        self.ctx.check(&(self.shot)(name)).map(|()| true)
+        (self.find)(self.ctx, name).map(|_| true)
     }
 }
 
 /// The text of a note there already, saved on Enter.
 pub struct Edit {
     pub note: Open,
+    pub details: Vec<String>,
     /// Why the last save was refused, if it was.
     pub refused: Option<String>,
 }
@@ -175,6 +266,10 @@ impl Page for Edit {
     fn status(&self) -> Vec<Vec<Span>> {
         let name = self.note.path().file_stem().unwrap_or_default();
         parts([name.to_string_lossy().into_owned(), "editing".into()])
+    }
+
+    fn details(&self) -> &[String] {
+        &self.details
     }
 
     fn is_dirty(&self, text: &str) -> bool {

@@ -2,6 +2,7 @@
 //! terminal, where `plc shot` prints a path for an editor to open. It
 //! changes the text of a note there too.
 
+mod details;
 mod page;
 mod stash;
 
@@ -10,7 +11,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{ArgGroup, Parser};
-use page::{typed, Edit, Name, NewShot, Page as _};
+use page::{typed, Edit, Find, Name, NewShot, Page as _, To};
 use plc_bar::input::Input;
 use plc_bar::{Bar, Look};
 use plc_plugin::{wrap, Context, Open, Shot};
@@ -142,23 +143,27 @@ fn take(ctx: &Context, mut cli: Cli) -> Result<String, String> {
     }
     let mut bar = Bar::open(look).map_err(terminal)?;
     if let Some(None) = cli.note {
-        let page = Name { ctx, of: "note", shot: |name| Shot::note(name) };
-        cli.note = Some(Some(ask(&mut bar, page)?));
+        cli.note = Some(Some(ask(ctx, &mut bar, "note", Context::note)?));
     }
     if let Some(None) = cli.murmur {
-        let page = Name { ctx, of: "murmur", shot: |name| Shot::murmur(name) };
-        let name = ask(&mut bar, page)?;
+        let name = ask(ctx, &mut bar, "murmur", Context::murmur)?;
         note = murmur(ctx, &name)?;
         cli.murmur = Some(Some(name));
     }
     match note {
-        Some(note) => edit(bar, note),
+        Some(note) => edit(ctx, bar, note),
         None => shoot(ctx, bar, cli),
     }
 }
 
 /// Have the name of a note typed.
-fn ask(bar: &mut Bar, mut page: Name) -> Result<String, String> {
+fn ask(
+    ctx: &Context,
+    bar: &mut Bar,
+    of: &'static str,
+    find: Find,
+) -> Result<String, String> {
+    let mut page = Name { ctx, of, find, seen: Default::default() };
     let mut name = Input::default();
     if !typed(bar, &mut name, &mut page).map_err(terminal)? {
         return Err("cancelled".into());
@@ -177,7 +182,16 @@ fn shoot(
     mut cli: Cli,
 ) -> Result<String, String> {
     let mut input = Input::default();
-    let mut page = NewShot { cli: &mut cli, stash: Stash::of(ctx) };
+    let to = match &cli.note {
+        Some(Some(name)) => match ctx.note(name)? {
+            Some(path) => To::There(details::of(ctx, &path)),
+            None => To::New,
+        },
+        // One there already is edited, not shot into.
+        _ if cli.murmur.is_some() => To::New,
+        _ => To::Dated,
+    };
+    let mut page = NewShot { cli: &mut cli, stash: Stash::of(ctx), to };
     let done = typed(&mut bar, &mut input, &mut page).map_err(terminal)?;
     drop(bar);
     if !done {
@@ -190,9 +204,14 @@ fn shoot(
     Ok(note.display().to_string())
 }
 
-fn edit(mut bar: Bar, note: Open) -> Result<String, String> {
+fn edit(
+    ctx: &Context,
+    mut bar: Bar,
+    note: Open,
+) -> Result<String, String> {
     let mut input = Input::holding(note.text());
-    let mut page = Edit { note, refused: None };
+    let details = details::of(ctx, note.path());
+    let mut page = Edit { note, details, refused: None };
     let done = typed(&mut bar, &mut input, &mut page).map_err(terminal)?;
     drop(bar);
     if done {

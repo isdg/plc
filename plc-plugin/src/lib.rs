@@ -183,6 +183,12 @@ impl Context {
         Open::read(&absolute(path).map_err(|e| format!("{shown}: {e}"))?)
     }
 
+    /// The note a [`Shot::note`] `name` goes to, when there is one already.
+    pub fn note(&self, name: &str) -> Result<Option<PathBuf>, String> {
+        let path = shot::named(&Palace::resolve()?, name)?;
+        Ok(path.is_file().then_some(path))
+    }
+
     /// The note a [`Shot::murmur`] `name` goes to, when it holds something.
     pub fn murmur(&self, name: &str) -> Result<Option<PathBuf>, String> {
         let path = shot::murmur(&Palace::resolve()?, name)?;

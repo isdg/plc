@@ -717,6 +717,14 @@ and in .plcrc, if you like, how the bar looks, in plc voice too:
     change has all its long lines broken.
   - Tab switches between today's note and this week's, and the status line
     says which; with -n, -m or -e it does nothing.
+  - With -n, the status line says whether the note is new or there already,
+    and Enter creates it or appends to it. The line below says where one
+    there is, how long, and when it changed; so it does with -e, and while
+    you type the name -n or -m asks for:
+
+        idea   append   enter append   shift-enter line   esc cancel
+        notes/work/idea.md   42 lines   changed 3 days ago
+
   - Shift-Enter starts a new line; Alt-Enter and Ctrl-J do too, in a
     terminal that can't tell Shift-Enter from Enter. In tmux it takes:
 

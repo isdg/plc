@@ -120,6 +120,9 @@ pub struct View<'a> {
     pub status: Vec<Vec<Span>>,
     /// Shown dim after the status, as many as there is room for.
     pub keys: &'a [&'a str],
+    /// The parts of a dim line under the status, which a low terminal has
+    /// no room for.
+    pub details: &'a [String],
 }
 
 /// The terminal in raw mode, until dropped; what was drawn last stays.
@@ -302,8 +305,9 @@ fn lines(
     let framed = width.min(LEAD + TEXT);
     let (mut lines, below) = look.frame(framed, height);
     let above = lines.len();
-    // The status and the row the cursor ends on take one each.
-    let taken = above + below.len() + 2;
+    // The status, the details and the row the cursor ends on take one each.
+    let details = details(look, view, width).filter(|_| height >= SHORT);
+    let taken = above + below.len() + 2 + usize::from(details.is_some());
     let tall = height.saturating_sub(taken).max(1);
     // The end of the text, unless the cursor is above it: then the rows
     // around the cursor, once it has left those in view.
@@ -338,6 +342,7 @@ fn lines(
     }
     lines.extend(below);
     lines.push(status(look, view, width));
+    lines.extend(details);
     let at = at.map(|(row, column)| {
         let edge = width.saturating_sub(1).min(LEAD + TEXT);
         (row - first + above, (column + LEAD).min(edge))
@@ -422,6 +427,16 @@ fn status(look: Look, view: &View, width: usize) -> Vec<Span> {
         }
     }
     line
+}
+
+fn details(look: Look, view: &View, width: usize) -> Option<Vec<Span>> {
+    if view.details.is_empty() {
+        return None;
+    }
+    let indent = look.indent();
+    let shown = view.details.join(BETWEEN);
+    let shown = cut(&shown, width.saturating_sub(indent.len()));
+    Some(vec![format!("{indent}{shown}").dim()])
 }
 
 /// `text` in at most `room` columns, ending in `…` when cut.
@@ -556,6 +571,26 @@ mod tests {
             // Past the last letter, however many spaces hang there.
             assert_eq!(at.1, 68);
             assert_eq!(wide, shown(69).0);
+        }
+    }
+
+    #[test]
+    fn details_are_under_the_status_if_there_is_room() {
+        let details = &["a/b.md", "2 lines"].map(String::from);
+        for (look, indent) in [(Look::Claude, "  "), (Look::Fx, "")] {
+            let shown = |width, height| {
+                let cursor = Some(0);
+                let view = View { details, cursor, ..view("one", "") };
+                let (lines, at) = lines(look, &view, width, height);
+                assert!(lines.len() < height);
+                assert!(plain(&lines)[at.unwrap().0].contains("one"));
+                plain(&lines).pop().unwrap()
+            };
+            assert_eq!(shown(40, 24), format!("{indent}a/b.md   2 lines"));
+            assert_eq!(shown(40, SHORT), shown(40, 24));
+            assert!(shown(40, SHORT - 1).contains("daily"));
+            let cut = shown(12, 24);
+            assert!(cut.ends_with('…') && cut.width() <= 12, "{cut}");
         }
     }
 
