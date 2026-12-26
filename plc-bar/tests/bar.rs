@@ -43,6 +43,9 @@ fn what_cannot_be_saved_is_refused_before_it_is_typed() {
         (&["-m", "idea"], "bar: needs a terminal"),
         (&["-m"], "bar: needs a terminal"),
         (&["-e", "/etc/hosts"], "bar: /etc/hosts: not a note of the vault"),
+        (&["-e", "./idea"], "bar: ./idea: No such file"),
+        (&["-e", "idea"], "bar: no note named idea"),
+        (&["-e"], "bar: needs a terminal"),
         (&["-n", "idea"], "bar: needs a terminal"),
         (&["-n"], "bar: needs a terminal"),
         (&["-n", "-x", "call"], "bar: needs a terminal"),
@@ -64,9 +67,36 @@ fn what_cannot_be_saved_is_refused_before_it_is_typed() {
 #[test]
 fn a_name_needs_the_flag_of_its_note() {
     let home = Home::new("no-flag");
-    for args in [&["idea"][..], &["-w", "idea"], &["-e", "a.md", "idea"]] {
+    for args in [
+        &["idea"][..],
+        &["-w", "idea"],
+        &["-e", "a.md", "idea"],
+        // What a command that failed gives: no reason to ask for a name.
+        &["-e", ""],
+    ] {
         let out = home.bar(args);
         assert_eq!(out.status.code(), Some(2), "{args:?}: {out:?}");
+    }
+}
+
+#[test]
+fn a_note_to_edit_is_found_by_name_or_path() {
+    let home = Home::new("edit-name");
+    let palace = home.0.join("palace");
+    for note in ["notes/a/one.md", "notes/b/two.md", "notes/c/two.md"] {
+        fs::create_dir_all(palace.join(note).parent().unwrap()).unwrap();
+        fs::write(palace.join(note), "text\n").unwrap();
+    }
+    let path = palace.join("notes/b/two.md");
+    for (at, want) in [
+        ("one", "bar: needs a terminal"),
+        ("one.md", "bar: needs a terminal"),
+        ("two", "bar: 2 notes share the name: notes/b/two.md, notes/c"),
+        (path.to_str().unwrap(), "bar: needs a terminal"),
+    ] {
+        let out = home.bar(&["-e", at]);
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(err.starts_with(want), "{at}: {err}");
     }
 }
 

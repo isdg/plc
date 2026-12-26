@@ -128,6 +128,28 @@ fn a_note_is_named_then_takes_the_shot() {
 }
 
 #[test]
+fn a_note_is_named_then_edited() {
+    let home = Home::new("typed-edit");
+    let note = home.0.join("palace/notes/work/idea.md");
+    fs::create_dir_all(note.parent().unwrap()).unwrap();
+    fs::write(&note, "It rai\n").unwrap();
+    let there = ("notes/work/idea.md   1 line   changed just now", "");
+    let edited = home.typed(
+        &["-e"],
+        &[
+            ("note name", "ide\r"),
+            ("no note named ide", "a"),
+            there,
+            ("exists", "\r"),
+            ("editing", "ns.\r"),
+        ],
+    );
+    assert_eq!(edited, "It rains.\n");
+    let steps = &[there, ("editing", " Hard.\r")];
+    assert_eq!(home.typed(&["-e", "idea"], steps), "It rains. Hard.\n");
+}
+
+#[test]
 fn a_murmur_is_named_then_written_then_changed() {
     let home = Home::new("typed-murmur");
     let name = ("murmur name", "rain\r");

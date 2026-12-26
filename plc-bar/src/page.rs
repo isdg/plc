@@ -187,22 +187,39 @@ impl Page for NewShot<'_> {
 
 /// The name of a note.
 pub struct Name<'a> {
-    pub ctx: &'a Context,
+    ctx: &'a Context,
     /// What kind of note, for people.
-    pub of: &'static str,
+    of: &'static str,
     /// The note there already of a name, if there is one.
-    pub find: Find,
-    pub seen: Seen,
+    find: Find,
+    /// Whether there must be one.
+    there: bool,
+    seen: Seen,
 }
 
-pub type Find = fn(&Context, &str) -> Result<Option<PathBuf>, String>;
+type Find = fn(&Context, &str) -> Result<Option<PathBuf>, String>;
 
 /// What the name typed so far stands for.
 #[derive(Default)]
-pub struct Seen {
+struct Seen {
     name: String,
     state: Option<&'static str>,
     details: Vec<String>,
+}
+
+impl<'a> Name<'a> {
+    pub fn new(ctx: &'a Context, of: &'static str, find: Find) -> Name<'a> {
+        Name { ctx, of, find, there: false, seen: Seen::default() }
+    }
+
+    /// Refuse the name of no note.
+    pub fn there(self) -> Name<'a> {
+        Name { there: true, ..self }
+    }
+}
+
+pub fn no_note(name: &str) -> String {
+    format!("no note named {}", name.trim())
 }
 
 impl Page for Name<'_> {
@@ -232,6 +249,7 @@ impl Page for Name<'_> {
         };
         let (state, details) = match found {
             None => (None, vec![]),
+            Some(Ok(None)) if self.there => (Some("no such note"), vec![]),
             Some(Ok(None)) => (Some("new"), vec![]),
             Some(Ok(Some(path))) => {
                 (Some("exists"), details::of(self.ctx, &path))
@@ -248,7 +266,10 @@ impl Page for Name<'_> {
         if name.trim().is_empty() {
             return Ok(false);
         }
-        (self.find)(self.ctx, name).map(|_| true)
+        match (self.find)(self.ctx, name)? {
+            None if self.there => Err(no_note(name)),
+            _ => Ok(true),
+        }
     }
 }
 

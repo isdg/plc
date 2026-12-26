@@ -11,6 +11,7 @@ and print the path of the note.
     > plc bar -x call -t pr     # signed call, under a @pr line
     > plc bar -n -x call idea   # with -n or -m, a NAME can come last
     > plc bar -m                # a murmur note, its name asked first
+    > plc bar -e idea           # change the text of the note idea
     > plc bar -e "$(plc todo)"  # change the last todo note
 
 FLAGS
@@ -22,8 +23,9 @@ FLAGS
     -m, --murmur      The murmur note of this NAME, asked for when not given:
                       a new one, made when saved, or the text of the one plc
                       murmur finds, to change.
-    -e, --edit        Change the text of the note at this PATH. Its stamp and
-                      the tags on top are kept, and not shown.
+    -e, --edit        Change the text of the note of this NAME, asked for
+                      when not given, or at this PATH: one there already. Its
+                      stamp and the tags on top are kept, and not shown.
     -x, --postfix     Sign it TEXT rather than isg.
     -t, --tag         Add a @TAG line above the text.
 

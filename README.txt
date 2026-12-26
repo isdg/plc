@@ -674,7 +674,7 @@ PLC BAR
 -------------------------------------------------------------------------------
 
 Usage: plc bar [-w | -n [NAME]] [-x TEXT] [-t TAG]
-       plc bar -m [NAME] | -e PATH
+       plc bar -m [NAME] | -e [NAME|PATH]
 
 A plugin, in this repo: it takes a shot typed in place in the terminal, with
 no editor, and prints the path of its note:
@@ -690,7 +690,9 @@ no editor, and prints the path of its note:
                         or made as plc add does
     -m, --murmur [NAME] go to the murmur note NAME, asked for when not given;
                         change its text when plc murmur finds one
-    -e, --edit PATH     change the text of the note at PATH
+    -e, --edit [NAME|PATH]
+                        change the text of the note NAME, asked for when not
+                        given, or of the one at PATH; it makes none
     -x, --postfix TEXT  sign it TEXT rather than isg, as plc shot does
     -t, --tag TAG       put a @TAG line above the text
 
@@ -720,7 +722,7 @@ and in .plcrc, if you like, how the bar looks, in plc voice too:
   - With -n, the status line says whether the note is new or there already,
     and Enter creates it or appends to it. The line below says where one
     there is, how long, and when it changed; so it does with -e, and while
-    you type the name -n or -m asks for:
+    you type the name -n, -m or -e asks for:
 
         idea   append   enter append   shift-enter line   esc cancel
         notes/work/idea.md   42 lines   changed 3 days ago
@@ -744,9 +746,12 @@ and in .plcrc, if you like, how the bar looks, in plc voice too:
     can with the two settings above.
   - A note there already is shown without its stamp and the tags on top,
     which are kept. Enter saves its text, and does nothing while there is
-    none; Esc asks twice only after a change, and Ctrl-Shift-S is off. To
-    change the last isg or todo note:
+    none; Esc asks twice only after a change, and Ctrl-Shift-S is off. A
+    word after -e is a name, unless it is a .md file in the current
+    directory; with a / it is a path. To change a note, or the last isg or
+    todo one:
 
+        > plc bar -e idea
         > plc bar -e "$(plc isg)"
         > plc bar -e "$(plc todo)"
 

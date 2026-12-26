@@ -7,11 +7,11 @@ mod page;
 mod stash;
 
 use std::io::{self, IsTerminal as _};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{ArgGroup, Parser};
-use page::{typed, Edit, Find, Name, NewShot, Page as _, To};
+use page::{typed, Edit, Name, NewShot, Page as _, To};
 use plc_bar::input::Input;
 use plc_bar::{Bar, Look};
 use plc_plugin::{wrap, Context, Open, Shot};
@@ -40,14 +40,15 @@ struct Cli {
         conflicts_with = "weekly"
     )]
     note: Option<Option<String>>,
-    /// Change the text of the note at PATH.
+    /// Change the text of a note there already: a NAME, asked for when not
+    /// given and found as plc add does, or a PATH.
     #[arg(
         short = 'e',
         long = "edit",
-        value_name = "PATH",
+        value_name = "NAME|PATH",
         conflicts_with_all = ["weekly", "note", "murmur", "postfix", "tag"]
     )]
-    edit: Option<PathBuf>,
+    edit: Option<Option<PathBuf>>,
     /// Write the murmur note NAME, asked for when not given, or change its
     /// text when plc murmur finds one.
     #[arg(
@@ -131,22 +132,28 @@ fn take(ctx: &Context, mut cli: Cli) -> Result<String, String> {
     let look = Look::of(ctx)?;
     cli.join_name()?;
     let mut note = match (&cli.edit, &cli.murmur) {
-        (Some(path), _) => Some(ctx.open(path)?),
+        (Some(Some(at)), _) => Some(open(ctx, at)?),
         (_, Some(Some(name))) => murmur(ctx, name)?,
         _ => None,
     };
-    if note.is_none() {
+    if note.is_none() && cli.edit.is_none() {
         ctx.check(&cli.shot())?;
     }
     if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
         return Err("needs a terminal; plc shot -i TEXT does not".into());
     }
     let mut bar = Bar::open(look).map_err(terminal)?;
+    if let Some(None) = cli.edit {
+        let page = Name::new(ctx, "note", Context::note).there();
+        note = Some(ctx.open(&existing(ctx, &ask(&mut bar, page)?)?)?);
+    }
     if let Some(None) = cli.note {
-        cli.note = Some(Some(ask(ctx, &mut bar, "note", Context::note)?));
+        let page = Name::new(ctx, "note", Context::note);
+        cli.note = Some(Some(ask(&mut bar, page)?));
     }
     if let Some(None) = cli.murmur {
-        let name = ask(ctx, &mut bar, "murmur", Context::murmur)?;
+        let page = Name::new(ctx, "murmur", Context::murmur);
+        let name = ask(&mut bar, page)?;
         note = murmur(ctx, &name)?;
         cli.murmur = Some(Some(name));
     }
@@ -157,18 +164,27 @@ fn take(ctx: &Context, mut cli: Cli) -> Result<String, String> {
 }
 
 /// Have the name of a note typed.
-fn ask(
-    ctx: &Context,
-    bar: &mut Bar,
-    of: &'static str,
-    find: Find,
-) -> Result<String, String> {
-    let mut page = Name { ctx, of, find, seen: Default::default() };
+fn ask(bar: &mut Bar, mut page: Name) -> Result<String, String> {
     let mut name = Input::default();
     if !typed(bar, &mut name, &mut page).map_err(terminal)? {
         return Err("cancelled".into());
     }
     Ok(name.text().trim().to_string())
+}
+
+/// Open the note `at` a path, or of that name: a word that is no note in
+/// the current directory.
+fn open(ctx: &Context, at: &Path) -> Result<Open, String> {
+    let name = at.to_str().filter(|name| !name.contains('/'));
+    let here = at.extension().is_some_and(|e| e == "md") && at.is_file();
+    match name.filter(|_| !here) {
+        Some(name) => ctx.open(&existing(ctx, name)?),
+        None => ctx.open(at),
+    }
+}
+
+fn existing(ctx: &Context, name: &str) -> Result<PathBuf, String> {
+    ctx.note(name)?.ok_or_else(|| page::no_note(name))
 }
 
 /// The murmur note `name`, opened, if there is one.
