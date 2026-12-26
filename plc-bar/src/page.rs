@@ -194,6 +194,8 @@ pub struct Name<'a> {
     find: Find,
     /// Whether there must be one.
     there: bool,
+    /// Whether one there is opened next.
+    opened: bool,
     seen: Seen,
 }
 
@@ -209,12 +211,18 @@ struct Seen {
 
 impl<'a> Name<'a> {
     pub fn new(ctx: &'a Context, of: &'static str, find: Find) -> Name<'a> {
-        Name { ctx, of, find, there: false, seen: Seen::default() }
+        let seen = Seen::default();
+        Name { ctx, of, find, there: false, opened: false, seen }
     }
 
     /// Refuse the name of no note.
     pub fn there(self) -> Name<'a> {
         Name { there: true, ..self }
+    }
+
+    /// Refuse the name of one that can't be opened.
+    pub fn opened(self) -> Name<'a> {
+        Name { opened: true, ..self }
     }
 }
 
@@ -268,6 +276,12 @@ impl Page for Name<'_> {
         }
         match (self.find)(self.ctx, name)? {
             None if self.there => Err(no_note(name)),
+            Some(path) if self.opened => {
+                // The details had the path, which would hide the reason.
+                let led = format!("{}: ", path.display());
+                let open = self.ctx.open(&path).map(|_| true);
+                open.map_err(|e| e.trim_start_matches(&led).to_string())
+            }
             _ => Ok(true),
         }
     }

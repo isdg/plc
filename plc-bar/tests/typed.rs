@@ -179,6 +179,21 @@ fn a_note_is_named_then_takes_the_shot() {
 }
 
 #[test]
+fn a_note_that_cannot_be_opened_is_named_again() {
+    let home = Home::new("typed-odd");
+    fs::write(home.0.join("palace/notes/odd.md"), "a\x07b\n").unwrap();
+    fs::write(home.0.join("palace/notes/idea.md"), "one\n").unwrap();
+    for flag in ["-e", "-m"] {
+        let steps = &[
+            ("name", "odd\r"),
+            ("  \u{1b}[38;5;11mholds control characters, open it in an editor", "\x15idea\r"),
+            ("editing", "\r"),
+        ];
+        assert_eq!(home.typed(&[flag], steps), "one\n");
+    }
+}
+
+#[test]
 fn an_empty_note_is_new() {
     let home = Home::new("typed-empty");
     let note = home.0.join("palace/notes/idea.md");

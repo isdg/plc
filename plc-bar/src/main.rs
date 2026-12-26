@@ -144,7 +144,7 @@ fn take(ctx: &Context, mut cli: Cli) -> Result<String, String> {
     }
     let mut bar = Bar::open(look).map_err(terminal)?;
     if let Some(None) = cli.edit {
-        let page = Name::new(ctx, "note", Context::find).there();
+        let page = Name::new(ctx, "note", Context::find).there().opened();
         note = Some(ctx.open(&existing(ctx, &ask(&mut bar, page)?)?)?);
     }
     if let Some(None) = cli.note {
@@ -152,7 +152,7 @@ fn take(ctx: &Context, mut cli: Cli) -> Result<String, String> {
         cli.note = Some(Some(ask(&mut bar, page)?));
     }
     if let Some(None) = cli.murmur {
-        let page = Name::new(ctx, "murmur", Context::murmur);
+        let page = Name::new(ctx, "murmur", Context::murmur).opened();
         let name = ask(&mut bar, page)?;
         note = murmur(ctx, &name)?;
         cli.murmur = Some(Some(name));
