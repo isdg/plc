@@ -37,6 +37,14 @@ impl Key {
 }
 
 impl Stage {
+    /// Which part of its [`line`] is the note's name.
+    pub fn name(self) -> Option<usize> {
+        match self {
+            Stage::Recording | Stage::Done => Some(1),
+            Stage::Opening | Stage::Transcribing => None,
+        }
+    }
+
     /// The keys that do something now.
     pub fn keys(self) -> &'static [&'static str] {
         match self {
@@ -97,6 +105,16 @@ mod tests {
         };
         let says: Vec<_> = parts.iter().map(says).collect();
         assert_eq!(says, ["● 1:14 ▁▅█", "daily", "voice"]);
+    }
+
+    #[test]
+    fn the_name_is_the_part_said_to_be() {
+        let into = ["idea", "voice"].map(String::from);
+        for stage in [Stage::Recording, Stage::Done] {
+            let parts = line(stage, 74, &[0.5], &into);
+            let name = &parts[stage.name().unwrap()];
+            assert_eq!(name[0].content(), "idea");
+        }
     }
 
     #[test]

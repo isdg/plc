@@ -248,6 +248,7 @@ impl Screen<'_> {
             text: settled,
             dim: if silent { "speak…" } else { tail },
             status: status::line(stage, self.seconds, levels, self.into),
+            name: stage.name(),
             keys: stage.keys(),
             ..View::default()
         };

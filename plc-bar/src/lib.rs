@@ -127,7 +127,7 @@ pub struct View<'a> {
     pub dim: &'a str,
     /// The parts of the status, set apart by spaces.
     pub status: Vec<Vec<Span>>,
-    /// Which part of the status is a name, to cut for the first key's sake.
+    /// Which part of the status is a name, cut before others are left out.
     pub name: Option<usize>,
     /// Shown dim after the status, as many as there is room for.
     pub keys: &'a [&'a str],
@@ -518,25 +518,28 @@ fn status(look: Look, view: &View, width: usize) -> Vec<Span> {
     line
 }
 
-/// The parts of the status, the name cut if that lets the first key fit.
+/// The parts of the status, the name cut if that lets the first key fit, or
+/// else as far as the parts need to fit themselves.
 fn squeezed(look: Look, view: &View, width: usize) -> Vec<Vec<Span>> {
     let mut parts = view.status.clone();
-    let Some(key) = view.keys.first() else { return parts };
+    let taken: usize = parts.iter().map(|p| width_of(p)).sum();
+    let between = BETWEEN.len() * parts.len().saturating_sub(1);
+    let line = look.indent().len() + taken + between;
     let (room, gap) = match look {
         Look::Claude => (width.min(LEAD + TEXT), 4),
         Look::Fx => (width, BETWEEN.len()),
     };
-    let taken: usize = parts.iter().map(|p| width_of(p)).sum();
-    let between = BETWEEN.len() * parts.len().saturating_sub(1);
-    let need = look.indent().len() + taken + between + gap + key.width();
-    let over = need.saturating_sub(room);
+    let key = view.keys.first().map(|key| gap + key.width());
     let name = view.name.and_then(|i| parts.get_mut(i));
     if let Some([name]) = name.map(|p| &mut p[..]) {
-        let kept = name.content().width().saturating_sub(over);
-        if over > 0 && kept >= NAME {
-            let shown = cut(name.content(), kept);
-            *name = StyledContent::new(*name.style(), shown);
-        }
+        let wide = name.content().width();
+        let least = NAME.min(wide);
+        let with_key =
+            key.and_then(|key| (wide + room).checked_sub(line + key));
+        let alone = (wide + width).saturating_sub(line);
+        let kept = with_key.filter(|&kept| kept >= least);
+        let kept = kept.unwrap_or(alone.max(least));
+        *name = StyledContent::new(*name.style(), cut(name.content(), kept));
     }
     parts
 }
@@ -752,6 +755,30 @@ mod tests {
         let line = plain(&lines(Look::Claude, &view, 90, 24).0).pop();
         let want = "  lease of fla…   1 stashed (ctrl-shift-s)  enter create";
         assert!(line.as_ref().unwrap().starts_with(want), "{line:?}");
+    }
+
+    #[test]
+    fn a_name_is_cut_before_a_part_is_left_out() {
+        let name = "lease of the flat in Paris with the landlord";
+        let status = ["murmur", name, "new", "1 stashed (ctrl-shift-s)"];
+        let status = status.map(|s| vec![s.to_string().dim()]).to_vec();
+        let shown = |look, width, keys| {
+            let status = status.clone();
+            let view = View { status, name: Some(1), keys, ..View::default() };
+            plain(&lines(look, &view, width, 24).0).pop().unwrap()
+        };
+        for look in [Look::Claude, Look::Fx] {
+            for keys in [&["enter create"][..], &[]] {
+                for width in [60, 70, 80] {
+                    let line = shown(look, width, keys);
+                    assert!(line.contains("murmur   lease of t"), "{line}");
+                    let rest = "…   new   1 stashed (ctrl-shift-s)";
+                    assert!(line.contains(rest), "{width}: {line}");
+                    assert!(line.width() <= width, "{width}: {line}");
+                }
+                assert!(shown(look, 120, keys).contains(name));
+            }
+        }
     }
 
     #[test]
