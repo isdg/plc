@@ -726,14 +726,18 @@ and in .plcrc, if you like, how the bar looks, in plc voice too:
   - A pasted text keeps its lines, and is not saved until Enter.
   - Esc leaves without saving, asked twice when there is text. Ctrl-C clears
     the text, and leaves when there is none.
-  - Ctrl-S puts the text aside, and brings it back when there is none, in
+  - Ctrl-R searches the text up and Ctrl-S down, as you type, and again
+    for the next match, around its ends. Enter stays there, Esc goes back.
+  - Ctrl-Shift-S puts the text aside, and brings it back when there is none, in
     this bar or a later one; with a text in both, they change places. The
     status line says when one waits. It is kept in ~/.plc/<vault>/bar, as
-    plain text, and goes to the note of the bar it is saved from.
+    plain text, and goes to the note of the bar it is saved from. Alt-S
+    does too, in a terminal that can't tell Ctrl-Shift-S from Ctrl-S; tmux
+    can with the two settings above.
   - A note there already is shown without its stamp and the tags on top,
     which are kept. Enter saves its text, and does nothing while there is
-    none; Esc asks twice only after a change, and Ctrl-S is off. To change
-    the last isg or todo note:
+    none; Esc asks twice only after a change, and Ctrl-Shift-S is off. To
+    change the last isg or todo note:
 
         > plc bar -e "$(plc isg)"
         > plc bar -e "$(plc todo)"

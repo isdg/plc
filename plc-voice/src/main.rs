@@ -245,6 +245,7 @@ impl Screen<'_> {
             status: status::line(stage, self.seconds, levels, self.into),
             keys: stage.keys(),
             cursor: None,
+            mark: None,
         };
         self.bar.draw(&view).map_err(terminal)
     }

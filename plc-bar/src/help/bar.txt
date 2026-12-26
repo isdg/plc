@@ -46,9 +46,13 @@ KEYS
     esc               Leave without saving; twice when there is text, or
                       in a note already there, a change.
     ctrl-c            Clear the text; leave when there is none.
-    ctrl-s            Stash the text, for this bar or a later one; with none
+    ctrl-shift-s      Stash the text, for this bar or a later one; with none
                       typed, bring it back. With both, they change places.
-                      Not in the text of a note there already.
+                      Not in the text of a note there already. alt-s does
+                      too, in a terminal that can't tell it from ctrl-s.
+    ctrl-r, ctrl-s    Search up or down for what you type next, around the
+                      ends of the text; again for the next match. enter
+                      stays there, esc goes back.
     ctrl-_, ctrl-/    Undo: a word typed, or any other edit, a cleared text
                       too.
     ctrl-y            Put back what ctrl-c, ctrl-w, ctrl-u, ctrl-k, alt-d or

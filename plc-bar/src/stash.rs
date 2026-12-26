@@ -113,11 +113,13 @@ mod tests {
         }
     }
 
-    /// The text after `typed` and the Ctrl `keys`, Ctrl-S on `stash`.
+    /// The text after `typed` and the Ctrl `keys`, an s being the stash's.
     fn after(stash: &Stash, typed: &str, keys: &str) -> String {
         let mut input = Input::default();
         input.on(&Event::Paste(typed.into()), 80);
         for c in keys.chars() {
+            // Ctrl-Shift-s, the stash.
+            let c = if c == 's' { 'S' } else { c };
             let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
             if input.on(&Event::Key(key), 80) == Some(Asked::Stash) {
                 stash.trade(&mut input).unwrap();

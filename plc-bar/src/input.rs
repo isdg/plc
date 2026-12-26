@@ -6,6 +6,7 @@ use crossterm::event::{
 use plc_plugin::wrap::columns;
 use unicode_segmentation::UnicodeSegmentation as _;
 
+use crate::search::Search;
 use crate::{place, wrap};
 
 #[derive(Default)]
@@ -18,6 +19,9 @@ pub struct Input {
     /// What the last keys killed, for yank.
     killed: String,
     step: Step,
+    search: Option<Search>,
+    /// What was searched for last.
+    sought: String,
 }
 
 /// What the last key did, which decides what the next one joins.
@@ -53,7 +57,8 @@ pub enum Asked {
 }
 
 /// The key's code, a Russian letter under Ctrl or Alt as the Latin one on
-/// the same key: shortcuts are where they are, whatever the layout.
+/// the same key: shortcuts are where they are, whatever the layout. Ctrl-[,
+/// -m and -i are the keys they were before terminals told them apart.
 pub fn latin(key: &KeyEvent) -> KeyCode {
     const RUSSIAN: &str = "йцукенгшщзфывапролдячсмитьХЪБЮ";
     const LATIN: &str = "qwertyuiopasdfghjklzxcvbnm{}<>";
@@ -63,10 +68,30 @@ pub fn latin(key: &KeyEvent) -> KeyCode {
             let mut pairs = RUSSIAN.chars().zip(LATIN.chars());
             let lower = c.to_lowercase().next().unwrap_or(c);
             let twin = pairs.find(|&(key, _)| key == c || key == lower);
-            KeyCode::Char(twin.map_or(lower, |(_, latin)| latin))
+            let ctrl = key.modifiers == KeyModifiers::CONTROL;
+            let latin = twin.map_or(lower, |(_, latin)| latin);
+            match latin {
+                '[' if ctrl => KeyCode::Esc,
+                'm' if ctrl => KeyCode::Enter,
+                'i' if ctrl => KeyCode::Tab,
+                _ => KeyCode::Char(latin),
+            }
         }
         code => code,
     }
+}
+
+/// Whether Shift is held: some terminals say so, others send the capital.
+fn is_shifted(key: &KeyEvent) -> bool {
+    key.modifiers.contains(KeyModifiers::SHIFT)
+        || matches!(key.code, KeyCode::Char(c) if c.is_uppercase())
+}
+
+/// `text` less what a terminal would act on.
+fn clean(text: &str) -> String {
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let text = text.replace('\t', "    ");
+    text.chars().filter(|&c| c == '\n' || !c.is_control()).collect()
 }
 
 impl Input {
@@ -84,11 +109,17 @@ impl Input {
         self.cursor
     }
 
+    /// The search open in it.
+    pub fn search(&self) -> Option<&Search> {
+        self.search.as_ref()
+    }
+
     /// Start over with `text`, its cursor at the end. Undo can't go back
     /// past it: the text there may by now be elsewhere.
     pub fn replace(&mut self, text: &str) {
         let killed = std::mem::take(&mut self.killed);
-        *self = Input { killed, ..Input::default() };
+        let sought = std::mem::take(&mut self.sought);
+        *self = Input { killed, sought, ..Input::default() };
         self.insert(text);
     }
 
@@ -107,7 +138,13 @@ impl Input {
         let asked = match event {
             Event::Paste(text) => {
                 self.step = Step::Other;
-                self.insert(text);
+                match &mut self.search {
+                    Some(search) => {
+                        search.add(&self.text, &clean(text));
+                        self.cursor = search.at();
+                    }
+                    None => self.insert(text),
+                }
                 None
             }
             Event::Key(key) if key.kind != KeyEventKind::Release => {
@@ -129,7 +166,13 @@ impl Input {
         let alt = has(KeyModifiers::ALT);
         let by_word = ctrl || alt;
         let was = std::mem::take(&mut self.step);
+        if self.search_key(key) {
+            return None;
+        }
         match latin(key) {
+            KeyCode::Char('s') if alt || (ctrl && is_shifted(key)) => {
+                return Some(Asked::Stash);
+            }
             KeyCode::Enter if alt || has(KeyModifiers::SHIFT) => {
                 self.insert("\n");
             }
@@ -173,6 +216,59 @@ impl Input {
         None
     }
 
+    /// Take `key` in the search, if one is open; false when it is for the
+    /// text, which closes the search.
+    fn search_key(&mut self, key: &KeyEvent) -> bool {
+        let Some(mut search) = self.search.take() else { return false };
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let none = key.modifiers.is_empty();
+        let (text, last) = (&self.text, &self.sought);
+        let open = match latin(key) {
+            KeyCode::Char(c) if !ctrl && !alt => {
+                search.add(text, c.encode_utf8(&mut [0; 4]));
+                true
+            }
+            KeyCode::Char('r') if ctrl => {
+                search.again(text, true, last);
+                true
+            }
+            KeyCode::Char('s') if ctrl && !is_shifted(key) => {
+                search.again(text, false, last);
+                true
+            }
+            KeyCode::Char('h') if ctrl => {
+                search.back();
+                true
+            }
+            KeyCode::Backspace if none => {
+                search.back();
+                true
+            }
+            _ => false,
+        };
+        if open {
+            self.cursor = search.at();
+            self.search = Some(search);
+            return true;
+        }
+        if !search.query().is_empty() {
+            self.sought = search.query().to_string();
+        }
+        match latin(key) {
+            KeyCode::Enter => !alt && !is_shifted(key),
+            KeyCode::Esc => {
+                self.cursor = search.origin();
+                true
+            }
+            KeyCode::Char('c' | 'g') if ctrl => {
+                self.cursor = search.origin();
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// The keys a shell edits its line with.
     fn ctrl(&mut self, c: char, width: usize, was: Step) -> Option<Asked> {
         match c {
@@ -182,7 +278,8 @@ impl Input {
                 self.cursor = 0;
             }
             'd' => self.cut_to(self.right()),
-            's' => return Some(Asked::Stash),
+            'r' => self.search = Some(Search::new(self.cursor, true)),
+            's' => self.search = Some(Search::new(self.cursor, false)),
             'l' => return Some(Asked::Clear),
             'j' => self.insert("\n"),
             'a' => self.cursor = self.line_start(),
@@ -210,13 +307,7 @@ impl Input {
 
     /// Put `text` at the cursor, less what a terminal would act on.
     fn insert(&mut self, text: &str) {
-        let text = text.replace("\r\n", "\n").replace('\r', "\n");
-        let text = text.replace('\t', "    ");
-        let text: String = text
-            .chars()
-            .filter(|&c| c == '\n' || !c.is_control())
-            .collect();
-        self.put(&text);
+        self.put(&clean(text));
     }
 
     fn put(&mut self, text: &str) {
@@ -527,8 +618,18 @@ mod tests {
         // Ctrl-C empties the text before it asks to leave.
         assert_eq!(on(KeyCode::Char('c'), CTRL), None);
         assert_eq!(on(KeyCode::Char('c'), CTRL), Some(Asked::Cancel));
-        assert_eq!(on(KeyCode::Char('s'), CTRL), Some(Asked::Stash));
-        assert_eq!(on(KeyCode::Char('ы'), CTRL), Some(Asked::Stash));
+        // As tmux, Ghostty and any terminal send it, on either layout.
+        for (c, mods) in [
+            ('s', CTRL | SHIFT),
+            ('S', CTRL),
+            ('Ы', CTRL),
+            ('s', ALT),
+            ('ы', ALT),
+        ] {
+            assert_eq!(on(KeyCode::Char(c), mods), Some(Asked::Stash));
+        }
+        assert_eq!(on(KeyCode::Char('['), CTRL), Some(Asked::Cancel));
+        assert_eq!(on(KeyCode::Char('m'), CTRL), Some(Asked::Enter));
         assert_eq!(on(KeyCode::Char('l'), CTRL), Some(Asked::Clear));
         assert_eq!((input.text(), input.cursor()), ("", 0));
     }
@@ -559,6 +660,98 @@ mod tests {
             input.go_to_row(row, 8);
             assert_eq!(input.cursor(), want, "{row}");
         }
+    }
+
+    /// `^x` is Ctrl-x, `<` Backspace, `$` Enter and `!` Esc.
+    fn keys(typed: &str) -> Vec<(KeyCode, KeyModifiers)> {
+        let mut typed = typed.chars();
+        let mut keys = Vec::new();
+        while let Some(c) = typed.next() {
+            keys.push(match c {
+                '^' => (KeyCode::Char(typed.next().unwrap()), CTRL),
+                '<' => (KeyCode::Backspace, NONE),
+                '$' => (KeyCode::Enter, NONE),
+                '!' => (KeyCode::Esc, NONE),
+                c => (KeyCode::Char(c), NONE),
+            });
+        }
+        keys
+    }
+
+    #[test]
+    fn a_search_moves_as_it_is_typed() {
+        for (text, typed, want) in [
+            ("ab ac ad|", "^ra", "ab ac |ad"),
+            ("ab ac ad|", "^rac", "ab |ac ad"),
+            ("ab ac ad|", "^ra^r", "ab |ac ad"),
+            ("|ab ac ad", "^sa", "a|b ac ad"),
+            ("|ab ac ad", "^sac", "ab ac| ad"),
+            ("|ab ac ad", "^sa^s", "ab a|c ad"),
+            // Around the ends, at once.
+            ("ab ac ad|", "^ra^r^r^r", "ab ac |ad"),
+            ("ab ac ad|", "^sa", "a|b ac ad"),
+            ("|ab ac", "^ra", "ab |ac"),
+            // The other way.
+            ("ab ac ad|", "^ra^r^s", "ab ac a|d"),
+            ("|ab ac ad", "^sa^s^r", "|ab ac ad"),
+            ("aaa|", "^raa^r", "|aaa"),
+            // Backspace takes back a key, not only a letter.
+            ("ab ac ad|", "^rac<", "ab ac |ad"),
+            ("ab ac ad|", "^ra^r<", "ab ac |ad"),
+            ("ab ac|", "^ra<<<", "ab ac|"),
+            ("ab ac|", "^ra^h", "ab ac|"),
+            // No match: the last one stays.
+            ("ab ac ad|", "^racx", "ab |ac ad"),
+            ("ab ac ad|", "^racx^r", "ab |ac ad"),
+            ("ab|", "^r^r^s", "ab|"),
+            ("|", "^ra", "|"),
+            // Enter stays, Esc, Ctrl-c and Ctrl-g go back.
+            ("ab ac|", "^rab$x", "x|ab ac"),
+            ("ab ac|", "^rab!x", "ab acx|"),
+            ("ab ac|", "^rab^cx", "ab acx|"),
+            ("ab ac|", "^rabx^gx", "ab acx|"),
+            // Any other key closes it and acts.
+            ("ab ac|", "^rac^k", "ab |"),
+            ("ab ac|", "^rab^fx", "ax|b ac"),
+            // The last search again.
+            ("ab ac ad|", "^ra$^r^r", "ab |ac ad"),
+            ("ab ac ad|", "^rac!^r^r", "ab |ac ad"),
+            // A capital counts, a small letter is either.
+            ("Ab ab|", "^rab^r", "|Ab ab"),
+            ("Ab ab|", "^rAb", "|Ab ab"),
+            ("Анна анна|", "^rанна^r", "|Анна анна"),
+            ("Анна да|", "^кан^к", "|Анна да"),
+            // Not half of a grapheme.
+            ("e e\u{301}|", "^re", "|e e\u{301}"),
+        ] {
+            assert_eq!(after(text, &keys(typed)), want, "{text} {typed}");
+        }
+    }
+
+    #[test]
+    fn a_search_says_how_it_goes() {
+        let mut input = Input::holding("one two");
+        let mut says = |typed: &str| {
+            for (code, mods) in keys(typed) {
+                input.on(&Event::Key(KeyEvent::new(code, mods)), 80);
+            }
+            input.search().map(|s| (s.label(), s.found()))
+        };
+        let label = |text: &str, found| Some((text.to_string(), found));
+        assert_eq!(says("^r"), label("search up: ", None));
+        assert_eq!(says("o"), label("search up: o", Some(6..7)));
+        assert_eq!(says("^s"), label("search down: o", Some(0..1)));
+        let missed = "search down, no match: ox";
+        assert_eq!(says("x"), label(missed, Some(0..1)));
+        assert_eq!(says("$"), None);
+    }
+
+    #[test]
+    fn a_paste_in_a_search_is_searched_for() {
+        let mut input = Input::holding("one two");
+        input.on(&Event::Key(KeyEvent::new(KeyCode::Char('r'), CTRL)), 80);
+        input.on(&Event::Paste("one".into()), 80);
+        assert_eq!((input.text(), input.cursor()), ("one two", 0));
     }
 
     #[test]

@@ -3,9 +3,11 @@
 //! returns.
 
 pub mod input;
+pub mod search;
 
 use std::io::{self, IsTerminal as _, Write};
 use std::ops::Range;
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 pub use crossterm::event;
@@ -34,6 +36,9 @@ const TEXT: usize = plc_plugin::wrap::WIDTH;
 /// Has xterm, and tmux, which knows no keyboard flags, tell Shift-Enter from
 /// Enter; and the way back.
 const OTHER_KEYS: Print<&str> = Print("\x1b[>4;1m");
+/// Has tmux tell Ctrl-Shift-s from Ctrl-s too, but send every Ctrl key as an
+/// escape: one crossterm reads only in tmux's csi-u format.
+const ALL_OTHER_KEYS: Print<&str> = Print("\x1b[>4;2m");
 const NO_OTHER_KEYS: Print<&str> = Print("\x1b[>4m");
 
 /// A row and a column.
@@ -97,6 +102,8 @@ pub struct View<'a> {
     pub text: &'a str,
     /// Where in `text` the cursor is, in bytes; hidden when there is none.
     pub cursor: Option<usize>,
+    /// What of `text` to show in reverse, in bytes: a match.
+    pub mark: Option<Range<usize>>,
     /// Shown dim after `text`: a guess, or what to do when there is none.
     pub dim: &'a str,
     /// The parts of the status, which the style sets apart.
@@ -137,7 +144,7 @@ impl Bar {
                 cursor::Hide,
                 EnableBracketedPaste,
                 PushKeyboardEnhancementFlags(flags),
-                OTHER_KEYS
+                other_keys()
             )?;
         }
         Ok(bar)
@@ -238,6 +245,21 @@ impl Drop for Bar {
     }
 }
 
+fn other_keys() -> Print<&'static str> {
+    if std::env::var_os("TMUX").is_none() {
+        return OTHER_KEYS;
+    }
+    let format = Command::new("tmux")
+        .args(["show-options", "-sv", "extended-keys-format"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output();
+    match format {
+        Ok(out) if out.stdout.trim_ascii() == b"csi-u" => ALL_OTHER_KEYS,
+        _ => OTHER_KEYS,
+    }
+}
+
 fn cells(n: usize) -> u16 {
     u16::try_from(n).unwrap_or(u16::MAX)
 }
@@ -292,7 +314,15 @@ fn lines(
         };
         let dim = view.text.len().saturating_sub(row.start).min(shown.len());
         let (plain, guess) = shown.split_at(dim);
-        line.push(plain.replace('\t', TAB).stylize());
+        let within = |at: usize| at.saturating_sub(row.start).min(dim);
+        let mark = view.mark.clone().unwrap_or_default();
+        let (from, to) = (within(mark.start), within(mark.end));
+        let piece = |of: Range<usize>| plain[of].replace('\t', TAB);
+        line.push(piece(0..from).stylize());
+        if from < to {
+            line.push(piece(from..to).reverse());
+        }
+        line.push(piece(to..dim).stylize());
         line.push(guess.replace('\t', TAB).dim());
         lines.push(line);
     }
@@ -419,7 +449,7 @@ mod tests {
         let time = vec!["●".to_string().red(), " 1:14".to_string().dim()];
         let status = vec![time, vec!["daily".to_string().dim()]];
         let keys = &["enter save", "esc cancel"];
-        View { text, dim, status, keys, cursor: None }
+        View { text, dim, status, keys, ..View::default() }
     }
 
     fn lines(
@@ -566,7 +596,7 @@ mod tests {
             plain(&lines(Look::Claude, &view, 120, 24).0).pop().unwrap()
         };
         assert!(shown("daily").ends_with("line · esc cancel"));
-        let stashed = shown("daily · 1 stashed (ctrl-s)");
+        let stashed = shown("daily · 1 stashed (ctrl-shift-s)");
         assert!(stashed.ends_with("enter save · shift-enter line"));
         assert_eq!(stashed.width(), 66);
     }
@@ -598,6 +628,23 @@ mod tests {
         assert_eq!(rows(10, 2), 4..7);
         // One left past the end by a text cut short comes back to it.
         assert_eq!(rows(14, 7), 5..8);
+    }
+
+    #[test]
+    fn a_match_is_in_reverse_on_each_of_its_rows() {
+        let shown = |mark| {
+            let view = View { text: "one two", mark, ..View::default() };
+            let lines = lines(Look::Fx, &view, 6, 24).0;
+            let marked =
+                |s: &&Span| s.style().attributes.has(Attribute::Reverse);
+            let marked: Vec<_> =
+                lines.iter().flatten().filter(marked).cloned().collect();
+            (plain(&lines)[2..4].join("|"), plain(&[marked]).concat())
+        };
+        let text = "┃ one |┃ two".to_string();
+        assert_eq!(shown(Some(1..5)), (text.clone(), "ne t".into()));
+        assert_eq!(shown(Some(4..7)), (text.clone(), "two".into()));
+        assert_eq!(shown(None), (text, String::new()));
     }
 
     #[test]

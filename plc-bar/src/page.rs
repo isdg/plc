@@ -4,7 +4,8 @@ use std::io;
 use std::time::Duration;
 
 use plc_bar::event::{Event, KeyCode, KeyEventKind};
-use plc_bar::input::{Asked, Input, Spot};
+use plc_bar::input::{latin, Asked, Input, Spot};
+use plc_bar::search::Search;
 use plc_bar::style::Stylize as _;
 use plc_bar::{Bar, Span, View};
 use plc_plugin::{wrap, Context, Open, Shot};
@@ -12,7 +13,8 @@ use plc_plugin::{wrap, Context, Open, Shot};
 use crate::stash::Stash;
 use crate::Cli;
 
-const STASHED: &str = " · 1 stashed (ctrl-s)";
+const STASHED: &str = " · 1 stashed (ctrl-shift-s)";
+const SEARCHING: &[&str] = &["enter stay", "esc back"];
 /// How long to wait for a key; the bar only changes on one.
 const WAIT: Duration = Duration::from_secs(3600);
 
@@ -93,14 +95,16 @@ fn show<P: Page>(
     page: &P,
     alert: Option<String>,
 ) -> io::Result<()> {
-    let keys: &[&str] = if alert.is_some() { &[] } else { P::KEYS };
-    let status = match alert {
-        Some(alert) => vec![alert.yellow()],
-        None => page.status(),
+    let search = input.search();
+    let (status, keys) = match (alert, search) {
+        (Some(alert), _) => (vec![alert.yellow()], &[][..]),
+        (_, Some(search)) => (vec![search.label().dim()], SEARCHING),
+        _ => (page.status(), P::KEYS),
     };
     bar.draw(&View {
         text: input.text(),
         cursor: Some(input.cursor()),
+        mark: search.and_then(Search::found),
         status: vec![status],
         keys,
         ..View::default()
@@ -196,5 +200,5 @@ impl Page for Edit {
 
 fn is_tab(event: &Event) -> bool {
     matches!(event, Event::Key(key)
-        if key.code == KeyCode::Tab && key.kind == KeyEventKind::Press)
+        if latin(key) == KeyCode::Tab && key.kind == KeyEventKind::Press)
 }
