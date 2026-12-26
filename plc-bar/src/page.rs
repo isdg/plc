@@ -31,6 +31,11 @@ pub trait Page {
         &["enter save", "shift-enter line", "esc cancel"]
     }
 
+    /// Which part of the status is the note's name.
+    fn name(&self) -> Option<usize> {
+        None
+    }
+
     /// What there is to say of the note, under the status.
     fn details(&self) -> &[String] {
         &[]
@@ -110,6 +115,7 @@ fn show<P: Page>(
     alert: Option<String>,
 ) -> io::Result<()> {
     let search = input.search();
+    let name = page.name().filter(|_| alert.is_none() && search.is_none());
     let (status, keys, details) = match (alert, search) {
         (Some(alert), _) => {
             (vec![vec![alert.yellow()]], &[][..], &[][..])
@@ -124,6 +130,7 @@ fn show<P: Page>(
         cursor: Some(input.cursor()),
         mark: search.and_then(Search::found),
         status,
+        name,
         keys,
         details,
         ..View::default()
@@ -174,6 +181,11 @@ impl Page for NewShot<'_> {
             To::There(details) => details,
             To::Dated | To::New => &[],
         }
+    }
+
+    fn name(&self) -> Option<usize> {
+        let after_murmur = usize::from(self.cli.murmur.is_some());
+        self.cli.is_named().then_some(after_murmur)
     }
 
     fn tab(&mut self) {
@@ -305,6 +317,10 @@ impl Page for Edit {
 
     fn details(&self) -> &[String] {
         &self.details
+    }
+
+    fn name(&self) -> Option<usize> {
+        Some(0)
     }
 
     fn is_dirty(&self, text: &str) -> bool {

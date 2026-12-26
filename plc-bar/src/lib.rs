@@ -127,6 +127,8 @@ pub struct View<'a> {
     pub dim: &'a str,
     /// The parts of the status, set apart by spaces.
     pub status: Vec<Vec<Span>>,
+    /// Which part of the status is a name, to cut for the first key's sake.
+    pub name: Option<usize>,
     /// Shown dim after the status, as many as there is room for.
     pub keys: &'a [&'a str],
     /// The parts of a dim line under the status, which a low terminal has
@@ -516,7 +518,7 @@ fn status(look: Look, view: &View, width: usize) -> Vec<Span> {
     line
 }
 
-/// The parts of the status, the widest cut if the first key would not fit.
+/// The parts of the status, the name cut if that lets the first key fit.
 fn squeezed(look: Look, view: &View, width: usize) -> Vec<Vec<Span>> {
     let mut parts = view.status.clone();
     let Some(key) = view.keys.first() else { return parts };
@@ -528,11 +530,13 @@ fn squeezed(look: Look, view: &View, width: usize) -> Vec<Vec<Span>> {
     let between = BETWEEN.len() * parts.len().saturating_sub(1);
     let need = look.indent().len() + taken + between + gap + key.width();
     let over = need.saturating_sub(room);
-    let widest = parts.iter_mut().max_by_key(|p| width_of(p));
-    if let Some([name]) = widest.map(|p| &mut p[..]) {
-        let wide = name.content().width();
-        let kept = wide.saturating_sub(over).max(NAME.min(wide));
-        *name = StyledContent::new(*name.style(), cut(name.content(), kept));
+    let name = view.name.and_then(|i| parts.get_mut(i));
+    if let Some([name]) = name.map(|p| &mut p[..]) {
+        let kept = name.content().width().saturating_sub(over);
+        if over > 0 && kept >= NAME {
+            let shown = cut(name.content(), kept);
+            *name = StyledContent::new(*name.style(), shown);
+        }
     }
     parts
 }
@@ -711,7 +715,8 @@ mod tests {
         for look in [Look::Claude, Look::Fx] {
             for width in [48, 60, 80, 200] {
                 let status = status.clone();
-                let view = View { status, keys, ..View::default() };
+                let view =
+                    View { status, name: Some(0), keys, ..View::default() };
                 let shown = plain(&lines(look, &view, width, 24).0);
                 let shown = shown.last().unwrap();
                 assert!(shown.width() <= width, "{shown}");
@@ -721,6 +726,32 @@ mod tests {
                 assert_eq!(shown.contains(name), whole, "{shown}");
             }
         }
+    }
+
+    #[test]
+    fn only_a_name_is_cut_and_only_for_a_key() {
+        let shown = |name: &str, i| {
+            let stashed = "1 stashed (ctrl-shift-s)";
+            let status = [name, "call", "new", stashed];
+            let status = status.map(|s| vec![s.to_string().dim()]).to_vec();
+            let keys = &["enter create"];
+            let view = View { status, name: i, keys, ..View::default() };
+            plain(&lines(Look::Claude, &view, 90, 24).0).pop().unwrap()
+        };
+        let rest = "   call   new   1 stashed (ctrl-shift-s)";
+        for name in ["lease of the flat", "a long name for the flat"] {
+            for i in [None, Some(0)] {
+                assert_eq!(shown(name, i), format!("  {name}{rest}"));
+            }
+        }
+        let stashed = "1 stashed (ctrl-shift-s)".to_string().dim();
+        let name = "lease of flat, Paris 1".to_string().dim();
+        let status = vec![vec![name], vec![stashed]];
+        let keys = &["enter create or append"];
+        let view = View { status, name: Some(0), keys, ..View::default() };
+        let line = plain(&lines(Look::Claude, &view, 90, 24).0).pop();
+        let want = "  lease of fla…   1 stashed (ctrl-shift-s)  enter create";
+        assert!(line.as_ref().unwrap().starts_with(want), "{line:?}");
     }
 
     #[test]
