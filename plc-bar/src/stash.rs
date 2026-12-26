@@ -1,4 +1,4 @@
-//! The one text put aside with Ctrl-S, for this bar or a later one.
+//! The one text put aside with Ctrl-Shift-S, for this bar or a later one.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write as _};
