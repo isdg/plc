@@ -5,10 +5,14 @@
 pub mod input;
 pub mod search;
 
+use std::fs::File;
 use std::io::{self, IsTerminal as _, Write};
+use std::os::fd::{AsFd as _, OwnedFd};
 use std::ops::Range;
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::thread;
+use std::time::{Duration, Instant};
 
 pub use crossterm::event;
 pub use crossterm::style;
@@ -21,6 +25,7 @@ use crossterm::style::{Print, StyledContent, Stylize as _};
 use crossterm::{cursor, execute, queue, terminal};
 use plc_plugin::wrap::{columns, TAB};
 use plc_plugin::Context;
+use rustix::event::{PollFd, PollFlags, Timespec};
 use unicode_segmentation::UnicodeSegmentation as _;
 use unicode_width::UnicodeWidthStr as _;
 
@@ -28,6 +33,8 @@ use unicode_width::UnicodeWidthStr as _;
 const VERSION: &str = concat!(" v", env!("CARGO_PKG_VERSION"));
 /// The terminal rows under which the version would crowd out the text.
 const SHORT: usize = 10;
+/// The longest wait for a key at once: a resize is seen after it at most.
+const SLICE: Duration = Duration::from_millis(250);
 /// The width of what leads each row of the text, in either style.
 const LEAD: usize = 2;
 /// What sets apart the parts of a line under the text.
@@ -127,6 +134,7 @@ pub struct View<'a> {
 
 /// The terminal in raw mode, until dropped; what was drawn last stays.
 pub struct Bar {
+    keys: Keys,
     look: Look,
     shown: bool,
     drawn: Drawn,
@@ -144,9 +152,10 @@ struct Drawn {
 
 impl Bar {
     pub fn open(look: Look) -> io::Result<Bar> {
+        let keys = Keys::open()?;
         terminal::enable_raw_mode()?;
         let shown = io::stderr().is_terminal();
-        let bar = Bar { look, shown, drawn: Drawn::default() };
+        let bar = Bar { keys, look, shown, drawn: Drawn::default() };
         if shown {
             // Shift-Enter is plain Enter without the keyboard flags, and
             // Alt-< would be Alt-Shift-comma without the alternate keys.
@@ -226,12 +235,21 @@ impl Bar {
         Ok(())
     }
 
-    /// The next key, paste or resize, if one comes within `wait`.
+    /// The next key, paste or resize, if one comes within `wait`. A closed
+    /// terminal is an error.
     pub fn event(&self, wait: Duration) -> io::Result<Option<event::Event>> {
-        if !event::poll(wait)? {
-            return Ok(None);
+        let from = Instant::now();
+        loop {
+            // Before the wait: it may hold keys read with the last one.
+            if let Some(event) = self.keys.next()? {
+                return Ok(Some(event));
+            }
+            let left = wait.saturating_sub(from.elapsed());
+            if left.is_zero() {
+                return Ok(None);
+            }
+            until_typed(&self.keys.tty, left.min(SLICE))?;
         }
-        event::read().map(Some)
     }
 }
 
@@ -256,6 +274,73 @@ impl Drop for Bar {
         }
         let _ = terminal::disable_raw_mode();
     }
+}
+
+/// crossterm's events, read on a thread of their own: it reads a closed
+/// terminal forever, and only that thread is then stuck.
+struct Keys {
+    tty: OwnedFd,
+    ask: Sender<()>,
+    told: Receiver<io::Result<Option<event::Event>>>,
+}
+
+impl Keys {
+    fn open() -> io::Result<Keys> {
+        let (ask, asked) = channel();
+        let (tell, told) = channel();
+        thread::Builder::new().spawn(move || {
+            for () in asked {
+                let ready = event::poll(Duration::ZERO);
+                let event = ready.and_then(|ready| {
+                    ready.then(event::read).transpose()
+                });
+                if tell.send(event).is_err() {
+                    break;
+                }
+            }
+        })?;
+        Ok(Keys { tty: tty()?, ask, told })
+    }
+
+    /// The next event, if there is one now.
+    fn next(&self) -> io::Result<Option<event::Event>> {
+        until_typed(&self.tty, Duration::ZERO)?;
+        self.ask.send(()).map_err(io::Error::other)?;
+        loop {
+            match self.told.recv_timeout(SLICE) {
+                Err(RecvTimeoutError::Timeout) => {
+                    until_typed(&self.tty, Duration::ZERO)?;
+                }
+                told => return told.map_err(io::Error::other)?,
+            }
+        }
+    }
+}
+
+/// What crossterm reads keys from.
+fn tty() -> io::Result<OwnedFd> {
+    let stdin = io::stdin();
+    if stdin.is_terminal() {
+        return stdin.as_fd().try_clone_to_owned();
+    }
+    let tty = File::options().read(true).write(true).open("/dev/tty")?;
+    Ok(tty.into())
+}
+
+/// Wait for something typed in `tty`, or a signal, for `wait` at most.
+fn until_typed(tty: &OwnedFd, wait: Duration) -> io::Result<()> {
+    let mut fds = [PollFd::new(tty, PollFlags::IN)];
+    let wait = Timespec::try_from(wait).map_err(io::Error::other)?;
+    match rustix::event::poll(&mut fds, Some(&wait)) {
+        Err(rustix::io::Errno::INTR) => return Ok(()),
+        polled => polled?,
+    };
+    // NVAL is a terminal macOS revoked, as its session ended.
+    let gone = PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL;
+    if fds[0].revents().intersects(gone) {
+        return Err(io::Error::other("closed"));
+    }
+    Ok(())
 }
 
 fn other_keys() -> Print<&'static str> {

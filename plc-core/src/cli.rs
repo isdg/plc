@@ -10,7 +10,8 @@ pub fn finish(result: Result<String, String>) -> ExitCode {
         Ok(out) if out.is_empty() => return ExitCode::SUCCESS,
         Ok(out) => out,
         Err(e) => {
-            eprintln!("{e}");
+            // A closed terminal takes no error, and is no reason to panic.
+            let _ = writeln!(io::stderr(), "{e}");
             return ExitCode::from(1);
         }
     };

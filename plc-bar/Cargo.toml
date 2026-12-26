@@ -16,6 +16,7 @@ doc = false
 plc-plugin.workspace = true
 clap.workspace = true
 crossterm = "0.29"
+rustix = { version = "1", features = ["event"] }
 unicode-segmentation = "1"
 unicode-width.workspace = true
 

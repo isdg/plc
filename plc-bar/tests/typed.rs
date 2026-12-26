@@ -8,8 +8,9 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use rustix::io::{fcntl_setfd, FdFlags};
 use rustix::pty::{grantpt, openpt, ptsname, unlockpt, OpenptFlags};
 use rustix::termios::{tcsetwinsize, Winsize};
 
@@ -28,17 +29,23 @@ impl Home {
         Home(dir)
     }
 
-    /// Run the bar, typing each step's keys once its text is on screen, and
-    /// return the text of the note it prints.
-    fn typed(&self, args: &[&str], steps: &[(&str, &str)]) -> String {
-        let (mut keys, tty) = terminal();
+    fn bar(&self, args: &[&str], tty: OwnedFd) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_plc-bar"));
         cmd.args(args).env("HOME", &self.0).env("TERM", "xterm-256color");
         for var in ["PALACE_DIR", "PLC_HOME", plc_plugin::API_ENV] {
             cmd.env_remove(var);
         }
         cmd.stdin(tty.try_clone().unwrap()).stderr(tty);
-        let child = cmd.stdout(Stdio::piped()).spawn().unwrap();
+        cmd.stdout(Stdio::piped());
+        cmd
+    }
+
+    /// Run the bar, typing each step's keys once its text is on screen, and
+    /// return the text of the note it prints.
+    fn typed(&self, args: &[&str], steps: &[(&str, &str)]) -> String {
+        let (mut keys, tty) = terminal();
+        let mut cmd = self.bar(args, tty);
+        let child = cmd.spawn().unwrap();
         drop(cmd);
 
         let screen = read(keys.try_clone().unwrap());
@@ -70,6 +77,8 @@ impl Drop for Home {
 /// Both ends of a terminal: the one the keys go in, and the bar's.
 fn terminal() -> (File, OwnedFd) {
     let ours = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
+    // Held by the bar too, it would never close.
+    fcntl_setfd(&ours, FdFlags::CLOEXEC).unwrap();
     grantpt(&ours).unwrap();
     unlockpt(&ours).unwrap();
     let path = ptsname(&ours, Vec::new()).unwrap();
@@ -104,6 +113,48 @@ fn read(mut tty: File) -> Receiver<String> {
         }
     });
     screen
+}
+
+#[test]
+fn a_closed_terminal_ends_the_bar() {
+    let home = Home::new("typed-closed");
+    let (mut keys, tty) = terminal();
+    let mut cmd = home.bar(&[], tty);
+    let mut child = cmd.spawn().unwrap();
+    drop(cmd);
+    let mut shown: Vec<u8> = Vec::new();
+    while !shown.windows(5).any(|w| w == b"daily") {
+        let mut buf = [0; 4096];
+        let n = keys.read(&mut buf).unwrap();
+        shown.extend(&buf[..n]);
+        if buf[..n].windows(3).any(|w| w == b"\x1b[c") {
+            keys.write_all(b"\x1b[?62c").unwrap();
+        }
+    }
+    drop(keys);
+    let from = Instant::now();
+    let ended = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break Some(status);
+        }
+        if from.elapsed() > WAIT {
+            child.kill().unwrap();
+            break None;
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(ended.and_then(|status| status.code()), Some(1));
+}
+
+#[test]
+fn keys_typed_at_once_do_not_wait_for_each_other() {
+    let home = Home::new("typed-burst");
+    let from = Instant::now();
+    let burst = format!("{}\r", "ab ".repeat(40));
+    let note = home.typed(&[], &[("daily", &burst)]);
+    assert!(note.contains("ab ab ab"), "{note}");
+    // 120 keys, a quarter of a second each, would take 30.
+    assert!(from.elapsed() < Duration::from_secs(10));
 }
 
 #[test]
