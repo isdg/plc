@@ -222,7 +222,6 @@ impl Input {
         let Some(mut search) = self.search.take() else { return false };
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
-        let none = key.modifiers.is_empty();
         let (text, last) = (&self.text, &self.sought);
         let open = match latin(key) {
             KeyCode::Char(c) if !ctrl && !alt => {
@@ -241,7 +240,7 @@ impl Input {
                 search.back();
                 true
             }
-            KeyCode::Backspace if none => {
+            KeyCode::Backspace if !ctrl && !alt => {
                 search.back();
                 true
             }
@@ -744,6 +743,17 @@ mod tests {
         let missed = "search down, no match: ox";
         assert_eq!(says("x"), label(missed, Some(0..1)));
         assert_eq!(says("$"), None);
+    }
+
+    #[test]
+    fn shift_held_after_a_capital_keeps_the_search() {
+        let typed = [
+            (KeyCode::Char('r'), CTRL),
+            (KeyCode::Char('A'), SHIFT),
+            (KeyCode::Backspace, SHIFT),
+            (KeyCode::Char('b'), NONE),
+        ];
+        assert_eq!(after("ab Ac|", &typed), "a|b Ac");
     }
 
     #[test]
