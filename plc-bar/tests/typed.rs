@@ -111,7 +111,7 @@ fn a_note_is_named_then_takes_the_shot() {
         &[
             ("note name", "a/b\r"),
             ("path separator", "\x15idea\r"),
-            ("idea · call", "ring Anna\r"),
+            ("enter save", "ring Anna\r"),
         ],
     );
     let end = note.split("call 20").nth(1).unwrap();
@@ -119,7 +119,7 @@ fn a_note_is_named_then_takes_the_shot() {
     assert!(home.0.join("palace/notes/triage/idea.md").is_file());
 
     let after = &["-n", "-x", "call", "idea"];
-    let again = home.typed(after, &[("idea · call", "twice\r")]);
+    let again = home.typed(after, &[("enter save", "twice\r")]);
     assert!(again.starts_with(&note) && again.ends_with("twice\n"), "{again}");
 }
 
@@ -127,8 +127,8 @@ fn a_note_is_named_then_takes_the_shot() {
 fn a_murmur_is_named_then_written_then_changed() {
     let home = Home::new("typed-murmur");
     let name = ("murmur name", "rain\r");
-    let new = home.typed(&["-m"], &[name, ("murmur · rain", "It rai\r")]);
+    let new = home.typed(&["-m"], &[name, ("enter save", "It rai\r")]);
     assert!(new.ends_with("It rai\n"), "{new}");
-    let changed = home.typed(&["-m"], &[name, ("rain · editing", "ns.\r")]);
+    let changed = home.typed(&["-m"], &[name, ("editing", "ns.\r")]);
     assert_eq!(changed, new.replace("It rai\n", "It rains.\n"));
 }

@@ -13,7 +13,7 @@ use plc_plugin::{wrap, Context, Open, Shot};
 use crate::stash::Stash;
 use crate::Cli;
 
-const STASHED: &str = " · 1 stashed (ctrl-shift-s)";
+const STASHED: &str = "1 stashed (ctrl-shift-s)";
 const SEARCHING: &[&str] = &["enter stay", "esc back"];
 /// How long to wait for a key; the bar only changes on one.
 const WAIT: Duration = Duration::from_secs(3600);
@@ -24,7 +24,7 @@ pub trait Page {
     const AGAIN: &str = "esc again to discard the text";
 
     /// What the text is for.
-    fn status(&self) -> Vec<Span>;
+    fn status(&self) -> Vec<Vec<Span>>;
 
     fn tab(&mut self) {}
 
@@ -97,15 +97,15 @@ fn show<P: Page>(
 ) -> io::Result<()> {
     let search = input.search();
     let (status, keys) = match (alert, search) {
-        (Some(alert), _) => (vec![alert.yellow()], &[][..]),
-        (_, Some(search)) => (vec![search.label().dim()], SEARCHING),
+        (Some(alert), _) => (vec![vec![alert.yellow()]], &[][..]),
+        (_, Some(search)) => (parts([search.label()]), SEARCHING),
         _ => (page.status(), P::KEYS),
     };
     bar.draw(&View {
         text: input.text(),
         cursor: Some(input.cursor()),
         mark: search.and_then(Search::found),
-        status: vec![status],
+        status,
         keys,
         ..View::default()
     })
@@ -119,11 +119,10 @@ pub struct NewShot<'a> {
 }
 
 impl Page for NewShot<'_> {
-    fn status(&self) -> Vec<Span> {
+    fn status(&self) -> Vec<Vec<Span>> {
         let stashed = self.stash.is_full();
-        let stashed = stashed.then(|| STASHED.to_string().dim());
-        let label = self.cli.label().dim();
-        [label].into_iter().chain(stashed).collect()
+        let stashed = stashed.then(|| STASHED.to_string());
+        parts(self.cli.label().into_iter().chain(stashed))
     }
 
     fn tab(&mut self) {
@@ -148,8 +147,8 @@ impl Page for Name<'_> {
     const KEYS: &[&str] = &["enter next", "esc cancel"];
     const AGAIN: &str = "esc again to leave";
 
-    fn status(&self) -> Vec<Span> {
-        vec![format!("{} name", self.of).dim()]
+    fn status(&self) -> Vec<Vec<Span>> {
+        parts([format!("{} name", self.of)])
     }
 
     fn enter(&mut self, name: &str) -> Result<bool, String> {
@@ -173,9 +172,9 @@ pub struct Edit {
 impl Page for Edit {
     const AGAIN: &str = "esc again to discard the changes";
 
-    fn status(&self) -> Vec<Span> {
+    fn status(&self) -> Vec<Vec<Span>> {
         let name = self.note.path().file_stem().unwrap_or_default();
-        vec![format!("{} · editing", name.to_string_lossy()).dim()]
+        parts([name.to_string_lossy().into_owned(), "editing".into()])
     }
 
     fn is_dirty(&self, text: &str) -> bool {
@@ -196,6 +195,10 @@ impl Page for Edit {
         self.refused = saved.clone().err();
         saved.map(|()| true)
     }
+}
+
+fn parts(of: impl IntoIterator<Item = String>) -> Vec<Vec<Span>> {
+    of.into_iter().map(|part| vec![part.dim()]).collect()
 }
 
 fn is_tab(event: &Event) -> bool {

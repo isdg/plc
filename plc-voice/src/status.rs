@@ -54,21 +54,25 @@ pub fn line(
     stage: Stage,
     seconds: usize,
     levels: &[f32],
-    into: &str,
+    into: &[String],
 ) -> Vec<Vec<Span>> {
     let time = format!(" {}:{:02}", seconds / 60, seconds % 60).stylize();
     let say = |s: &str| vec![s.to_string().dim()];
+    let to = |first| {
+        let into = into.iter().map(|s| say(s));
+        [first].into_iter().chain(into).collect()
+    };
     match stage {
         Stage::Opening => vec![say("◌ opening the microphone…")],
         Stage::Recording => {
             let level = format!(" {}", meter(levels)).green();
-            vec![vec!["●".to_string().red(), time, level], say(into)]
+            to(vec!["●".to_string().red(), time, level])
         }
         Stage::Transcribing => vec![
             vec!["◌".to_string().yellow(), time],
             say("transcribing the whole recording…"),
         ],
-        Stage::Done => vec![say(time.content().trim()), say(into)],
+        Stage::Done => to(say(time.content().trim())),
     }
 }
 
@@ -86,13 +90,13 @@ mod tests {
 
     #[test]
     fn a_recording_shows_its_time_level_and_note() {
-        let into = "daily · voice";
-        let parts = line(Stage::Recording, 74, &[0.0, 0.5, 1.0], into);
+        let into = ["daily", "voice"].map(String::from);
+        let parts = line(Stage::Recording, 74, &[0.0, 0.5, 1.0], &into);
         let says = |part: &Vec<Span>| -> String {
             part.iter().map(|s| s.content().as_str()).collect()
         };
         let says: Vec<_> = parts.iter().map(says).collect();
-        assert_eq!(says, ["● 1:14 ▁▅█", into]);
+        assert_eq!(says, ["● 1:14 ▁▅█", "daily", "voice"]);
     }
 
     #[test]

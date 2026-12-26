@@ -683,7 +683,7 @@ no editor, and prints the path of its note:
     ────────────────────────────────────────────────────────────────────
     > call Anna about the lease
     ────────────────────────────────────────────────────────────────────
-      daily                 enter save · shift-enter line · esc cancel
+      daily                 enter save   shift-enter line   esc cancel
 
     -w, --weekly        go to this week's note rather than today's
     -n, --note [NAME]   go to the note NAME, asked for when not given, found
@@ -708,7 +708,7 @@ and in .plcrc, if you like, how the bar looks, in plc voice too:
 
     ┃ call Anna about the lease
 
-    daily · enter save · shift-enter line · esc cancel
+    daily   enter save   shift-enter line   esc cancel
 
   - The text wraps at 66 columns, or sooner in a narrower terminal. Its
     note gets lines of 66 at most too, broken as prettier does with
@@ -763,7 +763,7 @@ typed:
     ────────────────────────────────────────────────────────────────────
     > позвонить Анне насчёт договора
     ────────────────────────────────────────────────────────────────────
-      ● 0:04  ▂▅▇▃▁▂▆▄   daily · voice+call   enter save · esc cancel
+      ● 0:04  ▂▅▇▃▁▂▆▄   daily   voice+call   enter save   esc cancel
 
     voice+call 2026-12-22 14:03:05 +0100
 

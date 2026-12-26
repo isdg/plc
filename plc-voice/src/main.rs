@@ -91,18 +91,19 @@ impl Cli {
         })
     }
 
-    /// The same for people: `daily · voice+call`.
-    fn label(&self) -> String {
+    /// The same for people: `daily` and `voice+call`.
+    fn label(&self) -> [String; 2] {
         let note = match &self.note {
             Some(name) => name.trim(),
             None if self.weekly => "weekly",
             None => "daily",
         };
         let new = if self.new { "new " } else { "" };
-        match self.postfix.as_deref().map(str::trim) {
-            None => format!("{new}{note} · {SIGN}"),
-            Some(postfix) => format!("{new}{note} · {SIGN}+{postfix}"),
-        }
+        let sign = match self.postfix.as_deref().map(str::trim) {
+            None => SIGN.to_string(),
+            Some(postfix) => format!("{SIGN}+{postfix}"),
+        };
+        [format!("{new}{note}"), sign]
     }
 }
 
@@ -152,7 +153,11 @@ fn main() -> ExitCode {
 
 /// Record, and leave what was said as `shot`. All that can be wrong with
 /// the shot or the model is found before a word is spoken.
-fn record(ctx: &Context, shot: Shot, into: &str) -> Result<String, String> {
+fn record(
+    ctx: &Context,
+    shot: Shot,
+    into: &[String],
+) -> Result<String, String> {
     if !cfg!(target_os = "macos") {
         return Err("recording is for macOS only; plc voice -f is not".into());
     }
@@ -172,13 +177,13 @@ fn record(ctx: &Context, shot: Shot, into: &str) -> Result<String, String> {
 /// The bar over one recording, and what it last showed.
 struct Screen<'a> {
     bar: Bar,
-    into: &'a str,
+    into: &'a [String],
     seconds: usize,
     text: String,
 }
 
 impl Screen<'_> {
-    fn open(look: Look, into: &str) -> Result<Screen<'_>, String> {
+    fn open(look: Look, into: &[String]) -> Result<Screen<'_>, String> {
         let bar = Bar::open(look).map_err(terminal)?;
         Ok(Screen { bar, into, seconds: 0, text: String::new() })
     }

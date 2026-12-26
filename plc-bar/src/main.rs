@@ -104,20 +104,19 @@ impl Cli {
         self.note.is_some() || self.murmur.is_some()
     }
 
-    /// Where the shot goes, for people: `daily · call`.
-    fn label(&self) -> String {
+    /// Where the shot goes, for people: `daily` and `call`.
+    fn label(&self) -> Vec<String> {
         if let Some(Some(name)) = &self.murmur {
-            return format!("murmur · {}", name.trim());
+            return vec!["murmur".into(), name.trim().to_string()];
         }
         let note = match &self.note {
             Some(Some(name)) => name.trim(),
             _ if self.weekly => "weekly",
             _ => "daily",
         };
-        match &self.postfix {
-            Some(postfix) => format!("{note} · {postfix}"),
-            None => note.to_string(),
-        }
+        [note].into_iter().chain(self.postfix.as_deref())
+            .map(str::to_string)
+            .collect()
     }
 }
 

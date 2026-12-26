@@ -30,6 +30,8 @@ const VERSION: &str = concat!(" v", env!("CARGO_PKG_VERSION"));
 const SHORT: usize = 10;
 /// The width of what leads each row of the text, in either style.
 const LEAD: usize = 2;
+/// What sets apart the parts of a line under the text.
+const BETWEEN: &str = "   ";
 /// The widest the text gets: that of its lines once saved.
 const TEXT: usize = plc_plugin::wrap::WIDTH;
 
@@ -58,6 +60,14 @@ pub enum Look {
 }
 
 impl Look {
+    /// What leads the lines under the text.
+    fn indent(self) -> &'static str {
+        match self {
+            Look::Claude => "  ",
+            Look::Fx => "",
+        }
+    }
+
     pub fn of(ctx: &Context) -> Result<Look, String> {
         match ctx.setting_of("bar", "style")?.as_deref() {
             None | Some("claude") => Ok(Look::Claude),
@@ -106,7 +116,7 @@ pub struct View<'a> {
     pub mark: Option<Range<usize>>,
     /// Shown dim after `text`: a guess, or what to do when there is none.
     pub dim: &'a str,
-    /// The parts of the status, which the style sets apart.
+    /// The parts of the status, set apart by spaces.
     pub status: Vec<Vec<Span>>,
     /// Shown dim after the status, as many as there is room for.
     pub keys: &'a [&'a str],
@@ -371,20 +381,21 @@ fn place(text: &str, rows: &[Range<usize>], at: usize) -> (usize, usize) {
 }
 
 fn status(look: Look, view: &View, width: usize) -> Vec<Span> {
-    let (indent, between) = match look {
-        Look::Claude => ("  ", "   "),
-        Look::Fx => ("", " · "),
-    };
+    let indent = look.indent();
     let mut line = vec![indent.to_string().stylize()];
     for (i, part) in view.status.iter().enumerate() {
         if i > 0 {
-            line.push(between.to_string().dim());
+            line.push(BETWEEN.to_string().dim());
         }
         line.extend(part.iter().cloned());
     }
+    let is_between = |span: &Span| span.content() == BETWEEN;
     // One too long would wrap, and the next draw would miss a row.
     while width_of(&line) > width && line.len() > 2 {
         line.pop();
+        if line.len() > 2 && line.last().is_some_and(is_between) {
+            line.pop();
+        }
     }
     if let [indent, only] = &mut line[..] {
         let room = width.saturating_sub(indent.content().width());
@@ -403,10 +414,10 @@ fn status(look: Look, view: &View, width: usize) -> Vec<Span> {
             }
         }
         Look::Fx => {
-            let room = left.saturating_sub(between.width());
+            let room = left.saturating_sub(BETWEEN.len());
             let keys = fitting(view.keys, room);
             if !keys.is_empty() {
-                line.push(format!("{between}{keys}").dim());
+                line.push(format!("{BETWEEN}{keys}").dim());
             }
         }
     }
@@ -430,7 +441,7 @@ fn cut(text: &str, room: usize) -> String {
 fn fitting(keys: &[&str], room: usize) -> String {
     (1..=keys.len())
         .rev()
-        .map(|n| keys[..n].join(" · "))
+        .map(|n| keys[..n].join(BETWEEN))
         .find(|shown| shown.width() <= room)
         .unwrap_or_default()
 }
@@ -475,7 +486,7 @@ mod tests {
         let (lines, at) = lines(Look::Claude, &view, 43, 24);
         assert_eq!(at, None);
         let rule = "─".repeat(43);
-        let status = "  ● 1:14   daily  enter save · esc cancel";
+        let status = "  ● 1:14   daily  enter save   esc cancel";
         let want = [&rule, "> позвонить Анне завтра", &rule, status];
         assert_eq!(plain(&lines), want);
         let dim = |s: &Span| s.style().attributes.has(Attribute::Dim);
@@ -495,13 +506,13 @@ mod tests {
             let all = shown(width, height);
             all[if height < SHORT { 0 } else { 2 }..].to_vec()
         };
-        let status = "● 1:14 · daily · enter save · esc cancel";
+        let status = "● 1:14   daily   enter save   esc cancel";
         assert_eq!(shown(40, 24), ["┃ one two abcdefghijkl end", "", status]);
         // The keys give way from the right, and the text from the top.
-        let status = "● 1:14 · daily · enter save";
+        let status = "● 1:14   daily   enter save";
         assert_eq!(shown(39, 24)[2], status);
-        assert_eq!(shown(26, 24)[2], "● 1:14 · daily");
-        assert_eq!(shown(15, 4), ["┃ end", "", "● 1:14 · daily"]);
+        assert_eq!(shown(26, 24)[2], "● 1:14   daily");
+        assert_eq!(shown(15, 4), ["┃ end", "", "● 1:14   daily"]);
     }
 
     #[test]
@@ -595,9 +606,9 @@ mod tests {
             let view = View { status, keys, ..View::default() };
             plain(&lines(Look::Claude, &view, 120, 24).0).pop().unwrap()
         };
-        assert!(shown("daily").ends_with("line · esc cancel"));
-        let stashed = shown("daily · 1 stashed (ctrl-shift-s)");
-        assert!(stashed.ends_with("enter save · shift-enter line"));
+        assert!(shown("daily").ends_with("line   esc cancel"));
+        let stashed = shown("daily   1 stashed (ctrl-shift-s)");
+        assert!(stashed.ends_with("enter save   shift-enter line"));
         assert_eq!(stashed.width(), 66);
     }
 
