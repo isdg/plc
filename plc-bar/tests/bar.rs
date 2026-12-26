@@ -17,12 +17,16 @@ impl Home {
     }
 
     fn bar(&self, args: &[&str]) -> Output {
+        self.command(args).output().unwrap()
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_plc-bar"));
         cmd.args(args).env("HOME", &self.0).stdin(Stdio::null());
         for var in ["PALACE_DIR", "PLC_HOME", plc_plugin::API_ENV] {
             cmd.env_remove(var);
         }
-        cmd.output().unwrap()
+        cmd
     }
 }
 
@@ -96,6 +100,25 @@ fn a_note_to_edit_is_found_by_name_or_path() {
     ] {
         let out = home.bar(&["-e", at]);
         let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(err.starts_with(want), "{at}: {err}");
+    }
+}
+
+#[test]
+fn a_note_in_the_current_directory_is_a_path() {
+    let home = Home::new("edit-here");
+    let palace = home.0.join("palace");
+    fs::create_dir_all(home.0.join("out")).unwrap();
+    for note in ["palace/notes/idea.md", "palace/idea.md", "out/idea.md"] {
+        fs::write(home.0.join(note), "text\n").unwrap();
+    }
+    for (dir, at, want) in [
+        (home.0.join("out"), "idea.md", "bar: idea.md: not a note of"),
+        (home.0.join("out"), "idea", "bar: 2 notes share the name"),
+        (palace.join("notes"), "idea.md", "bar: needs a terminal"),
+    ] {
+        let out = home.command(&["-e", at]).current_dir(dir).output();
+        let err = String::from_utf8_lossy(&out.unwrap().stderr).into_owned();
         assert!(err.starts_with(want), "{at}: {err}");
     }
 }
