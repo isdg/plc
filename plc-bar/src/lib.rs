@@ -39,6 +39,8 @@ const SLICE: Duration = Duration::from_millis(250);
 const LEAD: usize = 2;
 /// What sets apart the parts of a line under the text.
 const BETWEEN: &str = "   ";
+/// What a long name in the status is cut to at least, to show the first key.
+const NAME: usize = 12;
 /// The widest the text gets: that of its lines once saved.
 const TEXT: usize = plc_plugin::wrap::WIDTH;
 
@@ -473,7 +475,7 @@ fn place(text: &str, rows: &[Range<usize>], at: usize) -> (usize, usize) {
 fn status(look: Look, view: &View, width: usize) -> Vec<Span> {
     let indent = look.indent();
     let mut line = vec![indent.to_string().stylize()];
-    for (i, part) in view.status.iter().enumerate() {
+    for (i, part) in squeezed(look, view, width).iter().enumerate() {
         if i > 0 {
             line.push(BETWEEN.to_string().dim());
         }
@@ -512,6 +514,27 @@ fn status(look: Look, view: &View, width: usize) -> Vec<Span> {
         }
     }
     line
+}
+
+/// The parts of the status, the widest cut if the first key would not fit.
+fn squeezed(look: Look, view: &View, width: usize) -> Vec<Vec<Span>> {
+    let mut parts = view.status.clone();
+    let Some(key) = view.keys.first() else { return parts };
+    let (room, gap) = match look {
+        Look::Claude => (width.min(LEAD + TEXT), 4),
+        Look::Fx => (width, BETWEEN.len()),
+    };
+    let taken: usize = parts.iter().map(|p| width_of(p)).sum();
+    let between = BETWEEN.len() * parts.len().saturating_sub(1);
+    let need = look.indent().len() + taken + between + gap + key.width();
+    let over = need.saturating_sub(room);
+    let widest = parts.iter_mut().max_by_key(|p| width_of(p));
+    if let Some([name]) = widest.map(|p| &mut p[..]) {
+        let wide = name.content().width();
+        let kept = wide.saturating_sub(over).max(NAME.min(wide));
+        *name = StyledContent::new(*name.style(), cut(name.content(), kept));
+    }
+    parts
 }
 
 fn details(look: Look, view: &View, width: usize) -> Option<Vec<Span>> {
@@ -676,6 +699,27 @@ mod tests {
             assert!(shown(40, SHORT - 1).contains("daily"));
             let cut = shown(12, 24);
             assert!(cut.ends_with('…') && cut.width() <= 12, "{cut}");
+        }
+    }
+
+    #[test]
+    fn a_long_name_gives_way_to_the_first_key() {
+        let name = "a rather long note name for the lease of the flat";
+        let status = [name, "call", "append"];
+        let status = status.map(|s| vec![s.to_string().dim()]).to_vec();
+        let keys = &["enter append", "esc cancel"];
+        for look in [Look::Claude, Look::Fx] {
+            for width in [48, 60, 80, 200] {
+                let status = status.clone();
+                let view = View { status, keys, ..View::default() };
+                let shown = plain(&lines(look, &view, width, 24).0);
+                let shown = shown.last().unwrap();
+                assert!(shown.width() <= width, "{shown}");
+                assert!(shown.contains("   call   append  "), "{shown}");
+                assert!(shown.contains("enter append"), "{shown}");
+                let whole = look == Look::Fx && width >= 80;
+                assert_eq!(shown.contains(name), whole, "{shown}");
+            }
         }
     }
 
