@@ -183,17 +183,21 @@ impl Context {
         Open::read(&absolute(path).map_err(|e| format!("{shown}: {e}"))?)
     }
 
-    /// The note a [`Shot::note`] `name` goes to, when there is one already.
-    pub fn note(&self, name: &str) -> Result<Option<PathBuf>, String> {
+    /// The note `plc add` finds by this name, an empty one too.
+    pub fn find(&self, name: &str) -> Result<Option<PathBuf>, String> {
         let path = shot::named(&Palace::resolve()?, name)?;
         Ok(path.is_file().then_some(path))
+    }
+
+    /// The note a [`Shot::note`] `name` goes to, when it holds something.
+    pub fn note(&self, name: &str) -> Result<Option<PathBuf>, String> {
+        Ok(self.find(name)?.filter(|path| holds(path)))
     }
 
     /// The note a [`Shot::murmur`] `name` goes to, when it holds something.
     pub fn murmur(&self, name: &str) -> Result<Option<PathBuf>, String> {
         let path = shot::murmur(&Palace::resolve()?, name)?;
-        let held = fs::metadata(&path).is_ok_and(|m| m.len() > 0);
-        Ok(held.then_some(path))
+        Ok(holds(&path).then_some(path))
     }
 
     /// The plugin's own setting `key`, `<name>.<key> = …` in `.plcrc`, as
@@ -227,6 +231,10 @@ impl Context {
     pub fn state_dir(&self) -> Result<PathBuf, String> {
         Ok(Palace::resolve()?.state_dir()?.join(&self.name))
     }
+}
+
+fn holds(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|m| m.len() > 0)
 }
 
 /// The note a shot goes to.

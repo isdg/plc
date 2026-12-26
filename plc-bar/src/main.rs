@@ -144,7 +144,7 @@ fn take(ctx: &Context, mut cli: Cli) -> Result<String, String> {
     }
     let mut bar = Bar::open(look).map_err(terminal)?;
     if let Some(None) = cli.edit {
-        let page = Name::new(ctx, "note", Context::note).there();
+        let page = Name::new(ctx, "note", Context::find).there();
         note = Some(ctx.open(&existing(ctx, &ask(&mut bar, page)?)?)?);
     }
     if let Some(None) = cli.note {
@@ -184,7 +184,7 @@ fn open(ctx: &Context, at: &Path) -> Result<Open, String> {
 }
 
 fn existing(ctx: &Context, name: &str) -> Result<PathBuf, String> {
-    ctx.note(name)?.ok_or_else(|| page::no_note(name))
+    ctx.find(name)?.ok_or_else(|| page::no_note(name))
 }
 
 /// The murmur note `name`, opened, if there is one.

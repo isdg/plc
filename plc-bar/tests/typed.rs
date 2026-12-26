@@ -179,6 +179,19 @@ fn a_note_is_named_then_takes_the_shot() {
 }
 
 #[test]
+fn an_empty_note_is_new() {
+    let home = Home::new("typed-empty");
+    let note = home.0.join("palace/notes/idea.md");
+    fs::write(&note, "").unwrap();
+    let args = &["-n", "idea"];
+    let new = home.typed(args, &[("enter create", "one\r")]);
+    assert!(new.starts_with("isg 20") && new.ends_with("one\n"), "{new}");
+    fs::write(&note, "").unwrap();
+    let steps = &[("editing", "two\r")];
+    assert_eq!(home.typed(&["-e", "idea"], steps), "two\n");
+}
+
+#[test]
 fn a_note_is_named_then_edited() {
     let home = Home::new("typed-edit");
     let note = home.0.join("palace/notes/work/idea.md");
