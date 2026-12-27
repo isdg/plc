@@ -47,6 +47,15 @@ pub struct RecentArgs {
     /// Only those with a `@TAG` line under their stamp.
     #[arg(short = 't', long, value_name = "TAG")]
     tag: Option<String>,
+    /// Only those of this type, or of several: `ds,ws`.
+    #[arg(
+        short = 'k',
+        long,
+        value_enum,
+        value_name = "TYPE",
+        value_delimiter = ','
+    )]
+    kind: Vec<Kind>,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -56,18 +65,29 @@ enum Format {
 }
 
 /// What was changed, shown as the shell alias that makes one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub(crate) enum Kind {
+    #[value(name = "dl")]
     Daily,
+    #[value(name = "wk")]
     Weekly,
+    #[value(name = "ds")]
     Shot,
+    #[value(name = "ws")]
     WeeklyShot,
+    #[value(name = "td")]
     Todo,
+    #[value(name = "mm")]
     Murmur,
+    #[value(name = "ig")]
     Isg,
+    #[value(name = "nt")]
     Triage,
+    #[value(name = "pt")]
     Top,
+    #[value(name = "lr")]
     Ledger,
+    #[value(skip)]
     Other,
 }
 
@@ -127,22 +147,40 @@ struct Block {
 pub fn run(palace: &Palace, args: RecentArgs) -> Result<String, String> {
     let err = |e: String| format!("plc recent: {e}");
     let marks = NoteOpts::new(args.postfix, args.tag).map_err(err)?;
+    let found = find(palace, &marks, &args.kind).map_err(err)?;
+    let found = &found[..found.len().min(args.number as usize)];
+    Ok(match args.format {
+        Format::List => list(found, terminal_width()),
+        Format::Tsv => tsv(found),
+    })
+}
+
+/// The shots there are, the last first, weekly ones if `weekly`.
+pub fn shots(palace: &Palace, weekly: bool) -> Result<String, String> {
+    let kind = if weekly { Kind::WeeklyShot } else { Kind::Shot };
+    let found = find(palace, &NoteOpts::default(), &[kind])?;
+    Ok(list(&found, terminal_width()))
+}
+
+/// The notes and shots `marks` fits, of one of `kinds` if there are any,
+/// the last first.
+fn find(
+    palace: &Palace,
+    marks: &NoteOpts,
+    kinds: &[Kind],
+) -> Result<Vec<Entry>, String> {
     let root = palace.root();
     let triage = rc::path()
         .and_then(|path| Rc::read(&path))
-        .and_then(|rc| rc.notes_dir(|| Ok(root.to_path_buf())))
-        .map_err(err)?;
+        .and_then(|rc| rc.notes_dir(|| Ok(root.to_path_buf())))?;
     let mut found: Vec<Entry> = notes::walk(root)
-        .flat_map(|path| entries(root, &triage, &marks, path))
+        .flat_map(|path| entries(root, &triage, marks, path))
+        .filter(|e| kinds.is_empty() || kinds.contains(&e.kind))
         .collect();
     found.sort_by(|a, b| {
         (b.at, &a.path, b.line).cmp(&(a.at, &b.path, a.line))
     });
-    found.truncate(args.number as usize);
-    Ok(match args.format {
-        Format::List => list(&found, terminal_width()),
-        Format::Tsv => tsv(&found),
-    })
+    Ok(found)
 }
 
 /// The note at `path` and the shots in it, those `marks` fits. The note
@@ -205,7 +243,7 @@ fn is_same(modified: SystemTime, shot: DateTime<FixedOffset>) -> bool {
 
 /// The kind of the note at `path` and the name it is shown by: its own, or
 /// where plc keeps no such note, its path in the vault's `notes`.
-fn classify(root: &Path, triage: &Path, path: &Path) -> (Kind, String) {
+pub(crate) fn classify(root: &Path, triage: &Path, path: &Path) -> (Kind, String) {
     let stem = notes::stem(path).unwrap_or_default();
     let within = |dir: &Path| {
         let rel = path.strip_prefix(dir).ok()?.with_extension("");
@@ -383,6 +421,14 @@ mod tests {
             ("TOP.md".into(), "pt", "TOP"),
         ] {
             assert_eq!(kind_of(&rel), (code, name.to_string()), "{rel}");
+        }
+    }
+
+    #[test]
+    fn a_kind_is_asked_for_by_the_code_it_is_shown_by() {
+        for kind in Kind::value_variants() {
+            let value = kind.to_possible_value().unwrap();
+            assert_eq!(value.get_name(), kind.code());
         }
     }
 
