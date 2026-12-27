@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use clap::Args;
 use plc_core::{dated, shot};
 
-use crate::cmd::{daily, fold};
+use crate::cmd::{daily, fold, recent};
 use crate::config::Palace;
 use crate::note::{self, NoteOpts};
 
@@ -56,6 +56,15 @@ pub struct ShotArgs {
         ]
     )]
     last: bool,
+    /// List the shots taken, the last first: with `-w`, the weekly ones.
+    #[arg(
+        short = 'l',
+        long = "list",
+        conflicts_with_all = [
+            "path", "inline", "new", "no_header", "postfix", "tag", "last",
+        ]
+    )]
+    list: bool,
     /// With `--last`, print `<line><TAB><path>`: the line the shot starts
     /// on, for the shell to open the note at.
     #[arg(long = "line", requires = "last")]
@@ -77,6 +86,10 @@ pub fn run(args: ShotArgs, opts: &NoteOpts) -> Result<String, String> {
             .map_err(|e| format!("shot: {e}"));
     }
     let palace = Palace::resolve()?;
+    if args.list {
+        return recent::shots(&palace, args.weekly)
+            .map_err(|e| format!("shot: {e}"));
+    }
     if args.last {
         let (path, stamp) = last(&palace, args.weekly)?;
         return shown_last(path, stamp.as_deref(), args.line);

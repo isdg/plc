@@ -198,6 +198,7 @@ PLC DAILY
 
 Usage: plc daily [DD [MM [YY|YYYY]] | +N | -N] [--check | --fold]
                  [-x TEXT [-n]]
+       plc daily -l | --last
 
 Create or resolve a daily note at
 notes/management/daily/YYYY/MM/YYYY-MM-DD.md (tag @daily). With no
@@ -208,6 +209,11 @@ being today's, or +N/-N days from today, as plc stat reads it:
                           creating (lets the shell prompt before writing)
     --fold                fold the day's shots into its note instead;
                           with no date, every day's up to today
+    -l, --list            list the notes, the latest day first, by their
+                          paths in the dir plc config daily prints; a
+                          +ledger note or a shot file is none
+    --last                print the last note there is, up to today's,
+                          making none
 
 A note for any day but today, past or ahead, is marked with a *.
 
@@ -250,6 +256,7 @@ PLC WEEKLY
 -------------------------------------------------------------------------------
 
 Usage: plc weekly [+N | -N] [--fold | -x TEXT [-n]]
+       plc weekly -l | --last
 
 Create or resolve this week's note, or the one N weeks after or before, at
 notes/management/weekly/<GGGG-Www>.md (e.g. 2026-W29.md, tag @weekly).
@@ -262,6 +269,9 @@ next ISO week. A note for any week but this one is marked with a *.
               each into the note of its week, and print the notes that
               took one; with no offset, every week's up to this one, with
               +N/-N, that week's; no -x, as for plc daily --fold
+    -l, --list, --last
+              list the notes, the latest week first, or print the last one
+              there is, up to this week's, as plc daily does
 
 A weekly shot file is a plc shot -w -n; the blocks, the
 deleted shots and the rewritten links are as for plc daily --fold, with
@@ -277,6 +287,7 @@ PLC SHOT
 
 Usage: plc shot [-w] [-n] [-i TEXT] [-H] | -p PATH [-i TEXT] [-H]
        plc shot [-w | -p PATH] --last [--line]
+       plc shot [-w] -l
 
 Take a timestamped snapshot: a block in today's daily note, or in this
 week's with -w. The note's path is printed:
@@ -300,6 +311,8 @@ a block of its own.
                        the @shots tag)
     -H, --no-header    make a file with no stamp header (with -i, just the
                        text; alone, an empty note)
+    -l, --list         write nothing: list the shots, the last first, or
+                       with -w the weekly ones, as plc recent -k ds does
     --last             write nothing: print the note the last shot went to,
                        with -w the last weekly one, or with -p the last
                        file in PATH, by its name
@@ -325,6 +338,7 @@ PLC ADD
 -------------------------------------------------------------------------------
 
 Usage: plc add NAME        (aliases: plc note, plc no)
+       plc add -l | --last
 
 Create or resolve NAME.md (.md appended if missing) in the notes dir, the
 one plc config notes prints: notes in .plcrc, under the vault unless
@@ -338,6 +352,10 @@ absolute, the vault must validate.
 
     > plc add idea              # <vault>/notes/triage/idea.md
     > plc no idea -t review     # the same, with a @review line too
+
+    -l, --list        list the notes in the notes dir, newest first, by
+                      their paths in it
+    --last            print the one of them changed last, making none
 
 -------------------------------------------------------------------------------
 PLC TOP
@@ -368,16 +386,17 @@ latest week.
 PLC MURMUR
 -------------------------------------------------------------------------------
 
-Usage: plc murmur NAME | -n NAME | -l
+Usage: plc murmur NAME | -n NAME | -l | --last
 
 Free-form named notes under notes/me/writing/murmur (.md appended if
 missing), seeded with NAME after its tags. A note of that name anywhere
-in the vault is opened instead, as plc add does; without NAME or -l it
-fails.
+in the vault is opened instead, as plc add does; with no
+NAME, -l or --last it fails.
 
     (positional NAME)  create/resolve NAME
     -n, --new NAME     same, as a flag
     -l, --list         list murmur notes newest-first (zsh pipes this to fzf)
+    --last             print the murmur note changed last, making none
 
 -------------------------------------------------------------------------------
 PLC ISG
@@ -493,7 +512,7 @@ error:
 PLC RECENT
 -------------------------------------------------------------------------------
 
-Usage: plc recent [-n N] [-f list|tsv] [-x TEXT] [-t TAG]
+Usage: plc recent [-n N] [-f list|tsv] [-k TYPE] [-x TEXT] [-t TAG]
 
 The notes changed and the shots taken last, newest first, each with when,
 its type and its name; a shot's first line of text follows:
@@ -525,14 +544,15 @@ only the shot is listed, unless -x or -t leaves that shot out.
     -f, --format     list (default), cut to the terminal's width, or tsv:
                      time, type, name, path, the line it starts on and a
                      shot's text, empty for a note, for scripts
+    -k, --kind       only those of this type, or of several: -k ds,ws
     -x, --postfix    only those plc daily -x TEXT, plc shot -x TEXT and the
                      like made: +TEXT in a note's file name or a shot's
                      stamp; -x "a b" asks for both, in any order
     -t, --tag        only those with a @TAG line under their stamp, or
                      at the top of a note with none
 
--x and -t filter before -n counts, and match whole names, in any case. With
-both, an entry has to have both. A shot and the note it is in are matched
+-k, -x and -t filter before -n counts, and match whole names, in any case. With
+several, an entry has to fit them all. A shot and the note it is in are matched
 apart, each by its own postfix and tags:
 
     > plc recent -x work -n 5   # the last 5 with +work

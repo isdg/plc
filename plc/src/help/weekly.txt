@@ -5,10 +5,13 @@ Create this week's note, or find it, and print its path.
 
     > plc weekly                # this week
     > plc weekly -1             # last week; +1 is the next
+    > plc weekly --last         # the last one there is, making none
     > plc weekly --fold         # every week's shots up to this one
 
 FLAGS
 
+    -l, --list        List the notes, the latest week first.
+        --last        The last note there is, up to this week's.
         --fold        Move the shot files beside the weekly notes into the
                       note of their week, and print the notes that took one;
                       with +N/-N, that week's only.

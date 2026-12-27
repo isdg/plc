@@ -22,8 +22,10 @@ WHAT IT HOLDS
     -x, --postfix     Add +TEXT to the stamp, and to a file's name.
     -t, --tag         Add a @TAG line under the stamp.
 
-THE LAST SHOT
+THE LAST SHOTS
 
+    -l, --list        Take none: list the shots, the last first; the weekly
+                      ones with -w.
         --last        Take none: print the note the last one went to; the
                       last weekly one with -w, or in a dir with -p.
         --line        With --last, print the shot's line, a tab, the path.

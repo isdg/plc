@@ -9,6 +9,7 @@ pub mod fold;
 pub mod init;
 pub mod isg;
 pub mod links;
+pub mod list;
 pub mod murmur;
 pub mod plugin;
 pub mod recent;

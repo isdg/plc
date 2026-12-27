@@ -7,6 +7,7 @@ Create a day's note, or find it, and print its path.
     > plc daily 1 8             # the 1st of August, this year
     > plc daily -1              # yesterday; +1 is tomorrow
     > plc daily -x call         # a block stamped call in today's note
+    > plc daily --last          # the last one there is, making none
     > plc daily --fold          # every day's shots up to today
 
     DATE              DD [MM [YY]], today's for any part left off, or
@@ -14,6 +15,8 @@ Create a day's note, or find it, and print its path.
 
 FLAGS
 
+    -l, --list        List the notes, the latest day first.
+        --last        The last note there is, up to today's.
         --check       Create nothing: print new or old, a tab, the path.
         --fold        Move the day's shot files into its note, and print the
                       notes that took one. DATE can then be a month, a year

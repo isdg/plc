@@ -6,11 +6,14 @@ and print its path.
 
     > plc add idea              # or plc note idea, plc no idea
     > plc add idea -t review    # with a @review line
+    > plc add --last            # the one changed last
 
     NAME              The note's name; .md is added if missing.
 
 FLAGS
 
+    -l, --list        List the notes in the notes dir, newest first.
+        --last        The note there changed last.
     -x, --postfix     Add +TEXT to the new note's file name: idea+TEXT.md.
     -t, --tag         Add a @TAG line under the new note's stamp.
 

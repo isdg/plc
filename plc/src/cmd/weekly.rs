@@ -15,6 +15,8 @@ use plc_core::dated::{self, Target, WEEKLY};
 use plc_core::{rc, week, when};
 
 use crate::cmd::fold;
+use crate::cmd::list::{self, ListArgs};
+use crate::cmd::recent::Kind;
 use crate::config::Palace;
 use crate::note::{self, NoteOpts};
 
@@ -37,6 +39,8 @@ pub struct WeeklyArgs {
     #[arg(short = 'n', long = "new", requires = "postfix")]
     new: bool,
     #[command(flatten)]
+    listed: ListArgs,
+    #[command(flatten)]
     pub note: note::NoteArgs,
 }
 
@@ -47,6 +51,16 @@ pub fn run(
 ) -> Result<String, String> {
     let start = rc::week_start().map_err(|e| format!("weekly: {e}"))?;
     let today = Local::now().date_naive();
+    let (root, dir) = (palace.root(), palace.root().join(WEEKLY));
+    let this = week::label(today, start);
+    let answer = args.listed.answer(
+        &dir,
+        || list::dated(root, &dir, Kind::Weekly, list::is_week),
+        |note| list::date(note) <= this.as_str(),
+    );
+    if let Some(answer) = answer {
+        return answer.map_err(|e| format!("weekly: {e}"));
+    }
     let day = resolve(args.offset.unwrap_or(0), today)
         .map_err(|e| format!("weekly: {e}"))?;
     let target = dated::weekly(day, today, start);

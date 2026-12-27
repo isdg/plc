@@ -27,6 +27,9 @@ pub struct MurmurArgs {
     /// List murmur notes newest-first (zsh pipes this through fzf).
     #[arg(short = 'l', long = "list")]
     list: bool,
+    /// Resolve the note changed last, creating none.
+    #[arg(long = "last", exclusive = true)]
+    last: bool,
     /// Name of the note to create/resolve (".md" appended if missing).
     #[arg(short = 'n', long = "new", value_name = "NAME")]
     name: Option<String>,
@@ -49,6 +52,13 @@ pub fn run(
         return note::list_md_by_recency(&note_dir)
             .map(|v| v.join("\n"))
             .map_err(|e| format!("murmur: {e}"));
+    }
+
+    if args.last {
+        let newest = note::list_md_by_recency(&note_dir)
+            .map_err(|e| format!("murmur: {e}"))?;
+        let last = newest.first().ok_or("murmur: no note yet")?;
+        return Ok(note_dir.join(last).display().to_string());
     }
 
     let name = args
