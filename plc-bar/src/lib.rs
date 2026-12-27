@@ -115,6 +115,15 @@ impl Look {
     }
 }
 
+/// A line typed at the start of the status, under the text.
+#[derive(Clone, Copy)]
+pub struct Prompt<'a> {
+    pub label: &'a str,
+    pub text: &'a str,
+    /// Where in this `text` the cursor is, in bytes.
+    pub cursor: usize,
+}
+
 /// All the bar shows at one moment.
 #[derive(Default)]
 pub struct View<'a> {
@@ -125,6 +134,9 @@ pub struct View<'a> {
     pub mark: Option<Range<usize>>,
     /// Shown dim after `text`: a guess, or what to do when there is none.
     pub dim: &'a str,
+    /// Has the cursor when there is one; that of `text` only keeps its row
+    /// in view.
+    pub prompt: Option<Prompt<'a>>,
     /// The parts of the status, set apart by spaces.
     pub status: Vec<Vec<Span>>,
     /// Which part of the status is a name, cut before others are left out.
@@ -430,12 +442,22 @@ fn lines(
         lines.push(line);
     }
     lines.extend(below);
-    lines.push(status(look, view, width));
-    lines.extend(details);
     let at = at.map(|(row, column)| {
         let edge = width.saturating_sub(1).min(LEAD + TEXT);
         (row - first + above, (column + LEAD).min(edge))
     });
+    let at = match &view.prompt {
+        Some(prompt) => {
+            let (line, column) = asked(look, view, prompt, width);
+            lines.push(line);
+            Some((lines.len() - 1, column))
+        }
+        None => {
+            lines.push(status(look, view, width));
+            at
+        }
+    };
+    lines.extend(details);
     (lines, at, first..rows.len().min(first + tall))
 }
 
@@ -472,6 +494,44 @@ fn place(text: &str, rows: &[Range<usize>], at: usize) -> (usize, usize) {
     let after = rows.partition_point(|row| row.start <= at);
     let row = after.saturating_sub(1);
     (row, columns(&text[rows[row].start..at]))
+}
+
+/// The status led by `prompt`, and the column of the cursor in it.
+fn asked(
+    look: Look,
+    view: &View,
+    prompt: &Prompt,
+    width: usize,
+) -> (Vec<Span>, usize) {
+    let label = format!("{}: ", prompt.label);
+    let lead = look.indent().len() + label.width();
+    // Past the end, the cursor takes a column of its own.
+    let room = width.saturating_sub(lead + 1).max(1);
+    let text = prompt.text.replace('\n', " ");
+    let (shown, before) = around(&text, prompt.cursor, room);
+    let first = vec![label.dim(), shown.to_string().stylize()];
+    let view = View {
+        status: [&[first], &view.status[..]].concat(),
+        name: view.name.map(|i| i + 1),
+        keys: view.keys,
+        ..View::default()
+    };
+    let column = (lead + before).min(width.saturating_sub(1));
+    (status(look, &view, width), column)
+}
+
+/// What `room` columns show of `text` with the byte `at` in them, and how
+/// many of them are before it.
+fn around(text: &str, at: usize, room: usize) -> (&str, usize) {
+    let edges = || {
+        let starts = text.grapheme_indices(true).map(|(i, _)| i);
+        starts.chain([text.len()])
+    };
+    let fits = |from: usize, to: usize| columns(&text[from..to]) <= room;
+    let from = edges().find(|&i| i >= at || fits(i, at)).unwrap_or(at);
+    let after = edges().skip_while(|&i| i < from);
+    let to = after.take_while(|&i| fits(from, i)).fold(from, usize::max);
+    (&text[from..to], columns(&text[from..at]))
 }
 
 fn status(look: Look, view: &View, width: usize) -> Vec<Span> {
@@ -706,6 +766,53 @@ mod tests {
             assert!(shown(40, SHORT - 1).contains("daily"));
             let cut = shown(12, 24);
             assert!(cut.ends_with('…') && cut.width() <= 12, "{cut}");
+        }
+    }
+
+    #[test]
+    fn a_prompt_leads_the_status_and_has_the_cursor() {
+        let details = ["a/b.md".to_string()];
+        let shown = |text: &str, look, width, height| {
+            let (text, cursor) = match text.split_once('|') {
+                Some((a, b)) => (format!("{a}{b}"), a.len()),
+                None => (text.to_string(), text.len()),
+            };
+            let prompt = Prompt { label: "note", text: &text, cursor };
+            let view = View {
+                prompt: Some(prompt),
+                cursor: Some(3),
+                status: vec![vec!["exists".to_string().dim()]],
+                name: Some(0),
+                keys: &["enter set", "esc back"],
+                details: &details,
+                ..view("one", "")
+            };
+            let (lines, at) = lines(look, &view, width, height);
+            let (row, column) = at.unwrap();
+            let line = plain(&lines)[row].clone();
+            assert!(line.width() <= width, "{line}");
+            (line, column)
+        };
+        let line = "  note: idea   exists  enter set   esc back";
+        assert_eq!(shown("idea|", Look::Claude, 45, 24), (line.into(), 12));
+        assert_eq!(shown("|idea", Look::Claude, 45, 24).1, 8);
+        assert_eq!(shown("да|", Look::Claude, 45, 24).1, 10);
+        assert_eq!(shown("a\nb|", Look::Claude, 45, 24).1, 11);
+        let line = "note: idea   exists   enter set   esc back";
+        assert_eq!(shown("idea|", Look::Fx, 45, 24), (line.into(), 10));
+        // A low terminal has the prompt last, over no details.
+        assert_eq!(shown("idea|", Look::Fx, 45, SHORT - 1).1, 10);
+        // One too long shows the part around the cursor.
+        for (text, want, at) in [
+            ("abcdefghijklmn|", "  note: efghijklmn", 18),
+            ("|abcdefghijklmn", "  note: abcdefghij", 8),
+            ("abcdefghijkl|mn", "  note: cdefghijkl", 18),
+        ] {
+            let want = (want.to_string(), at);
+            assert_eq!(shown(text, Look::Claude, 19, 24), want);
+        }
+        for width in 2..12 {
+            assert!(shown("idea|", Look::Claude, width, 24).1 < width);
         }
     }
 
