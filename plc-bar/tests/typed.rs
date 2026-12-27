@@ -51,7 +51,7 @@ impl Home {
         let screen = read(keys.try_clone().unwrap());
         let mut shown = String::new();
         for (text, typed) in steps {
-            while !shown.contains(text) {
+            while !shown.contains(text) && !plain(&shown).contains(text) {
                 let more = screen.recv_timeout(WAIT);
                 shown += &more.unwrap_or_else(|_| panic!("{text}: {shown:?}"));
             }
@@ -72,6 +72,17 @@ impl Drop for Home {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+/// `shown` less its styles and moves.
+fn plain(shown: &str) -> String {
+    let mut pieces = shown.split("\x1b[");
+    let mut plain = pieces.next().unwrap_or_default().to_string();
+    for piece in pieces {
+        let end = piece.find(|c: char| c.is_ascii_alphabetic());
+        plain += end.map_or("", |end| &piece[end + 1..]);
+    }
+    plain
 }
 
 /// Both ends of a terminal: the one the keys go in, and the bar's.
@@ -165,7 +176,7 @@ fn a_note_is_named_then_takes_the_shot() {
         &[
             ("note name", "a/b\r"),
             ("path separator", "\x15idea\r"),
-            ("enter create", "ring Anna\r"),
+            ("idea   call   @pr   new", "ring Anna\r"),
         ],
     );
     let end = note.split("call 20").nth(1).unwrap();

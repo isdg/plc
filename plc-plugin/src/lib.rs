@@ -27,6 +27,7 @@ use plc_core::rc::{self, Rc};
 use plc_core::vault::Palace;
 use plc_core::{cli, notes, shot};
 
+pub use plc_core::at::link;
 pub use plc_core::edit::Open;
 pub use plc_core::rc::expand_tilde;
 pub use plc_core::wrap;

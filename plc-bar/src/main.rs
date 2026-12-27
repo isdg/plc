@@ -14,7 +14,7 @@ use clap::{ArgGroup, Parser};
 use page::{typed, Edit, Name, NewShot, Page as _, To};
 use plc_bar::input::Input;
 use plc_bar::{Bar, Look};
-use plc_plugin::{wrap, Context, Open, Shot};
+use plc_plugin::{link, wrap, Context, Open, Shot};
 use stash::Stash;
 
 /// Type a shot in a bar, into today's note, this week's or a named one, or
@@ -106,7 +106,8 @@ impl Cli {
         self.note.is_some() || self.murmur.is_some()
     }
 
-    /// Where the shot goes, for people: `daily` and `call`.
+    /// Where the shot goes and under what, for people: `daily`, `call` and
+    /// `@pr`.
     fn label(&self) -> Vec<String> {
         if let Some(Some(name)) = &self.murmur {
             return vec!["murmur".into(), name.trim().to_string()];
@@ -116,8 +117,10 @@ impl Cli {
             _ if self.weekly => "weekly",
             _ => "daily",
         };
+        let tag = self.tag.as_deref().map(|tag| link(tag.trim()));
         [note].into_iter().chain(self.postfix.as_deref())
             .map(str::to_string)
+            .chain(tag)
             .collect()
     }
 }
