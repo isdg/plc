@@ -8,8 +8,8 @@ use plc_bar::event::{Event, KeyCode, KeyEventKind};
 use plc_bar::input::{latin, Asked, Input, Spot};
 use plc_bar::search::Search;
 use plc_bar::style::Stylize as _;
-use plc_bar::{Bar, Span, View};
-use plc_plugin::{wrap, Context, Open};
+use plc_bar::{Bar, Prompt, Span, View};
+use plc_plugin::{wrap, Context, Open, Shot};
 
 use crate::details;
 use crate::stash::Stash;
@@ -17,6 +17,7 @@ use crate::Cli;
 
 const STASHED: &str = "1 stashed (ctrl-shift-s)";
 const SEARCHING: &[&str] = &["enter stay", "esc back"];
+const ASKING: &[&str] = &["enter set", "esc back"];
 /// How long to wait for a key; the bar only changes on one.
 const WAIT: Duration = Duration::from_secs(3600);
 
@@ -60,6 +61,23 @@ pub trait Page {
     fn stash(&mut self, _: &mut Input) -> Result<(), String> {
         Ok(())
     }
+
+    /// What is asked for and the text it is for, when the answer is typed
+    /// in the status line under that text.
+    fn under(&self) -> Option<(&'static str, &Input)> {
+        None
+    }
+
+    /// Turn on or off the flag of this letter, asking in `bar` for what it
+    /// takes, under `text`; why, when it can't be.
+    fn flag(
+        &mut self,
+        _letter: char,
+        _bar: &mut Bar,
+        _text: &Input,
+    ) -> io::Result<Result<(), String>> {
+        Ok(Ok(()))
+    }
 }
 
 /// Have `page` typed in `input`, until Enter; false when it was cancelled.
@@ -70,6 +88,7 @@ pub fn typed<P: Page>(
 ) -> io::Result<bool> {
     let mut leaving = false;
     let mut alert = None;
+    page.on_text(input.text());
     let done = loop {
         show(bar, input, page, alert.take())?;
         let Some(event) = bar.event(WAIT)? else { continue };
@@ -90,6 +109,9 @@ pub fn typed<P: Page>(
             Some(Asked::Cancel) => alert = Some(P::AGAIN.to_string()),
             Some(Asked::Stash) => alert = page.stash(input).err(),
             Some(Asked::Clear) => bar.clear()?,
+            Some(Asked::Alt(c)) => alert = page.flag(c, bar, input)?.err(),
+            // The rows in view are not those of what is typed.
+            Some(Asked::Window(_)) if page.under().is_some() => {}
             Some(Asked::Window(spot)) => {
                 let rows = bar.rows();
                 let row = match spot {
@@ -107,7 +129,8 @@ pub fn typed<P: Page>(
     Ok(done)
 }
 
-/// Draw the bar, with `alert` in place of all there is under the text.
+/// Draw the bar, with `alert` in place of all there is under the text but
+/// a prompt.
 fn show<P: Page>(
     bar: &mut Bar,
     input: &Input,
@@ -115,7 +138,14 @@ fn show<P: Page>(
     alert: Option<String>,
 ) -> io::Result<()> {
     let search = input.search();
-    let name = page.name().filter(|_| alert.is_none() && search.is_none());
+    let under = page.under();
+    let prompt = under.map(|(label, _)| {
+        Prompt { label, text: input.text(), cursor: input.cursor() }
+    });
+    let name = match prompt {
+        Some(_) => Some(0),
+        None => page.name().filter(|_| alert.is_none() && search.is_none()),
+    };
     let (status, keys, details) = match (alert, search) {
         (Some(alert), _) => {
             (vec![vec![alert.yellow()]], &[][..], &[][..])
@@ -125,10 +155,12 @@ fn show<P: Page>(
         }
         _ => (page.status(), page.keys(), page.details()),
     };
+    let text = under.map_or(input, |(_, text)| text);
     bar.draw(&View {
-        text: input.text(),
-        cursor: Some(input.cursor()),
-        mark: search.and_then(Search::found),
+        text: text.text(),
+        cursor: Some(text.cursor()),
+        mark: search.and_then(Search::found).filter(|_| prompt.is_none()),
+        prompt,
         status,
         name,
         keys,
@@ -140,9 +172,42 @@ fn show<P: Page>(
 /// A new shot. Tab moves it between the daily and the weekly note, but not
 /// out of a named one.
 pub struct NewShot<'a> {
-    pub cli: &'a mut Cli,
-    pub stash: Stash,
-    pub to: To,
+    ctx: &'a Context,
+    cli: &'a mut Cli,
+    stash: Stash,
+    to: To,
+    last: Last,
+}
+
+/// What the flags turned off had last, to begin with when asked again.
+#[derive(Default)]
+struct Last {
+    note: String,
+    postfix: String,
+    tag: String,
+}
+
+impl<'a> NewShot<'a> {
+    pub fn new(
+        ctx: &'a Context,
+        cli: &'a mut Cli,
+    ) -> Result<NewShot<'a>, String> {
+        let to = To::of(ctx, cli)?;
+        let (stash, last) = (Stash::of(ctx), Last::default());
+        Ok(NewShot { ctx, cli, stash, to, last })
+    }
+
+    fn value<'b>(
+        &self,
+        of: &'static str,
+        set: fn(Shot, &str) -> Shot,
+        text: &'b Input,
+    ) -> Value<'b>
+    where
+        'a: 'b,
+    {
+        Value { ctx: self.ctx, of, shot: self.cli.shot(), set, text }
+    }
 }
 
 /// What a shot does to the note it goes to.
@@ -152,6 +217,20 @@ pub enum To {
     New,
     /// One there already, and what there is to say of it.
     There(Vec<String>),
+}
+
+impl To {
+    fn of(ctx: &Context, cli: &Cli) -> Result<To, String> {
+        Ok(match &cli.note {
+            Some(Some(name)) => match ctx.note(name)? {
+                Some(path) => To::There(details::of(ctx, &path)),
+                None => To::New,
+            },
+            // One there already is edited, not shot into.
+            _ if cli.murmur.is_some() => To::New,
+            _ => To::Dated,
+        })
+    }
 }
 
 impl Page for NewShot<'_> {
@@ -195,6 +274,108 @@ impl Page for NewShot<'_> {
     fn stash(&mut self, input: &mut Input) -> Result<(), String> {
         self.stash.trade(input)
     }
+
+    fn flag(
+        &mut self,
+        letter: char,
+        bar: &mut Bar,
+        text: &Input,
+    ) -> io::Result<Result<(), String>> {
+        // As on the command line, -m goes with none of them.
+        if self.cli.murmur.is_some() {
+            return Ok(Ok(()));
+        }
+        match letter {
+            'x' => {
+                let set = |shot: Shot, value: &str| shot.postfix(value);
+                let page = self.value("postfix", set, text);
+                let last = &mut self.last.postfix;
+                toggle(bar, page, &mut self.cli.postfix, last)?;
+            }
+            't' => {
+                let set = |shot: Shot, value: &str| shot.tag(value);
+                let page = self.value("tag", set, text);
+                let last = &mut self.last.tag;
+                toggle(bar, page, &mut self.cli.tag, last)?;
+            }
+            'n' => {
+                let page = Name::new(self.ctx, "note", Context::note);
+                let (page, last) = (page.under(text), &mut self.last.note);
+                let mut note = self.cli.note.take().flatten();
+                toggle(bar, page, &mut note, last)?;
+                self.cli.note = note.map(Some);
+            }
+            'w' => match self.cli.note.take().flatten() {
+                Some(note) => {
+                    self.last.note = note;
+                    self.cli.weekly = true;
+                }
+                None => self.cli.weekly = !self.cli.weekly,
+            },
+            _ => {}
+        }
+        let to = To::of(self.ctx, self.cli);
+        Ok(to.map(|to| self.to = to))
+    }
+}
+
+/// Turn a flag off, or on with what is typed in `page`; `last` keeps what it
+/// had. A blank answer leaves it off, and Esc as it was.
+fn toggle<P: Page>(
+    bar: &mut Bar,
+    mut page: P,
+    on: &mut Option<String>,
+    last: &mut String,
+) -> io::Result<()> {
+    if let Some(value) = on.take() {
+        *last = value;
+        return Ok(());
+    }
+    let mut input = Input::default();
+    input.replace(last);
+    if typed(bar, &mut input, &mut page)? {
+        *last = input.text().trim().to_string();
+        *on = Some(last.clone()).filter(|value| !value.is_empty());
+    }
+    Ok(())
+}
+
+/// What -x or -t takes, typed under the `text` of the shot it is for.
+struct Value<'a> {
+    ctx: &'a Context,
+    of: &'static str,
+    shot: Shot,
+    set: fn(Shot, &str) -> Shot,
+    text: &'a Input,
+}
+
+impl Page for Value<'_> {
+    fn status(&self) -> Vec<Vec<Span>> {
+        vec![]
+    }
+
+    fn keys(&self) -> &'static [&'static str] {
+        ASKING
+    }
+
+    fn is_dirty(&self, _: &str) -> bool {
+        false
+    }
+
+    fn enter(&mut self, value: &str) -> Result<bool, String> {
+        if value.trim().is_empty() {
+            return Ok(true);
+        }
+        if value.trim().contains('\n') {
+            return Err(format!("a {} is one line", self.of));
+        }
+        let shot = (self.set)(self.shot.clone(), value);
+        self.ctx.check(&shot).map(|()| true)
+    }
+
+    fn under(&self) -> Option<(&'static str, &Input)> {
+        Some((self.of, self.text))
+    }
 }
 
 /// The name of a note.
@@ -208,6 +389,8 @@ pub struct Name<'a> {
     there: bool,
     /// Whether one there is opened next.
     opened: bool,
+    /// The text it is for, when typed already.
+    text: Option<&'a Input>,
     seen: Seen,
 }
 
@@ -224,7 +407,12 @@ struct Seen {
 impl<'a> Name<'a> {
     pub fn new(ctx: &'a Context, of: &'static str, find: Find) -> Name<'a> {
         let seen = Seen::default();
-        Name { ctx, of, find, there: false, opened: false, seen }
+        Name { ctx, of, find, there: false, opened: false, text: None, seen }
+    }
+
+    /// Ask for it in the status line, under `text`; it can be left blank.
+    fn under(self, text: &'a Input) -> Name<'a> {
+        Name { text: Some(text), ..self }
     }
 
     /// Refuse the name of no note.
@@ -247,11 +435,24 @@ impl Page for Name<'_> {
 
     fn status(&self) -> Vec<Vec<Span>> {
         let state = self.seen.state.map(str::to_string);
-        parts([format!("{} name", self.of)].into_iter().chain(state))
+        let what = format!("{} name", self.of);
+        let what = self.text.is_none().then_some(what);
+        parts(what.into_iter().chain(state))
     }
 
     fn keys(&self) -> &'static [&'static str] {
-        &["enter next", "esc cancel"]
+        match self.text {
+            Some(_) => ASKING,
+            None => &["enter next", "esc cancel"],
+        }
+    }
+
+    fn is_dirty(&self, name: &str) -> bool {
+        self.text.is_none() && !name.trim().is_empty()
+    }
+
+    fn under(&self) -> Option<(&'static str, &Input)> {
+        self.text.map(|text| (self.of, text))
     }
 
     fn details(&self) -> &[String] {
@@ -284,7 +485,7 @@ impl Page for Name<'_> {
             return Err("a name is one line".to_string());
         }
         if name.trim().is_empty() {
-            return Ok(false);
+            return Ok(self.text.is_some());
         }
         match (self.find)(self.ctx, name)? {
             None if self.there => Err(no_note(name)),

@@ -11,11 +11,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{ArgGroup, Parser};
-use page::{typed, Edit, Name, NewShot, Page as _, To};
+use page::{typed, Edit, Name, NewShot, Page as _};
 use plc_bar::input::Input;
 use plc_bar::{Bar, Look};
 use plc_plugin::{link, wrap, Context, Open, Shot};
-use stash::Stash;
 
 /// Type a shot in a bar, into today's note, this week's or a named one, or
 /// change the text of a note.
@@ -201,16 +200,7 @@ fn shoot(
     mut cli: Cli,
 ) -> Result<String, String> {
     let mut input = Input::default();
-    let to = match &cli.note {
-        Some(Some(name)) => match ctx.note(name)? {
-            Some(path) => To::There(details::of(ctx, &path)),
-            None => To::New,
-        },
-        // One there already is edited, not shot into.
-        _ if cli.murmur.is_some() => To::New,
-        _ => To::Dated,
-    };
-    let mut page = NewShot { cli: &mut cli, stash: Stash::of(ctx), to };
+    let mut page = NewShot::new(ctx, &mut cli)?;
     let done = typed(&mut bar, &mut input, &mut page).map_err(terminal)?;
     drop(bar);
     if !done {

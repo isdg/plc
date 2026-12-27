@@ -738,7 +738,18 @@ and in .plcrc, if you like, how the bar looks, in plc voice too:
     tables, headings, links and ledger entries stay whole. A note you
     change has all its long lines broken.
   - Tab switches between today's note and this week's, and the status line
-    says which; with -n, -m or -e it does nothing.
+    says which, then the postfix and the @TAG; with -n, -m or -e it does
+    nothing.
+  - Alt-X, Alt-T, Alt-N and Alt-W turn the flag of that letter on or off
+    while you type. The first three ask for what the flag takes in the
+    status line, under the text, and begin with what it had last. Enter sets
+    it, or leaves it off when blank, and Esc goes back:
+
+        postfix: call                               enter set   esc back
+
+    A shot goes to one note, so the last key wins: Alt-W leaves a named one
+    for this week's, and Alt-N off goes back to where the shot was going.
+    With -m or -e they do nothing.
   - With -n, the status line says whether the note is new or there already,
     and Enter creates it or appends to it. The line below says where one
     there is, how long, and when it changed; so it does with -e, and while

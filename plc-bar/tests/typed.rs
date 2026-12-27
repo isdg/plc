@@ -248,3 +248,170 @@ fn a_murmur_is_named_then_written_then_changed() {
     let changed = home.typed(&["-m"], &[name, ("editing", "ns.\r")]);
     assert_eq!(changed, new.replace("It rai\n", "It rains.\n"));
 }
+
+const ALT_X: &str = "\x1bx";
+const ALT_T: &str = "\x1bt";
+const ALT_N: &str = "\x1bn";
+const ALT_W: &str = "\x1bw";
+/// The status with no flag on, up to where the keys are.
+const DAILY: &str = "  daily          ";
+const WEEKLY: &str = "  weekly          ";
+
+#[test]
+fn flags_are_turned_on_under_the_text() {
+    let home = Home::new("typed-on");
+    let note = home.typed(
+        &[],
+        &[
+            (DAILY, "ring"),
+            ("> ring", ALT_X),
+            ("postfix: ", "call"),
+            ("postfix: call", "\r"),
+            ("daily   call     ", ALT_T),
+            ("tag: ", "pr\r"),
+            ("daily   call   @pr    enter save", " Anna\r"),
+        ],
+    );
+    let end = note.split("call 20").nth(1).unwrap();
+    assert!(end.contains("@pr") && end.ends_with("ring Anna\n"), "{note}");
+}
+
+#[test]
+fn a_flag_turned_off_asks_with_what_it_had() {
+    let home = Home::new("typed-off");
+    let note = home.typed(
+        &["-x", "call"],
+        &[
+            ("daily   call     ", ALT_X),
+            (DAILY, ALT_X),
+            ("postfix: call   ", "s\r"),
+            ("daily   calls     ", ALT_X),
+            (DAILY, ALT_X),
+            // Left blank, it is off and has nothing to begin with.
+            ("postfix: calls", "\x15\r"),
+            (DAILY, ALT_X),
+            ("postfix:                ", "mail\r"),
+            ("daily   mail     ", "one\r"),
+        ],
+    );
+    assert!(note.contains("mail 20") && !note.contains("call"), "{note}");
+}
+
+#[test]
+fn leaving_a_prompt_changes_nothing() {
+    let home = Home::new("typed-back");
+    let note = home.typed(
+        &[],
+        &[
+            (DAILY, "one"),
+            ("> one", ALT_T),
+            ("tag: ", "pr"),
+            ("tag: pr", "\x1b[27u"),
+            (DAILY, ALT_T),
+            // What was typed then is not what the flag had.
+            ("tag:                ", "\x03"),
+            (DAILY, " two\r"),
+        ],
+    );
+    assert!(note.ends_with("one two\n") && !note.contains("@pr"), "{note}");
+}
+
+#[test]
+fn what_a_flag_cannot_take_is_asked_again() {
+    let home = Home::new("typed-refused");
+    let note = home.typed(
+        &[],
+        &[
+            (DAILY, ALT_X),
+            ("postfix: ", "a/b\r"),
+            ("a/b   --postfix must not contain a path", "\x15ledger\r"),
+            ("ledger   a +ledger postfix makes a file", "\x15a\nb\r"),
+            ("a b   a postfix is one line", "\x03mail\r"),
+            ("daily   mail     ", ALT_T),
+            ("tag: ", "a]\r"),
+            ("a]   --tag must not contain brackets", "\x15pr\r"),
+            ("daily   mail   @pr    enter save", ALT_N),
+            ("note: ", "a/b\r"),
+            ("a/b   name must not contain a path", "\x15idea"),
+            ("note: idea   new", "\r"),
+            ("idea   mail   @pr   new", "one\r"),
+        ],
+    );
+    assert!(note.contains("mail 20") && note.ends_with("one\n"), "{note}");
+}
+
+#[test]
+fn a_shot_goes_where_the_last_key_says() {
+    let home = Home::new("typed-where");
+    fs::write(home.0.join("palace/notes/idea.md"), "held\n").unwrap();
+    let to_idea = [
+        (DAILY, "one"),
+        ("> one", ALT_N),
+        ("note: ", "idea"),
+        ("note: idea   exists", ""),
+        ("notes/idea.md   1 line", "\r"),
+        ("idea   append", ALT_W),
+        (WEEKLY, ALT_N),
+        ("note: idea   exists", "\r"),
+        ("idea   append", ALT_N),
+        // Off, it is back to the week it came from.
+        (WEEKLY, ALT_W),
+        (DAILY, ALT_W),
+        (WEEKLY, ALT_N),
+        ("note: idea", "\r"),
+        ("idea   append", "\r"),
+    ];
+    let note = home.typed(&[], &to_idea);
+    assert!(note.starts_with("held\n") && note.ends_with("one\n"), "{note}");
+
+    let steps = &[("idea   append", ALT_N), (DAILY, "two\r")];
+    let daily = home.typed(&["-n", "idea"], steps);
+    assert!(!daily.contains("held") && daily.ends_with("two\n"), "{daily}");
+}
+
+#[test]
+fn a_new_murmur_takes_no_flag() {
+    let home = Home::new("typed-murmur-flags");
+    let all = [ALT_X, ALT_T, ALT_N, ALT_W].concat() + "it rains";
+    let steps = &[("enter create", &*all), ("> it rains", "\r")];
+    let note = home.typed(&["-m", "rain"], steps);
+    assert!(note.ends_with("it rains\n"), "{note}");
+    assert!(home.0.join("palace").join("notes").is_dir());
+}
+
+#[test]
+fn flags_turn_on_from_a_russian_layout() {
+    let home = Home::new("typed-russian");
+    let note = home.typed(
+        &[],
+        &[
+            // As tmux sends Alt and a letter, and as kitty's protocol does.
+            (DAILY, "\x1bч"),
+            ("postfix: ", "звонок\r"),
+            ("daily   звонок     ", "\x1b[1077;3u"),
+            ("tag: ", "pr\r"),
+            ("daily   звонок   @pr  enter save", "раз\r"),
+        ],
+    );
+    assert!(note.contains("звонок 20") && note.contains("@pr"), "{note}");
+}
+
+#[test]
+fn a_prompt_has_the_keys_of_a_text() {
+    let home = Home::new("typed-keys");
+    let note = home.typed(
+        &[],
+        &[
+            (DAILY, "all calls"),
+            ("> all calls", ALT_X),
+            // Alt-r goes nowhere, and a search looks at what is asked.
+            ("postfix: ", "cal\x1br\x12"),
+            ("cal   search up: ", "ca"),
+            ("cal   search up: ca", "\r"),
+            ("postfix: cal   ", "\x05l\r"),
+            ("daily   call     ", "\r"),
+        ],
+    );
+    assert!(note.contains("call 20"), "{note}");
+    assert!(note.ends_with("all calls\n"), "{note}");
+}

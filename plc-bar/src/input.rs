@@ -54,6 +54,8 @@ pub enum Asked {
     Clear,
     /// To go to the start of this row, with `go_to_row`.
     Window(Spot),
+    /// What Alt and this letter are for: nothing in a text.
+    Alt(char),
 }
 
 /// The key's code, a Russian letter under Ctrl or Alt as the Latin one on
@@ -206,7 +208,8 @@ impl Input {
                 self.step = Step::Window(spot);
                 return Some(Asked::Window(spot));
             }
-            KeyCode::Char(c) if !alt => {
+            KeyCode::Char(c) if alt => return Some(Asked::Alt(c)),
+            KeyCode::Char(c) => {
                 self.insert(c.encode_utf8(&mut [0; 4]));
                 let space = c.is_whitespace();
                 self.step = if space { Step::Space } else { Step::Word };
@@ -494,11 +497,9 @@ mod tests {
             ("|ab\nc", End, NONE, "ab|\nc"),
             ("one tw|o", Left, ALT, "one |two"),
             ("one| two x", Right, CTRL, "one two| x"),
-            ("a|", Char('x'), ALT, "a|"),
             ("да|", Char('ф'), CTRL, "|да"),
             ("раз два|", Char('и'), ALT, "раз |два"),
             ("|раз два", Char('в'), ALT, "| два"),
-            ("да|", Char('ф'), ALT, "да|"),
             ("да|", Char('ф'), NONE, "даф|"),
             ("a\nb|c", Char('<'), ALT, "|a\nbc"),
             ("a|b\nc", Char('>'), ALT, "ab\nc|"),
@@ -630,6 +631,10 @@ mod tests {
         assert_eq!(on(KeyCode::Char('['), CTRL), Some(Asked::Cancel));
         assert_eq!(on(KeyCode::Char('m'), CTRL), Some(Asked::Enter));
         assert_eq!(on(KeyCode::Char('l'), CTRL), Some(Asked::Clear));
+        for (c, latin) in [('x', 'x'), ('X', 'x'), ('ч', 'x'), ('ф', 'a')] {
+            assert_eq!(on(KeyCode::Char(c), ALT), Some(Asked::Alt(latin)));
+        }
+        assert_eq!(on(KeyCode::Char('x'), CTRL | ALT), None);
         assert_eq!((input.text(), input.cursor()), ("", 0));
     }
 
