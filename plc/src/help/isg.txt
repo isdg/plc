@@ -16,5 +16,5 @@ FLAGS
     -l, --list        List the notes, newest first.
     -L, --mark        Mark this note last, without opening it.
         --last        The last note, as with no flag.
-    -x, --postfix     Add +TEXT to the new note's file name: isg5+TEXT.md.
-    -t, --tag         Add a @TAG line under the new note's stamp.
+    -x, --postfix     With -n, add +TEXT to the file name: isg5+TEXT.md.
+    -t, --tag         With -n, add a @TAG line under the note's stamp.

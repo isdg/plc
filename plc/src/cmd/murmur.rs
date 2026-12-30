@@ -25,7 +25,7 @@ pub(crate) use plc_core::shot::MURMURS as SUBDIR;
 #[derive(Args)]
 pub struct MurmurArgs {
     /// List murmur notes newest-first (zsh pipes this through fzf).
-    #[arg(short = 'l', long = "list")]
+    #[arg(short = 'l', long = "list", exclusive = true)]
     list: bool,
     /// Resolve the note changed last, creating none.
     #[arg(long = "last", exclusive = true)]

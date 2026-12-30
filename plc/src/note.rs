@@ -16,6 +16,18 @@ pub struct NoteArgs {
     pub tag: Option<String>,
 }
 
+/// Have the flags of [`NoteArgs`] go with `--new` alone, in a command that
+/// opens notes too: for its `mut_args`.
+pub fn only_new(arg: clap::Arg) -> clap::Arg {
+    match arg.get_id().as_str() {
+        // clap waives a requirement that conflicts with a flag given.
+        "postfix" | "tag" => arg
+            .requires("new")
+            .conflicts_with_all(["list", "mark", "last"]),
+        _ => arg,
+    }
+}
+
 impl NoteArgs {
     pub fn opts(&self) -> Result<NoteOpts, String> {
         NoteOpts::new(self.postfix.clone(), self.tag.clone())

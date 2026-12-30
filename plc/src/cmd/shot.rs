@@ -45,7 +45,7 @@ pub struct ShotArgs {
     inline: Option<String>,
     /// Make a file with no stamp header: an empty note, or with `-i` just
     /// the inline text.
-    #[arg(short = 'H', long = "no-header")]
+    #[arg(short = 'H', long = "no-header", conflicts_with = "tag")]
     no_header: bool,
     /// Resolve the note the last shot went to instead of taking one: with
     /// `-w` the last weekly one, with `-p` the last file in its dir.

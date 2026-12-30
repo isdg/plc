@@ -32,6 +32,10 @@ pub(crate) const SUBDIR: &str = "notes/me/writing/isg";
 const TAG: &str = "isg";
 
 #[derive(Args)]
+#[command(mut_args(|arg| match arg.get_id().as_str() {
+    "postfix" | "tag" => note::only_new(arg).conflicts_with("name"),
+    _ => arg,
+}))]
 pub struct IsgArgs {
     /// List isg notes newest-first (zsh pipes this through fzf).
     #[arg(

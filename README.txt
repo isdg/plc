@@ -120,16 +120,19 @@ ENVIRONMENT
 NOTE OPTIONS
 -------------------------------------------------------------------------------
 
-The commands that create a note (daily, weekly, shot, add, top, do, murmur,
-isg) take:
+The commands that create a note (daily, weekly, shot, add, top, todo,
+murmur, isg) take:
 
     -x, --postfix TEXT   append +TEXT to the created note's filename, before
                          the extension (2026-07-14T20.28.md → …+TEXT.md);
                          each run of spaces inside TEXT becomes one + too
                          (-x "a  b" → …+a+b.md), and to the stamp's
                          prefix (isg+TEXT 2026-07-14 20:28:00 +0200)
-    -t, --tag TAG       seed an extra @TAG line into the new
-                         note's body, under its stamp (none with shot -H)
+    -t, --tag TAG        seed an extra @TAG line into the new
+                         note's body, under its stamp (so not with
+                         shot -H)
+
+todo and isg open notes too, so there both need -n.
 
 daily and weekly leave a postfix as a block in the day's or week's note,
 created first if need be, rather than make a …+TEXT.md. The block's stamp

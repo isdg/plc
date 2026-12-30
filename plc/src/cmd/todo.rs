@@ -28,6 +28,7 @@ use crate::note::{self, NoteOpts};
 pub(crate) const SUBDIR: &str = "notes/management/todo";
 
 #[derive(Args)]
+#[command(mut_args(note::only_new))]
 pub struct TodoArgs {
     /// Create a new todo note for the current week and mark it last.
     #[arg(
