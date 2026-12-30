@@ -65,7 +65,8 @@ pub fn run(
         .name
         .or(args.positional)
         .ok_or_else(|| "murmur: a note name is required (or pass -l to list)".to_string())?;
-    let filename = ensure_md(name.trim())?;
+    let filename =
+        note::md_name(&name).map_err(|e| format!("murmur: {e}"))?;
     let target = note_dir.join(opts.filename(&filename));
     let found = note::named_like(palace.root(), &target)
         .map_err(|e| format!("murmur: {e}"))?;
@@ -75,36 +76,4 @@ pub fn run(
     note::ensure_named_note(palace.root(), SUBDIR, &filename, MURMUR, opts)
         .map(|p| p.display().to_string())
         .map_err(|e| format!("murmur: {e}"))
-}
-
-/// Append `.md` to a note name when absent. Errors on an empty name.
-fn ensure_md(name: &str) -> Result<String, String> {
-    if name.is_empty() {
-        return Err("murmur: empty name".to_string());
-    }
-    if name.ends_with(".md") {
-        Ok(name.to_string())
-    } else {
-        Ok(format!("{name}.md"))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ensure_md_appends() {
-        assert_eq!(ensure_md("foo").unwrap(), "foo.md");
-    }
-
-    #[test]
-    fn ensure_md_keeps_extension() {
-        assert_eq!(ensure_md("foo.md").unwrap(), "foo.md");
-    }
-
-    #[test]
-    fn ensure_md_rejects_empty() {
-        assert!(ensure_md("").is_err());
-    }
 }

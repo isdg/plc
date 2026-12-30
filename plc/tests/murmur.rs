@@ -47,3 +47,17 @@ fn a_note_elsewhere_in_the_vault_is_opened() {
                 notes/me/wind.md, notes/triage/Wind.md";
     assert_eq!(err, want);
 }
+
+#[test]
+fn a_name_is_one_file_name() {
+    let home = vault("murmur-escape");
+    home.write(&format!("{DIR}/sub/kept.md"), "x\n");
+    for name in ["sub/wind", "../../../../../wind", "/wind"] {
+        let err = fail(&mut home.plc(&["murmur", name]));
+        let want = "murmur: name must not contain a path separator: ";
+        assert_eq!(err, format!("{want}{name}"));
+    }
+    assert!(!home.path("wind.md").exists());
+    assert!(!home.path(&format!("{DIR}/sub/wind.md")).exists());
+    assert_eq!(fail(&mut home.plc(&["murmur", " "])), "murmur: empty name");
+}
