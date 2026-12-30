@@ -85,11 +85,12 @@ fn new_note(
     let start = rc::week_start().map_err(|e| format!("todo: {e}"))?;
     let today = Local::now().date_naive();
     let name = format!("todo-{}.md", week::label(today, start));
-    write_pointer(pointer, &name)?;
     let sign = note::SIGNATURE;
-    note::ensure_note(root, SUBDIR, &name, "todo", None, sign, opts)
-        .map(|p| p.display().to_string())
-        .map_err(|e| format!("todo: {e}"))
+    let path = note::ensure_note(root, SUBDIR, &name, "todo", None, sign, opts)
+        .map_err(|e| format!("todo: {e}"))?;
+    // The written name: --postfix makes another file.
+    write_pointer(pointer, &opts.filename(&name))?;
+    Ok(path.display().to_string())
 }
 
 /// `-L NAME`: re-point "last" at an existing note, `.md` optional.

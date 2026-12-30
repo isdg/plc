@@ -83,3 +83,14 @@ fn todo_lists_the_note_changed_last_first() {
         "    todo-2026-W01.md\n  * todo-2026-W02.md\n    x.md\n"
     );
 }
+
+#[test]
+fn a_new_todo_is_the_last_with_its_postfix_too() {
+    let home = with_vault("last-todo-postfix");
+    let plain = ok(&mut home.plc(&["todo", "-n"]));
+    for postfix in ["b", "a"] {
+        let new = ok(&mut home.plc(&["todo", "-n", "-x", postfix]));
+        assert_ne!(new, plain);
+        assert_eq!(ok(&mut home.plc(&["todo"])), new);
+    }
+}
