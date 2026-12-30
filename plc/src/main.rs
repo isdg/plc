@@ -11,6 +11,7 @@ mod note;
 
 use std::env;
 use std::ffi::OsString;
+use std::path::Path;
 use std::process::ExitCode;
 
 use clap::error::{ContextKind, ContextValue};
@@ -152,6 +153,9 @@ fn main() -> ExitCode {
         Cmd::Plugin(args) => cmd::plugin::run(args),
     };
 
+    if let Ok(path) = &result {
+        note::warn_untagged(Path::new(path), &opts);
+    }
     cli::finish(result)
 }
 

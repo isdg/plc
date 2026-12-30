@@ -132,7 +132,9 @@ murmur, isg) take:
                          note's body, under its stamp (so not with
                          shot -H)
 
-todo and isg open notes too, so there both need -n.
+todo and isg open notes too, so there both need -n. A note there already
+is not rewritten: when it lacks the @TAG, plc says so on stderr, and prints
+its path as ever.
 
 daily and weekly leave a postfix as a block in the day's or week's note,
 created first if need be, rather than make a …+TEXT.md. The block's stamp

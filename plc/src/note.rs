@@ -1,5 +1,10 @@
 //! The flags of the note commands, over the note writing of `plc_core`.
 
+use std::fs;
+use std::path::Path;
+
+use plc_core::{at, lone_link};
+
 pub use plc_core::note::*;
 
 /// The flags of every command that creates a note.
@@ -31,5 +36,20 @@ pub fn only_new(arg: clap::Arg) -> clap::Arg {
 impl NoteArgs {
     pub fn opts(&self) -> Result<NoteOpts, String> {
         NoteOpts::new(self.postfix.clone(), self.tag.clone())
+    }
+}
+
+/// Say that the note at `path` did not get the tag of `opts`, when it does
+/// not hold it: it was there already, and plc does not rewrite notes.
+pub fn warn_untagged(path: &Path, opts: &NoteOpts) {
+    let (Some(tag), Ok(held)) = (opts.tag(), fs::read(path)) else { return };
+    let held = String::from_utf8_lossy(&held);
+    let links = held.lines().filter_map(lone_link);
+    let tags: Vec<String> = links.map(str::to_string).collect();
+    let only_tag = NoteOpts::new(None, Some(tag.to_string()));
+    if only_tag.is_ok_and(|only_tag| !only_tag.fits("", &tags)) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let tag = at::link(tag);
+        eprintln!("plc: {name} is there already: {tag} not added");
     }
 }
