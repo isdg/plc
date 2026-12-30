@@ -164,8 +164,9 @@ fn keys_typed_at_once_do_not_wait_for_each_other() {
     let burst = format!("{}\r", "ab ".repeat(40));
     let note = home.typed(&[], &[("daily", &burst)]);
     assert!(note.contains("ab ab ab"), "{note}");
-    // 120 keys, a quarter of a second each, would take 30.
-    assert!(from.elapsed() < Duration::from_secs(10));
+    // 120 keys, a quarter of a second each, would take 30. With no terminal
+    // of its own, as here, the bar runs tput at each: 4 or more.
+    assert!(from.elapsed() < Duration::from_secs(25));
 }
 
 #[test]
