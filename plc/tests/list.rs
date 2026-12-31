@@ -89,6 +89,17 @@ fn named_notes_are_listed_by_their_last_change() {
 }
 
 #[test]
+fn a_notes_dir_above_other_kinds_lists_its_own() {
+    let home = with_vault("list-above");
+    home.write(".plc/.plcrc", "vault = ~/palace\nnotes = notes\n");
+    let own = note(&home, "palace/notes/work/idea.md", 10);
+    note(&home, "palace/notes/me/writing/murmur/rain.md", 0);
+    note(&home, &format!("{DAILY}/2020/03/2020-03-05.md"), 0);
+    assert_eq!(ok(&mut home.plc(&["note", "-l"])), "work/idea.md");
+    assert_eq!(ok(&mut home.plc(&["note", "--last"])), display(&own));
+}
+
+#[test]
 fn the_last_murmur_is_the_one_changed_last() {
     let home = with_vault("list-murmur");
     let dir = "palace/notes/me/writing/murmur";

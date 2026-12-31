@@ -248,6 +248,11 @@ fn a_murmur_is_named_then_written_then_changed() {
     assert!(new.ends_with("It rai\n"), "{new}");
     let changed = home.typed(&["-m"], &[name, ("editing", "ns.\r")]);
     assert_eq!(changed, new.replace("It rai\n", "It rains.\n"));
+    // It is no shot, so `plc shot --last` is not it.
+    let last = home.0.join(".plc/palace/last-shot");
+    assert!(!last.exists());
+    home.typed(&[], &[(DAILY, "hi\r")]);
+    assert!(last.exists());
 }
 
 const ALT_X: &str = "\x1bx";
