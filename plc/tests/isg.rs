@@ -72,6 +72,11 @@ fn follow_needs_new() {
     ok(&mut home.plc(&["isg", "-n"]));
     fail(&mut home.plc(&["isg", "-f"]));
     fail(&mut home.plc(&["isg", "--follow", "0"]));
+    for args in [&["isg0"][..], &["--last"], &["-l"], &["-L", "isg0"]] {
+        let args = [&["isg"], args, &["-f"]].concat();
+        let out = home.plc(&args).output().unwrap();
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+    }
 }
 
 #[test]

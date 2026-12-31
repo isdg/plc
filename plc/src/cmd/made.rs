@@ -74,7 +74,9 @@ pub struct IndexArgs {
         long = "follow",
         value_name = "INDEX",
         num_args = 0..=1,
-        requires = "new"
+        requires = "new",
+        // clap waives a requirement that conflicts with a flag given.
+        conflicts_with_all = ["name", "list", "mark", "last"]
     )]
     pub follow: Option<Option<u64>>,
 }
