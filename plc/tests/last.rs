@@ -94,3 +94,24 @@ fn a_new_todo_is_the_last_with_its_postfix_too() {
         assert_eq!(ok(&mut home.plc(&["todo"])), new);
     }
 }
+
+#[test]
+fn a_name_is_a_note_of_the_kind() {
+    let home = with_vault("last-escape");
+    home.write("palace/notes/management/weekly/2026-W01.md", "a\n");
+    home.write("palace/notes/me/writing/murmur/idea.md", "a\n");
+    ok(&mut home.plc(&["isg", "-n"]));
+    ok(&mut home.plc(&["todo", "-n"]));
+    let last = [["isg"], ["todo"]].map(|args| ok(&mut home.plc(&args)));
+    let what = "name must not contain a path separator";
+    for (args, name) in [
+        (&["isg"][..], "../murmur/idea"),
+        (&["isg", "-L"], "../murmur/idea"),
+        (&["todo", "-L"], "../weekly/2026-W01.md"),
+    ] {
+        let err = fail(&mut home.plc(&[args, &[name]].concat()));
+        assert_eq!(err, format!("{}: {what}: {name}", args[0]));
+    }
+    assert_eq!(fail(&mut home.plc(&["todo", "-L", " "])), "todo: empty name");
+    assert_eq!([["isg"], ["todo"]].map(|a| ok(&mut home.plc(&a))), last);
+}

@@ -100,11 +100,7 @@ fn mark_last(
     pointer: &Path,
     name: &str,
 ) -> Result<String, String> {
-    let name = name.trim();
-    let file = match name.ends_with(".md") {
-        true => name.to_string(),
-        false => format!("{name}.md"),
-    };
+    let file = note::md_name(name).map_err(|e| format!("todo: {e}"))?;
     let target = note_dir.join(&file);
     if !target.is_file() {
         return Err(format!("todo: no such note: {}", target.display()));

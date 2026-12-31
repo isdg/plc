@@ -133,7 +133,7 @@ pub fn run(
 
 /// The file of the note `name`, which has to be there.
 fn existing(note_dir: &Path, name: &str) -> Result<String, String> {
-    let file = with_md(name.trim())?;
+    let file = note::md_name(name).map_err(|e| format!("isg: {e}"))?;
     if !note_dir.join(&file).is_file() {
         return Err(format!("isg: no such note: {file}"));
     }
@@ -225,18 +225,6 @@ fn num_to_letters(mut n: u64) -> String {
     out.iter().rev().collect()
 }
 
-/// Append `.md` to a basename when absent. Errors on an empty name.
-fn with_md(name: &str) -> Result<String, String> {
-    if name.is_empty() {
-        return Err("isg: empty name".to_string());
-    }
-    if name.ends_with(".md") {
-        Ok(name.to_string())
-    } else {
-        Ok(format!("{name}.md"))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -272,13 +260,6 @@ mod tests {
         assert_eq!(next_index(&s(&["isg1.md", "isg2+review.md"])), 3);
         // isg4 itself deleted, its follow-up kept: 4 stays taken.
         assert_eq!(next_index(&s(&["isg3.md", "isg4b.md"])), 5);
-    }
-
-    #[test]
-    fn with_md_appends_and_rejects_empty() {
-        assert_eq!(with_md("isg5").unwrap(), "isg5.md");
-        assert_eq!(with_md("isg5.md").unwrap(), "isg5.md");
-        assert!(with_md("").is_err());
     }
 
     #[test]
