@@ -111,7 +111,7 @@ fn answer(
         return Ok(format!("Marked as last: {file}"));
     }
 
-    let names = list::names(&dir);
+    let names = list::names(&dir)?;
     let last = last(kind, &dir, &pointer, &names);
     if args.list {
         return Ok(list::marked(&names, last.as_deref()));

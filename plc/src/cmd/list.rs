@@ -3,6 +3,7 @@
 
 use std::cmp::Reverse;
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use chrono::NaiveDate;
@@ -29,20 +30,22 @@ impl ListArgs {
     pub fn answer(
         &self,
         dir: &Path,
-        notes: impl FnOnce() -> Vec<PathBuf>,
+        notes: impl FnOnce() -> Result<Vec<PathBuf>, String>,
         is_past: impl Fn(&Path) -> bool,
     ) -> Option<Result<String, String>> {
-        if self.last {
-            let last = notes().into_iter().find(|note| is_past(note));
-            let shown = last.map(|note| note.display().to_string());
-            return Some(shown.ok_or_else(|| "no note yet".to_string()));
+        if !(self.last || self.list) {
+            return None;
         }
-        self.list.then(|| {
-            let found = notes();
+        Some(notes().and_then(|found| {
+            if self.last {
+                let last = found.iter().find(|note| is_past(note));
+                let shown = last.map(|note| note.display().to_string());
+                return shown.ok_or_else(|| "no note yet".to_string());
+            }
             let rows: Vec<_> =
                 found.iter().map(|note| path_in(dir, note)).collect();
             Ok(rows.join("\n"))
-        })
+        }))
     }
 }
 
@@ -74,13 +77,19 @@ pub fn changed(
 }
 
 /// Every note in `dir`, `+ledger` ones too, the last changed first.
-pub fn within(dir: &Path) -> Vec<PathBuf> {
-    by_change(notes::walk(dir))
+pub fn within(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    // The walk leaves out what it can't read, `dir` itself too.
+    match fs::read_dir(dir) {
+        Ok(_) => Ok(by_change(notes::walk(dir))),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 /// [`within`], by their paths in `dir`.
-pub fn names(dir: &Path) -> Vec<String> {
-    within(dir).iter().map(|note| path_in(dir, note)).collect()
+pub fn names(dir: &Path) -> Result<Vec<String>, String> {
+    let found = within(dir)?;
+    Ok(found.iter().map(|note| path_in(dir, note)).collect())
 }
 
 /// The path of `note` in `dir`.

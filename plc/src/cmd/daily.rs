@@ -54,7 +54,7 @@ pub fn run(
     let (root, dir) = (palace.root(), palace.root().join(DAILY));
     let answer = args.listed.answer(
         &dir,
-        || list::dated(root, &dir, &kind::DAILY, list::is_day),
+        || Ok(list::dated(root, &dir, &kind::DAILY, list::is_day)),
         |note| list::date(note) <= today.to_string().as_str(),
     );
     if let Some(answer) = answer {

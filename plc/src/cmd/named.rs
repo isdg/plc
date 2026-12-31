@@ -43,7 +43,10 @@ pub fn run(
     let root = vault_root().ok();
     let listed = || match kind {
         // Its dir may hold those of other kinds.
-        &NOTE => list::changed(root.as_deref().unwrap_or(&dir), &dir, kind),
+        &NOTE => {
+            let root = root.as_deref().unwrap_or(&dir);
+            Ok(list::changed(root, &dir, kind))
+        }
         _ => list::within(&dir),
     };
     if let Some(answer) = args.listed.answer(&dir, listed, |_| true) {

@@ -163,3 +163,16 @@ fn a_list_makes_no_dir() {
         assert!(!home.path(dir).exists(), "{kind}");
     }
 }
+
+#[test]
+fn a_dir_that_cannot_be_read_is_not_an_empty_one() {
+    let home = with_vault("filed-unread");
+    for (kind, dir) in [("murmur", MURMUR), ("todo", TODO), ("isg", ISG)] {
+        // A file in its place fails for root too, as no permission would.
+        home.write(dir, "x\n");
+        for args in [&[kind, "-l"][..], &[kind, "--last"]] {
+            let err = fail(&mut home.plc(args));
+            assert!(err.contains("os error"), "{args:?}: {err}");
+        }
+    }
+}

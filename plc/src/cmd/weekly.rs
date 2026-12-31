@@ -54,7 +54,7 @@ pub fn run(
     let this = week::label(today, start);
     let answer = args.listed.answer(
         &dir,
-        || list::dated(root, &dir, &kind::WEEKLY, list::is_week),
+        || Ok(list::dated(root, &dir, &kind::WEEKLY, list::is_week)),
         |note| list::date(note) <= this.as_str(),
     );
     if let Some(answer) = answer {
