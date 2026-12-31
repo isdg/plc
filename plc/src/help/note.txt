@@ -12,6 +12,7 @@ and print its path.
 
 FLAGS
 
+    -n, --new         The name, as a flag: -n idea.
     -l, --list        List the notes in the notes dir, newest first.
         --last        The note there changed last.
     -x, --postfix     Add +TEXT to the new note's file name: idea+TEXT.md.

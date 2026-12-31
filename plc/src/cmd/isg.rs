@@ -82,7 +82,7 @@ pub fn run(
     opts: &NoteOpts,
 ) -> Result<String, String> {
     let note_dir = palace.root().join(SUBDIR);
-    let names = list::within(&note_dir);
+    let names = list::names(&note_dir);
     let pointer = note::pointer(palace, note::LAST_ISG)
         .map_err(|e| format!("isg: {e}"))?;
     if let Some(name) = args.mark {

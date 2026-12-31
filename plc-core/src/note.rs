@@ -26,9 +26,6 @@ use crate::{fold_name, normalize_target, notes};
 /// `isg` notes (which lead with their own index, e.g. `isg20`).
 pub const SIGNATURE: &str = "isg";
 
-/// The tag every note named by hand carries until it is triaged.
-pub const TRIAGE: &str = "triage";
-
 /// What a run adds to the notes it writes: a postfix, which joins their file
 /// names and stamps, and an extra `@tag` line. The default adds nothing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

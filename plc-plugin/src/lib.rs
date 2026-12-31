@@ -22,6 +22,7 @@ use std::path::{absolute, Path, PathBuf};
 use std::process::ExitCode;
 use std::time::SystemTime;
 
+use plc_core::kind::{MURMUR, NOTE};
 use plc_core::note::NoteOpts;
 use plc_core::rc::{self, Rc};
 use plc_core::vault::Palace;
@@ -143,8 +144,12 @@ impl Context {
         }
         let palace = Palace::resolve()?;
         match &shot.target {
-            Target::Note(name) => shot::named(&palace, name).map(drop),
-            Target::Murmur(name) => shot::murmur(&palace, name).map(drop),
+            Target::Note(name) => {
+                shot::named(&palace, &NOTE, name).map(drop)
+            }
+            Target::Murmur(name) => {
+                shot::named(&palace, &MURMUR, name).map(drop)
+            }
             Target::Daily | Target::Weekly => Ok(()),
         }
     }
@@ -164,10 +169,10 @@ impl Context {
                 }
             }
             Target::Note(name) => {
-                shot::leave_named(&palace, name, text, &opts)
+                shot::leave_named(&palace, &NOTE, name, text, &opts)
             }
             Target::Murmur(name) => {
-                shot::leave_murmur(&palace, name, text, &opts)
+                shot::leave_named(&palace, &MURMUR, name, text, &opts)
             }
         }
     }
@@ -186,7 +191,7 @@ impl Context {
 
     /// The note `plc note` finds by this name, an empty one too.
     pub fn find(&self, name: &str) -> Result<Option<PathBuf>, String> {
-        let path = shot::named(&Palace::resolve()?, name)?;
+        let path = shot::named(&Palace::resolve()?, &NOTE, name)?;
         Ok(path.is_file().then_some(path))
     }
 
@@ -197,7 +202,7 @@ impl Context {
 
     /// The note a [`Shot::murmur`] `name` goes to, when it holds something.
     pub fn murmur(&self, name: &str) -> Result<Option<PathBuf>, String> {
-        let path = shot::murmur(&Palace::resolve()?, name)?;
+        let path = shot::named(&Palace::resolve()?, &MURMUR, name)?;
         Ok(holds(&path).then_some(path))
     }
 

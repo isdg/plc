@@ -73,11 +73,14 @@ pub fn changed(
     by_change(of_kind(root, dir, kind))
 }
 
-/// Every note in `dir`, `+ledger` ones too, by its path there, the last
-/// changed first.
-pub fn within(dir: &Path) -> Vec<String> {
-    let found = by_change(notes::walk(dir));
-    found.iter().map(|note| path_in(dir, note)).collect()
+/// Every note in `dir`, `+ledger` ones too, the last changed first.
+pub fn within(dir: &Path) -> Vec<PathBuf> {
+    by_change(notes::walk(dir))
+}
+
+/// [`within`], by their paths in `dir`.
+pub fn names(dir: &Path) -> Vec<String> {
+    within(dir).iter().map(|note| path_in(dir, note)).collect()
 }
 
 /// The path of `note` in `dir`.

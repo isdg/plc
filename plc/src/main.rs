@@ -40,9 +40,6 @@ enum Cmd {
     Weekly(cmd::weekly::WeeklyArgs),
     /// Create a timestamped snapshot note in the daily dir (or a chosen path).
     Shot(cmd::shot::ShotArgs),
-    /// Create/resolve a stamped note NAME in the notes dir.
-    #[command(visible_aliases = ["add", "no"])]
-    Note(cmd::add::AddArgs),
     /// Create/resolve TOP.md at the vault root (the palace landing page).
     Top(NoteArgs),
     /// Manage todo notes (week-based) with a "last" pointer.
@@ -51,8 +48,9 @@ enum Cmd {
     Stat(cmd::stat::StatArgs),
     /// List the notes changed and the shots taken last.
     Recent(cmd::recent::RecentArgs),
-    /// Manage free-form murmur notes.
-    Murmur(cmd::murmur::MurmurArgs),
+    /// The kinds of note there are.
+    #[command(flatten)]
+    Kind(cmd::kind::KindCmd),
     /// Create/resolve enumerated isg notes (isg0, isg1, …).
     Isg(cmd::isg::IsgArgs),
     /// Check vault health and propose repairs (`--fix`).
@@ -120,9 +118,8 @@ fn main() -> ExitCode {
         Cmd::Weekly(a) => Some(&a.note),
         Cmd::Top(n) => Some(n),
         Cmd::Shot(a) => Some(&a.note),
-        Cmd::Note(a) => Some(&a.note),
         Cmd::Todo(a) => Some(&a.note),
-        Cmd::Murmur(a) => Some(&a.note),
+        Cmd::Kind(k) => Some(k.note()),
         Cmd::Isg(a) => Some(&a.note),
         _ => None,
     };
@@ -140,12 +137,11 @@ fn main() -> ExitCode {
         Cmd::Daily(args) => with_palace(|p| cmd::daily::run(p, args, &opts)),
         Cmd::Weekly(args) => with_palace(|p| cmd::weekly::run(p, args, &opts)),
         Cmd::Shot(args) => cmd::shot::run(args, &opts),
-        Cmd::Note(args) => cmd::add::run(args, &opts),
         Cmd::Top(_) => with_palace(|p| cmd::top::run(p, &opts)),
         Cmd::Todo(args) => with_palace(|p| cmd::todo::run(p, args, &opts)),
         Cmd::Stat(args) => with_palace(|p| cmd::stat::run(p, args)),
         Cmd::Recent(args) => with_palace(|p| cmd::recent::run(p, args)),
-        Cmd::Murmur(args) => with_palace(|p| cmd::murmur::run(p, args, &opts)),
+        Cmd::Kind(kind) => kind.run(&opts),
         Cmd::Isg(args) => with_palace(|p| cmd::isg::run(p, args, &opts)),
         Cmd::Doctor(args) => cmd::doctor::run(args),
         Cmd::Config(args) => cmd::config::run(args),

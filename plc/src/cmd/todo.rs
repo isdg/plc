@@ -114,14 +114,14 @@ fn mark_last(
 
 /// `-l`: list the notes newest first, marking the "last" one with `*`.
 fn list_notes(note_dir: &Path, pointer: &Path) -> String {
-    let names = list::within(note_dir);
+    let names = list::names(note_dir);
     let last = last_note(note_dir, pointer, &names);
     list::marked(&names, last.as_deref())
 }
 
 /// no-arg: resolve the "last" note's path, erroring if there is no note.
 fn open_last(note_dir: &Path, pointer: &Path) -> Result<String, String> {
-    let names = list::within(note_dir);
+    let names = list::names(note_dir);
     let last = last_note(note_dir, pointer, &names).ok_or_else(|| {
         "todo: no todo notes yet. Run 'plc todo -n' first.".to_string()
     })?;

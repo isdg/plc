@@ -342,7 +342,9 @@ weekly --fold those beside the weekly notes into their week's.
 PLC NOTE
 -------------------------------------------------------------------------------
 
-Usage: plc note NAME | -l | --last        (aliases: plc add, plc no)
+Usage: plc note NAME | -n NAME | -l | --last
+
+plc add and plc no are the same command.
 
 Create or resolve NAME.md (.md appended if missing) in the notes dir, the
 one plc config notes prints: notes in .plcrc, under the vault unless
