@@ -16,7 +16,6 @@ use std::fs;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf, MAIN_SEPARATOR};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use chrono::{DateTime, Local};
 use crate::at::link;
@@ -160,10 +159,13 @@ pub fn md_name(name: &str) -> Result<String, String> {
         let what = "name must not contain a path separator";
         return Err(format!("{what}: {name}"));
     }
-    if name.ends_with(".md") {
-        Ok(name.to_string())
-    } else {
-        Ok(format!("{name}.md"))
+    Ok(with_md(name))
+}
+
+fn with_md(name: &str) -> String {
+    match name.ends_with(".md") {
+        true => name.to_string(),
+        false => format!("{name}.md"),
     }
 }
 
@@ -191,6 +193,27 @@ pub fn named_like(
         .collect();
     let n = found.len();
     Err(format!("{n} notes share the name: {}", shown.join(", ")))
+}
+
+/// The note `name` opens, rather than one to make in `dir`: the one at that
+/// path in `dir`, as lists show those in its dirs, else one [`named_like`] it
+/// under `root`, if there is a root to look in.
+pub fn find(
+    root: Option<&Path>,
+    dir: &Path,
+    name: &str,
+    opts: &NoteOpts,
+) -> Result<Option<PathBuf>, String> {
+    if name.contains('/') {
+        let filed = dir.join(opts.filename(&with_md(name.trim())));
+        // Drops what says nothing, such as `./`, but no `..`.
+        let filed: PathBuf = filed.components().collect();
+        if notes::is_note(dir, &filed) && filed.is_file() {
+            return Ok(Some(filed));
+        }
+    }
+    let target = dir.join(opts.filename(&md_name(name)?));
+    root.map_or(Ok(None), |root| named_like(root, &target))
 }
 
 /// Ensure a note exists at `<root>/<subdir>/<filename>`, seeding the header
@@ -561,39 +584,9 @@ pub fn write_pointer(pointer: &Path, name: &str) -> std::io::Result<()> {
     fs::write(pointer, format!("{name}\n"))
 }
 
-/// List `*.md` basenames in `dir`, newest-first (mtime desc, name asc on ties).
-/// Shared by the `murmur` and `isg` list/pick flows.
-pub fn list_md_by_recency(dir: &Path) -> std::io::Result<Vec<String>> {
-    let mut entries: Vec<(String, SystemTime)> = fs::read_dir(dir)?
-        .flatten()
-        .filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false))
-        .filter_map(|e| {
-            let name = e.file_name().into_string().ok()?;
-            if !name.ends_with(".md") {
-                return None;
-            }
-            let mtime = e.metadata().and_then(|m| m.modified()).unwrap_or(UNIX_EPOCH);
-            Some((name, mtime))
-        })
-        .collect();
-    Ok(order_by_recency(&mut entries))
-}
-
-/// Sort entries newest-first, breaking mtime ties by name ascending, and
-/// return just the names.
-fn order_by_recency(entries: &mut [(String, SystemTime)]) -> Vec<String> {
-    entries.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    entries.iter().map(|(n, _)| n.clone()).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
-
-    fn t(secs: u64) -> SystemTime {
-        UNIX_EPOCH + Duration::from_secs(secs)
-    }
 
     fn postfix(raw: &str) -> Result<Option<String>, String> {
         validate_postfix(Some(raw.to_string()))
@@ -732,24 +725,5 @@ mod tests {
         );
 
         fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
-    fn recency_newest_first() {
-        let mut e = vec![
-            ("old.md".to_string(), t(100)),
-            ("new.md".to_string(), t(300)),
-            ("mid.md".to_string(), t(200)),
-        ];
-        assert_eq!(order_by_recency(&mut e), ["new.md", "mid.md", "old.md"]);
-    }
-
-    #[test]
-    fn recency_ties_break_by_name() {
-        let mut e = vec![
-            ("b.md".to_string(), t(100)),
-            ("a.md".to_string(), t(100)),
-        ];
-        assert_eq!(order_by_recency(&mut e), ["a.md", "b.md"]);
     }
 }

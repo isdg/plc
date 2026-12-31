@@ -79,9 +79,9 @@ fn named_in(
     dir: &Path,
     name: &str,
 ) -> Result<PathBuf, String> {
-    let target = dir.join(note::md_name(name)?);
-    let found = note::named_like(palace.root(), &target)?;
-    Ok(found.unwrap_or(target))
+    let found =
+        note::find(Some(palace.root()), dir, name, &NoteOpts::default())?;
+    found.map_or_else(|| Ok(dir.join(note::md_name(name)?)), Ok)
 }
 
 /// [`leave`] a shot in the note [`named`] `name`.

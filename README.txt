@@ -352,7 +352,8 @@ absolute, else <vault>/notes/triage. A new note holds the stamp line, a
 as typed, less .md and any --postfix. A note of that name
 anywhere in the vault, outside hidden dirs and matched as links match
 names, is kept and its path printed instead; one name two notes share is
-refused. NAME is one file name, so a / in it is refused. Unless notes is
+refused. NAME is one file name: a / in it is refused, unless it is the path
+in the notes dir of a note there already, as -l lists it. Unless notes is
 absolute, the vault must validate.
 
     > plc add idea              # <vault>/notes/triage/idea.md
@@ -378,7 +379,8 @@ Usage: plc todo [-n | -l | -L NAME | --last]
 Week-based todo notes (todo-<GGGG-Www>.md under notes/management/todo)
 with a "last" pointer stored in ~/.plc/<vault>/last-todo, on this
 machine only. With no pointer, or a stale one, the last is the note of the
-latest week.
+latest week. A note moved to a dir in there is listed by its path, and is
+still the one of its week.
 
     (no flag), --last  resolve the "last" todo note's path
     -n, --new          create this week's todo note and mark it "last"
@@ -395,8 +397,8 @@ Usage: plc murmur NAME | -n NAME | -l | --last
 
 Free-form named notes under notes/me/writing/murmur (.md appended if
 missing), seeded with NAME after its tags. A note of that name anywhere
-in the vault is opened instead, as plc add does; with no
-NAME, -l or --last it fails.
+in the vault is opened instead, and a / in NAME read, as plc add does;
+with no NAME, -l or --last it fails.
 
     (positional NAME)  create/resolve NAME
     -n, --new NAME     same, as a flag
@@ -412,7 +414,8 @@ Usage: plc isg [NAME] | --last | -l | -L NAME | -n [-f [INDEX]]
 Enumerated writing notes under notes/me/writing/isg, with a "last" pointer
 stored in ~/.plc/<vault>/last-isg: every note plc creates or opens
 becomes the last. With no pointer, or a stale one, the last is the most
-recently modified note.
+recently modified note. A note moved to a dir in there keeps its number and
+its name: plc isg isg4 finds sub/isg4.md.
 
     (no flag), --last        open the last isg note
     NAME                     open an existing note by basename (.md optional)

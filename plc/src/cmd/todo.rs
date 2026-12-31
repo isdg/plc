@@ -15,13 +15,13 @@
 //! printed path (for `-n`, `--last` / no-arg) with `$EDITOR` and just echoes
 //! the informational output of `-l` / `-L`.
 
-use std::fs;
 use std::path::Path;
 
 use chrono::Local;
 use clap::Args;
 use plc_core::{rc, week};
 
+use crate::cmd::list;
 use crate::config::Palace;
 use crate::note::{self, NoteOpts};
 
@@ -64,14 +64,13 @@ pub fn run(
     let note_dir = root.join(SUBDIR);
     let pointer = note::pointer(palace, note::LAST_TODO)
         .map_err(|e| format!("todo: {e}"))?;
-    fs::create_dir_all(&note_dir).map_err(|e| format!("todo: {e}"))?;
 
     if args.new {
-        new_note(root, &pointer, opts)
+        new_note(root, &note_dir, &pointer, opts)
     } else if let Some(file) = args.mark {
         mark_last(&note_dir, &pointer, &file)
     } else if args.list {
-        list_notes(&note_dir, &pointer)
+        Ok(list_notes(&note_dir, &pointer))
     } else {
         open_last(&note_dir, &pointer)
     }
@@ -80,6 +79,7 @@ pub fn run(
 /// `-n`: create this week's note, point "last" at it, return its path.
 fn new_note(
     root: &Path,
+    note_dir: &Path,
     pointer: &Path,
     opts: &NoteOpts,
 ) -> Result<String, String> {
@@ -87,10 +87,16 @@ fn new_note(
     let today = Local::now().date_naive();
     let name = format!("todo-{}.md", week::label(today, start));
     let sign = note::SIGNATURE;
-    let path = note::ensure_note(root, SUBDIR, &name, "todo", None, sign, opts)
+    let filed = note::find(Some(note_dir), note_dir, &name, opts)
         .map_err(|e| format!("todo: {e}"))?;
-    // The written name: --postfix makes another file.
-    write_pointer(pointer, &opts.filename(&name))?;
+    let path = match filed {
+        Some(path) => path,
+        None => {
+            note::ensure_note(root, SUBDIR, &name, "todo", None, sign, opts)
+                .map_err(|e| format!("todo: {e}"))?
+        }
+    };
+    write_pointer(pointer, &list::path_in(note_dir, &path))?;
     Ok(path.display().to_string())
 }
 
@@ -100,27 +106,22 @@ fn mark_last(
     pointer: &Path,
     name: &str,
 ) -> Result<String, String> {
-    let file = note::md_name(name).map_err(|e| format!("todo: {e}"))?;
-    let target = note_dir.join(&file);
-    if !target.is_file() {
-        return Err(format!("todo: no such note: {}", target.display()));
-    }
+    let file =
+        list::existing(note_dir, name).map_err(|e| format!("todo: {e}"))?;
     write_pointer(pointer, &file)?;
     Ok(format!("Marked as last: {file}"))
 }
 
 /// `-l`: list the notes newest first, marking the "last" one with `*`.
-fn list_notes(note_dir: &Path, pointer: &Path) -> Result<String, String> {
-    let names = md_names(note_dir).map_err(|e| format!("todo: {e}"))?;
+fn list_notes(note_dir: &Path, pointer: &Path) -> String {
+    let names = list::within(note_dir);
     let last = last_note(note_dir, pointer, &names);
-    let newest = note::list_md_by_recency(note_dir)
-        .map_err(|e| format!("todo: {e}"))?;
-    Ok(format_list(&newest, last.as_deref()))
+    format_list(&names, last.as_deref())
 }
 
 /// no-arg: resolve the "last" note's path, erroring if there is no note.
 fn open_last(note_dir: &Path, pointer: &Path) -> Result<String, String> {
-    let names = md_names(note_dir).map_err(|e| format!("todo: {e}"))?;
+    let names = list::within(note_dir);
     let last = last_note(note_dir, pointer, &names).ok_or_else(|| {
         "todo: no todo notes yet. Run 'plc todo -n' first.".to_string()
     })?;
@@ -128,7 +129,7 @@ fn open_last(note_dir: &Path, pointer: &Path) -> Result<String, String> {
 }
 
 /// The last note: the one the pointer names while it exists, else the one
-/// of the latest week, last in the sorted `names`.
+/// of the latest week, by its file name.
 fn last_note(
     note_dir: &Path,
     pointer: &Path,
@@ -136,7 +137,13 @@ fn last_note(
 ) -> Option<String> {
     note::read_pointer(pointer)
         .filter(|name| note_dir.join(name).is_file())
-        .or_else(|| names.iter().rfind(|n| n.starts_with("todo-")).cloned())
+        .or_else(|| {
+            let file = |name: &&String| {
+                name.rsplit('/').next().unwrap_or_default().to_string()
+            };
+            let weeks = names.iter().filter(|n| file(n).starts_with("todo-"));
+            weeks.max_by_key(file).cloned()
+        })
 }
 
 /// Render the listing: `  * <name>` for the last note, `    <name>` otherwise.
@@ -156,22 +163,6 @@ fn format_list(names: &[String], last: Option<&str>) -> String {
 
 fn write_pointer(pointer: &Path, name: &str) -> Result<(), String> {
     note::write_pointer(pointer, name).map_err(|e| format!("todo: {e}"))
-}
-
-/// The `*.md` file names in `dir`, sorted by bytes as `LC_ALL=C sort` does;
-/// none when it does not exist.
-fn md_names(dir: &Path) -> std::io::Result<Vec<String>> {
-    if !dir.is_dir() {
-        return Ok(Vec::new());
-    }
-    let mut names: Vec<String> = fs::read_dir(dir)?
-        .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-        .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| n.ends_with(".md"))
-        .collect();
-    names.sort();
-    Ok(names)
 }
 
 #[cfg(test)]

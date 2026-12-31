@@ -10,6 +10,7 @@ use clap::Args;
 use plc_core::notes;
 
 use crate::cmd::recent::{classify, Kind};
+use crate::note::{self, NoteOpts};
 
 #[derive(Args)]
 pub struct ListArgs {
@@ -36,11 +37,9 @@ impl ListArgs {
             return Some(shown.ok_or_else(|| "no note yet".to_string()));
         }
         self.list.then(|| {
-            let within = |note: &PathBuf| {
-                let shown = note.strip_prefix(dir).unwrap_or(note);
-                shown.display().to_string()
-            };
-            let rows: Vec<String> = notes().iter().map(within).collect();
+            let found = notes();
+            let rows: Vec<_> =
+                found.iter().map(|note| path_in(dir, note)).collect();
             Ok(rows.join("\n"))
         })
     }
@@ -66,7 +65,36 @@ pub fn dated(
 
 /// The notes of `kind` in `dir`, the last changed first.
 pub fn changed(root: &Path, dir: &Path, kind: Kind) -> Vec<PathBuf> {
-    let mut found: Vec<_> = of_kind(root, dir, kind)
+    by_change(of_kind(root, dir, kind))
+}
+
+/// Every note in `dir`, `+ledger` ones too, by its path there, the last
+/// changed first.
+pub fn within(dir: &Path) -> Vec<String> {
+    let found = by_change(notes::walk(dir));
+    found.iter().map(|note| path_in(dir, note)).collect()
+}
+
+/// The path of `note` in `dir`.
+pub fn path_in(dir: &Path, note: &Path) -> String {
+    note.strip_prefix(dir).unwrap_or(note).display().to_string()
+}
+
+/// The note `name` in `dir`, by its path there: the one at that path, else
+/// one of that file name.
+pub fn existing(dir: &Path, name: &str) -> Result<String, String> {
+    let file = match note::find(Some(dir), dir, name, &NoteOpts::default())? {
+        Some(found) => path_in(dir, &found),
+        None => note::md_name(name)?,
+    };
+    match dir.join(&file).is_file() {
+        true => Ok(file),
+        false => Err(format!("no such note: {file}")),
+    }
+}
+
+fn by_change(notes: impl Iterator<Item = PathBuf>) -> Vec<PathBuf> {
+    let mut found: Vec<_> = notes
         .filter_map(|path| {
             let at = fs::metadata(&path).and_then(|m| m.modified()).ok()?;
             Some((Reverse(at), path))

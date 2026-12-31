@@ -12,11 +12,10 @@
 //! The interactive name prompt and the fzf picker stay in the zsh wrapper;
 //! this command is non-interactive and only emits text.
 
-use std::fs;
-
 use clap::Args;
 use plc_core::shot::MURMUR;
 
+use crate::cmd::list;
 use crate::config::Palace;
 use crate::note::{self, NoteOpts};
 
@@ -46,17 +45,12 @@ pub fn run(
     opts: &NoteOpts,
 ) -> Result<String, String> {
     let note_dir = palace.root().join(SUBDIR);
-    fs::create_dir_all(&note_dir).map_err(|e| format!("murmur: {e}"))?;
-
     if args.list {
-        return note::list_md_by_recency(&note_dir)
-            .map(|v| v.join("\n"))
-            .map_err(|e| format!("murmur: {e}"));
+        return Ok(list::within(&note_dir).join("\n"));
     }
 
     if args.last {
-        let newest = note::list_md_by_recency(&note_dir)
-            .map_err(|e| format!("murmur: {e}"))?;
+        let newest = list::within(&note_dir);
         let last = newest.first().ok_or("murmur: no note yet")?;
         return Ok(note_dir.join(last).display().to_string());
     }
@@ -65,14 +59,13 @@ pub fn run(
         .name
         .or(args.positional)
         .ok_or_else(|| "murmur: a note name is required (or pass -l to list)".to_string())?;
-    let filename =
-        note::md_name(&name).map_err(|e| format!("murmur: {e}"))?;
-    let target = note_dir.join(opts.filename(&filename));
-    let found = note::named_like(palace.root(), &target)
+    let found = note::find(Some(palace.root()), &note_dir, &name, opts)
         .map_err(|e| format!("murmur: {e}"))?;
     if let Some(found) = found {
         return Ok(found.display().to_string());
     }
+    let filename =
+        note::md_name(&name).map_err(|e| format!("murmur: {e}"))?;
     note::ensure_named_note(palace.root(), SUBDIR, &filename, MURMUR, opts)
         .map(|p| p.display().to_string())
         .map_err(|e| format!("murmur: {e}"))

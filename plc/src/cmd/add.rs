@@ -41,17 +41,15 @@ pub fn run(args: AddArgs, opts: &NoteOpts) -> Result<String, String> {
         let answer = args.listed.answer(&dir, || changed(&dir), |_| true);
         return answer.unwrap_or_else(|| Err("a note name is required".into())).map_err(add);
     }
-    let filename = note::md_name(&args.name.unwrap_or_default());
-    let filename = filename.map_err(add)?;
+    let name = args.name.unwrap_or_default();
     let dir = rc.notes_dir(vault_root)?;
     // No vault, no other note: an absolute notes dir needs none.
-    if let Ok(palace) = Palace::resolve() {
-        let target = dir.join(opts.filename(&filename));
-        let found = note::named_like(palace.root(), &target).map_err(add)?;
-        if let Some(found) = found {
-            return Ok(found.display().to_string());
-        }
+    let root = vault_root().ok();
+    let found = note::find(root.as_deref(), &dir, &name, opts);
+    if let Some(found) = found.map_err(add)? {
+        return Ok(found.display().to_string());
     }
+    let filename = note::md_name(&name).map_err(add)?;
     note::ensure_named_note(&dir, "", &filename, note::TRIAGE, opts)
         .map(|p| p.display().to_string())
         .map_err(add)

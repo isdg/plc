@@ -20,11 +20,12 @@
 //! machine (see [`note::pointer`]) as `todo` records its own. Without a
 //! pointer, or with a stale one, the last note is the most recently modified.
 
-use std::fs;
 use std::path::Path;
 
 use clap::Args;
+use plc_core::notes;
 
+use crate::cmd::list;
 use crate::config::Palace;
 use crate::note::{self, NoteOpts};
 
@@ -81,20 +82,18 @@ pub fn run(
     opts: &NoteOpts,
 ) -> Result<String, String> {
     let note_dir = palace.root().join(SUBDIR);
-    fs::create_dir_all(&note_dir).map_err(|e| format!("isg: {e}"))?;
+    let names = list::within(&note_dir);
 
     // --list: emit the machine-readable listing (zsh pipes it through fzf).
     if args.list {
-        return note::list_md_by_recency(&note_dir)
-            .map(|v| v.join("\n"))
-            .map_err(|e| format!("isg: {e}"));
+        return Ok(names.join("\n"));
     }
 
-    let names = note::list_md_by_recency(&note_dir).map_err(|e| format!("isg: {e}"))?;
     let pointer = note::pointer(palace, note::LAST_ISG)
         .map_err(|e| format!("isg: {e}"))?;
     if let Some(name) = args.mark {
-        let file = existing(&note_dir, &name)?;
+        let file =
+            list::existing(&note_dir, &name).map_err(|e| format!("isg: {e}"))?;
         note::write_pointer(&pointer, &file).map_err(|e| format!("isg: {e}"))?;
         return Ok(format!("Marked as last: {file}"));
     }
@@ -115,29 +114,19 @@ pub fn run(
         format!("isg{}.md", next_index(&names))
     } else if let Some(n) = args.name {
         // NAME: open an existing note by basename.
-        existing(&note_dir, &n)?
+        list::existing(&note_dir, &n).map_err(|e| format!("isg: {e}"))?
     } else {
         last.ok_or_else(|| "isg: no isg notes yet — create one with `plc isg -n`".to_string())?
     };
     // isg notes lead their header with their own index, e.g. `isg20 <date>`.
-    let stem = filename.strip_suffix(".md").unwrap_or(&filename);
+    let stem = notes::stem(Path::new(&filename)).unwrap_or(&filename);
     let root = palace.root();
     let path = note::ensure_note(root, SUBDIR, &filename, TAG, None, stem, opts)
         .map_err(|e| format!("isg: {e}"))?;
     // The written name, not `filename`: a run's --postfix renames the file.
-    if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-        note::write_pointer(&pointer, name).map_err(|e| format!("isg: {e}"))?;
-    }
+    note::write_pointer(&pointer, &list::path_in(&note_dir, &path))
+        .map_err(|e| format!("isg: {e}"))?;
     Ok(path.display().to_string())
-}
-
-/// The file of the note `name`, which has to be there.
-fn existing(note_dir: &Path, name: &str) -> Result<String, String> {
-    let file = note::md_name(name).map_err(|e| format!("isg: {e}"))?;
-    if !note_dir.join(&file).is_file() {
-        return Err(format!("isg: no such note: {file}"));
-    }
-    Ok(file)
 }
 
 /// The last note: the one the pointer names while it exists, else the most
@@ -160,7 +149,7 @@ fn next_index(names: &[String]) -> u64 {
 /// The index a note belongs to: 52 for `isg52.md`, `isg52b.md` and
 /// `isg52+review.md`. `None` for anything else.
 fn base_of(name: &str) -> Option<u64> {
-    let stem = name.strip_suffix(".md")?.strip_prefix("isg")?;
+    let stem = notes::stem(Path::new(name))?.strip_prefix("isg")?;
     let stem = stem.split('+').next().unwrap_or(stem);
     let split = stem
         .find(|c: char| !c.is_ascii_digit())
@@ -187,7 +176,7 @@ fn next_continuation(names: &[String], base: u64) -> String {
 /// If `name` is a continuation of `base` (`isg<base><letters>.md` with one or
 /// more lowercase letters), return its letter suffix.
 fn continuation_suffix(name: &str, base: u64) -> Option<String> {
-    let stem = name.strip_suffix(".md")?.strip_prefix("isg")?;
+    let stem = notes::stem(Path::new(name))?.strip_prefix("isg")?;
     let split = stem.find(|c: char| !c.is_ascii_digit()).unwrap_or(stem.len());
     let (digits, letters) = stem.split_at(split);
     if digits.parse::<u64>().ok()? != base || letters.is_empty() {
