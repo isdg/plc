@@ -44,7 +44,7 @@ fn a_name_takes_the_text_into_that_note() {
     assert!(made.ends_with("/palace/notes/triage/lease.md"), "{made}");
     assert_eq!(say(&["-x", "call", "-t", "home", "lease"], "two"), made);
     let want = [
-        "isg <now>", "", "@00_triage", "", "lease", "",
+        "isg <now>", "", "@triage", "", "lease", "",
         "voice <now>", "", "one", "",
         "voice+call <now>", "", "@home", "two",
     ];

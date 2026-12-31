@@ -348,7 +348,7 @@ Usage: plc add NAME        (aliases: plc note, plc no)
 Create or resolve NAME.md (.md appended if missing) in the notes dir, the
 one plc config notes prints: notes in .plcrc, under the vault unless
 absolute, else <vault>/notes/triage. A new note holds the stamp line, a
-@00_triage line (and a @TAG line with -t), a blank line, and NAME
+@triage line (and a @TAG line with -t), a blank line, and NAME
 as typed, less .md and any --postfix. A note of that name
 anywhere in the vault, outside hidden dirs and matched as links match
 names, is kept and its path printed instead; one name two notes share is
