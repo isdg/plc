@@ -940,6 +940,38 @@ The rest is in .plcrc:
 An empty home is left out.
 
 -------------------------------------------------------------------------------
+ADDING A KIND OF NOTE
+-------------------------------------------------------------------------------
+
+A kind of note is a row of KINDS in plc-core/src/kind.rs. One for recipes:
+
+```rust
+pub const RECIPE: Kind = Kind {
+    name: "recipe",
+    aliases: &[],
+    subdir: "notes/cooking",
+    tag: "recipe",
+    code: "re",
+    naming: Naming::Given,
+};
+```
+
+The row alone makes plc recipe, plc config recipe and plc recent -k re, and
+has plc init create the dir. Its naming says which command it gets:
+
+    Given    you name each note, as with plc murmur
+    Week     one a week, recipe-2026-W53, as with plc todo
+    Index    recipe0, recipe1 and follow-ups, recipe1a, as with plc isg
+    Dated    by a day or a week, for plc daily and plc weekly alone
+
+Its help is yours to write, and cargo test fails until it is there: a page in
+plc/src/help/, named in plc/src/help.rs, and a line in plc.txt, config.txt and
+recent.txt beside it.
+
+What needs a command of its own is a plugin instead: plc then runs it, but
+does not know its notes as a kind.
+
+-------------------------------------------------------------------------------
 WRITING A PLUGIN
 -------------------------------------------------------------------------------
 

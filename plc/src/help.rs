@@ -49,11 +49,22 @@ pub fn with_pages(plc: Command, plugins: &[(String, String)]) -> Command {
 #[cfg(test)]
 mod tests {
     use clap::CommandFactory;
+    use plc_core::kind::KINDS;
 
     use super::*;
 
     #[test]
     fn pages_are_those_of_the_commands() {
         help::check(&crate::Cli::command(), "plc", PAGES);
+    }
+
+    #[test]
+    fn each_code_is_listed_as_a_word() {
+        let page = help::page(PAGES, "plc recent").unwrap();
+        let (_, types) = page.split_once("TYPES").unwrap();
+        for kind in KINDS {
+            let code = kind.code;
+            assert!(types.split_whitespace().any(|w| w == code), "{code}");
+        }
     }
 }
