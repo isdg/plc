@@ -40,7 +40,7 @@ struct Cli {
     )]
     note: Option<Option<String>>,
     /// Change the text of a note there already: a NAME, asked for when not
-    /// given and found as plc add does, or a PATH.
+    /// given and found as plc note does, or a PATH.
     #[arg(
         short = 'e',
         long = "edit",

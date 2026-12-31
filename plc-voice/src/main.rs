@@ -48,7 +48,7 @@ const FRAME: Duration = Duration::from_millis(80);
     override_help = HELP
 )]
 struct Cli {
-    /// Go to the note NAME, found or made as plc add does.
+    /// Go to the note NAME, found or made as plc note does.
     #[arg(value_name = "NAME", conflicts_with_all = ["weekly", "new"])]
     note: Option<String>,
     /// Go to this week's note rather than today's.

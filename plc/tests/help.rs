@@ -4,7 +4,7 @@ mod common;
 
 use common::{ok, Home};
 
-const ADD: &str = include_str!("../src/help/add.txt");
+const NOTE: &str = include_str!("../src/help/note.txt");
 const DAILY: &str = include_str!("../src/help/daily.txt");
 const ENABLE: &str = include_str!("../src/help/plugin-enable.txt");
 
@@ -15,7 +15,8 @@ fn every_way_to_ask_prints_the_page() {
         (&["daily", "-h"][..], DAILY),
         (&["daily", "--help"], DAILY),
         (&["help", "daily"], DAILY),
-        (&["note", "-h"], ADD),
+        (&["note", "-h"], NOTE),
+        (&["add", "-h"], NOTE),
         (&["plugin", "enable", "-h"], ENABLE),
         (&["help", "plugin", "enable"], ENABLE),
     ] {

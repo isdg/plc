@@ -55,7 +55,7 @@ pub fn leave(
     Ok(path)
 }
 
-/// The note a shot into `name` goes to: the one `plc add` prints for it,
+/// The note a shot into `name` goes to: the one `plc note` prints for it,
 /// found anywhere in the vault, else in the notes dir and not yet made.
 pub fn named(palace: &Palace, name: &str) -> Result<PathBuf, String> {
     let rc = Rc::read(&rc::path()?)?;

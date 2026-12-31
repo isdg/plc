@@ -14,7 +14,7 @@ use chrono::Weekday;
 /// The settings file's name inside the plc home.
 pub const RC: &str = ".plcrc";
 
-/// Where `plc add` puts notes when `.plcrc` sets no `notes`: the triage
+/// Where `plc note` puts notes when `.plcrc` sets no `notes`: the triage
 /// category, under the vault.
 pub const NOTES: &str = "notes/triage";
 
@@ -23,7 +23,7 @@ pub const NOTES: &str = "notes/triage";
 pub struct Rc {
     /// The default vault, with a leading `~` expanded.
     pub vault: Option<PathBuf>,
-    /// The directory `plc add` writes to, with a leading `~` expanded; a
+    /// The directory `plc note` writes to, with a leading `~` expanded; a
     /// relative path is under the vault (see [`Rc::notes_dir`]).
     pub notes: Option<PathBuf>,
     /// The day weeks start on, as written (see [`Rc::week_start`]).
@@ -93,7 +93,7 @@ impl Rc {
         rc
     }
 
-    /// The directory `plc add` writes to: `notes` as is when absolute, else
+    /// The directory `plc note` writes to: `notes` as is when absolute, else
     /// under the vault `root`, which is only resolved then. Unset, it is
     /// `<root>/notes/triage`.
     pub fn notes_dir<F>(&self, root: F) -> Result<PathBuf, String>

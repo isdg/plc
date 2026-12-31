@@ -15,7 +15,7 @@ NOTES BY DATE
 
 NOTES BY NAME
 
-    add NAME          A note in the notes dir; note and no for short.
+    note NAME         A note in the notes dir; add and no do the same.
     murmur NAME       A free-form murmur note.
     isg [NAME]        The last isg note; -n for the next: isg0, isg1, ...
     top               TOP.md, the vault's landing page.

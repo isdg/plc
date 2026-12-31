@@ -184,7 +184,7 @@ impl Context {
         Open::read(&absolute(path).map_err(|e| format!("{shown}: {e}"))?)
     }
 
-    /// The note `plc add` finds by this name, an empty one too.
+    /// The note `plc note` finds by this name, an empty one too.
     pub fn find(&self, name: &str) -> Result<Option<PathBuf>, String> {
         let path = shot::named(&Palace::resolve()?, name)?;
         Ok(path.is_file().then_some(path))
@@ -271,7 +271,7 @@ impl Shot {
         Shot { target: Target::Weekly, ..Shot::default() }
     }
 
-    /// A shot into the note `plc add` finds or makes by this name.
+    /// A shot into the note `plc note` finds or makes by this name.
     pub fn note(name: impl Into<String>) -> Shot {
         Shot { target: Target::Note(name.into()), ..Shot::default() }
     }

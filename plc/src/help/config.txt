@@ -9,7 +9,7 @@ Print where the vault, or a kind of note, lives.
 KEYS
 
     vault             $PALACE_DIR, else vault in .plcrc (default).
-    notes             Where plc add puts notes: notes in .plcrc, else
+    notes             Where plc note puts notes: notes in .plcrc, else
                       notes/triage in the vault.
     cats              The categories, one a line: the dirs in notes.
     daily             Daily notes, and shots.

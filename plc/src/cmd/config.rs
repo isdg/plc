@@ -2,7 +2,7 @@
 //!
 //! Prints the paths a key names, with a leading `~` expanded, for editors and
 //! scripts: `vault` (the default), `cats`, one line per category, or the dir
-//! of a kind of note by its name, `notes` for the one `plc add` writes to.
+//! of a kind of note by its name, `notes` for the one `plc note` writes to.
 //! None validates the vault, so they work before it is decrypted.
 
 use std::sync::LazyLock;

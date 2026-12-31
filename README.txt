@@ -16,7 +16,7 @@ are shared across every note type — including ledgers.
     plc daily      today's (or a given day's) daily note
     plc weekly     this week's (or +N/-N weeks') note
     plc shot       a timestamped snapshot note
-    plc add        a named note in the notes dir (alias: plc note, plc no)
+    plc note       a named note in the notes dir (aliases: plc add, plc no)
     plc top        TOP.md — the vault landing page
     plc todo       week-based "do" notes with a "last" pointer
     plc murmur     free-form named notes
@@ -79,7 +79,7 @@ must contain notes/), with a pointed error at whichever stage fails.
 Editors and scripts that need the absolute path can ask plc for it:
 
     > plc config                    # prints the resolved vault path
-    > cd "$(plc config notes)"      # where plc add puts notes
+    > cd "$(plc config notes)"      # where plc note puts notes
 
 ~/.plc is plc's home ($PLC_HOME relocates it). It holds:
 
@@ -95,7 +95,7 @@ Editors and scripts that need the absolute path can ask plc for it:
 reports) any key but these:
 
     vault = ~/vault           # the vault, unless $PALACE_DIR is set
-    notes = notes/inbox       # where plc add puts notes: under the vault
+    notes = notes/inbox       # where plc note puts notes: under the vault
                               # when relative (default: notes/triage)
     week_start = saturday     # the day weekly and todo notes start a week
                               # on: mon … sun, or in full (default: monday)
@@ -120,8 +120,8 @@ ENVIRONMENT
 NOTE OPTIONS
 -------------------------------------------------------------------------------
 
-The commands that create a note (daily, weekly, shot, add, top, todo,
-murmur, isg) take:
+The commands that create a note (daily, weekly, shot, note, top,
+todo, murmur, isg) take:
 
     -x, --postfix TEXT   append +TEXT to the created note's filename, before
                          the extension (2026-07-14T20.28.md → …+TEXT.md);
@@ -173,7 +173,7 @@ alone):
         me/writing/murmur/    # plc murmur
         projects/
         sensible/
-        triage/               # plc add
+        triage/               # plc note
       templates/
 
 Every note plc creates (when the file is absent or empty) is seeded with a
@@ -339,11 +339,10 @@ plc daily --fold moves a day's shot files into its daily note, and plc
 weekly --fold those beside the weekly notes into their week's.
 
 -------------------------------------------------------------------------------
-PLC ADD
+PLC NOTE
 -------------------------------------------------------------------------------
 
-Usage: plc add NAME        (aliases: plc note, plc no)
-       plc add -l | --last
+Usage: plc note NAME | -l | --last        (aliases: plc add, plc no)
 
 Create or resolve NAME.md (.md appended if missing) in the notes dir, the
 one plc config notes prints: notes in .plcrc, under the vault unless
@@ -356,7 +355,7 @@ refused. NAME is one file name: a / in it is refused, unless it is the path
 in the notes dir of a note there already, as -l lists it. Unless notes is
 absolute, the vault must validate.
 
-    > plc add idea              # <vault>/notes/triage/idea.md
+    > plc note idea             # <vault>/notes/triage/idea.md
     > plc no idea -t review     # the same, with a @review line too
 
     -l, --list        list the notes in the notes dir, newest first, by
@@ -397,7 +396,7 @@ Usage: plc murmur NAME | -n NAME | -l | --last
 
 Free-form named notes under notes/me/writing/murmur (.md appended if
 missing), seeded with NAME after its tags. A note of that name anywhere
-in the vault is opened instead, and a / in NAME read, as plc add does;
+in the vault is opened instead, and a / in NAME read, as plc note does;
 with no NAME, -l or --last it fails.
 
     (positional NAME)  create/resolve NAME
@@ -487,7 +486,7 @@ Every note in the vault counts but those in hidden directories and the
 belongs to the stamp above it, "<signature> YYYY-MM-DD HH:MM:SS +ZZZZ":
 the header plc seeds, or one written inline, so a note kept for weeks
 counts on each day it grew. Stamps, the signature that starts a stamp
-line, and the seeded header, the name plc add and murmur seed included,
+line, and the seeded header, the name plc note and murmur seed included,
 count for nothing, so a note only opened is an empty day; so do the lone
 @tag lines under a line that is only a stamp, wherever it stands. Text
 above every stamp is dated by the note's file name, else its mtime.
@@ -539,7 +538,7 @@ The type says where the note is:
     ds    a shot                  ws    a weekly shot
     td    a todo note             mm    a murmur note
     ig    an isg note             pt    TOP.md
-    nt    a note where plc add    lr    a +ledger note
+    nt    a note where plc note   lr    a +ledger note
           puts them               --    any other, by its path
 
 A note is dated by its mtime, so an edit in any editor counts, but so does
@@ -657,7 +656,7 @@ the vault:
 
     vault    (default) $PALACE_DIR, else vault in .plcrc. It fails, saying
              how to set one, when neither is.
-    notes    the dir plc add writes to: notes in .plcrc, under the vault
+    notes    the dir plc note writes to: notes in .plcrc, under the vault
              unless absolute, else <vault>/notes/triage
     cats     the categories, one per line: every dir in <vault>/notes but
              hidden ones, sorted. mkdir one there to add a category.
@@ -716,7 +715,7 @@ no editor, and prints the path of its note:
 
     -w, --weekly        go to this week's note rather than today's
     -n, --note [NAME]   go to the note NAME, asked for when not given, found
-                        or made as plc add does
+                        or made as plc note does
     -m, --murmur [NAME] go to the murmur note NAME, asked for when not given;
                         change its text when plc murmur finds one
     -e, --edit [NAME|PATH]
@@ -829,7 +828,7 @@ again, and only that goes in the note. Esc leaves no note.
 It records from the microphone (macOS), or takes the text on stdin when that
 is piped, from a transcriber say.
 
-    NAME                go to the note NAME, found or made as plc add does
+    NAME                go to the note NAME, found or made as plc note does
     -w, --weekly        go to this week's note rather than today's
     -n, --new           make a file of its own beside the note, as plc shot
                         -n does: YYYY-MM-DDTHH.MM+voice.md, stamped isg+voice

@@ -1,12 +1,12 @@
-PLC ADD
-=======
+PLC NOTE
+========
 
 Create a note by name in the notes dir, or find it anywhere in the vault,
 and print its path.
 
-    > plc add idea              # or plc note idea, plc no idea
-    > plc add idea -t review    # with a @review line
-    > plc add --last            # the one changed last
+    > plc note idea             # or plc add idea, plc no idea
+    > plc note idea -t review   # with a @review line
+    > plc note --last           # the one changed last
 
     NAME              The note's name; .md is added if missing.
 

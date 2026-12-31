@@ -41,8 +41,8 @@ enum Cmd {
     /// Create a timestamped snapshot note in the daily dir (or a chosen path).
     Shot(cmd::shot::ShotArgs),
     /// Create/resolve a stamped note NAME in the notes dir.
-    #[command(visible_aliases = ["note", "no"])]
-    Add(cmd::add::AddArgs),
+    #[command(visible_aliases = ["add", "no"])]
+    Note(cmd::add::AddArgs),
     /// Create/resolve TOP.md at the vault root (the palace landing page).
     Top(NoteArgs),
     /// Manage todo notes (week-based) with a "last" pointer.
@@ -120,7 +120,7 @@ fn main() -> ExitCode {
         Cmd::Weekly(a) => Some(&a.note),
         Cmd::Top(n) => Some(n),
         Cmd::Shot(a) => Some(&a.note),
-        Cmd::Add(a) => Some(&a.note),
+        Cmd::Note(a) => Some(&a.note),
         Cmd::Todo(a) => Some(&a.note),
         Cmd::Murmur(a) => Some(&a.note),
         Cmd::Isg(a) => Some(&a.note),
@@ -140,7 +140,7 @@ fn main() -> ExitCode {
         Cmd::Daily(args) => with_palace(|p| cmd::daily::run(p, args, &opts)),
         Cmd::Weekly(args) => with_palace(|p| cmd::weekly::run(p, args, &opts)),
         Cmd::Shot(args) => cmd::shot::run(args, &opts),
-        Cmd::Add(args) => cmd::add::run(args, &opts),
+        Cmd::Note(args) => cmd::add::run(args, &opts),
         Cmd::Top(_) => with_palace(|p| cmd::top::run(p, &opts)),
         Cmd::Todo(args) => with_palace(|p| cmd::todo::run(p, args, &opts)),
         Cmd::Stat(args) => with_palace(|p| cmd::stat::run(p, args)),

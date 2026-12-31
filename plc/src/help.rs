@@ -16,7 +16,7 @@ const PAGES: &Pages = pages! {
     "plc weekly": "weekly",
     "plc shot": "shot",
     "plc todo": "todo",
-    "plc add": "add",
+    "plc note": "note",
     "plc murmur": "murmur",
     "plc isg": "isg",
     "plc top": "top",

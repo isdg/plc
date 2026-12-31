@@ -127,7 +127,7 @@ fn with_no_note_the_list_is_empty_and_there_is_no_last() {
     for (name, dir) in [
         ("daily", DAILY),
         ("weekly", WEEKLY),
-        ("add", "palace/notes/triage"),
+        ("note", "palace/notes/triage"),
         ("murmur", "palace/notes/me/writing/murmur"),
     ] {
         assert_eq!(ok(&mut home.plc(&[name, "-l"])), "", "{name}");

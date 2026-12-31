@@ -30,7 +30,7 @@ fn listed(home: &Home, kind: &str) -> Vec<String> {
 fn a_filed_note_opens_by_the_path_it_is_listed_by() {
     let home = with_vault("filed-open");
     for (kind, dir, name) in [
-        ("add", TRIAGE, "sub/deep one.md"),
+        ("note", TRIAGE, "sub/deep one.md"),
         ("murmur", MURMUR, "sub/rain.md"),
         ("isg", ISG, "sub/more/isg4.md"),
     ] {
@@ -61,7 +61,7 @@ fn a_path_opens_a_note_of_the_kind_and_makes_none() {
     home.write("palace/notes/work/other.md", "x\n");
     let what = "name must not contain a path separator";
     for args in [
-        &["add"][..],
+        &["note"][..],
         &["murmur"],
         &["murmur", "-n"],
         &["isg"],
@@ -151,7 +151,7 @@ fn a_ledger_postfix_takes_an_index_and_is_the_last() {
 fn a_list_makes_no_dir() {
     let home = with_vault("filed-dirs");
     for (kind, dir) in
-        [("add", TRIAGE), ("murmur", MURMUR), ("todo", TODO), ("isg", ISG)]
+        [("note", TRIAGE), ("murmur", MURMUR), ("todo", TODO), ("isg", ISG)]
     {
         assert_eq!(listed(&home, kind), [""; 0]);
         fail(&mut home.plc(&[kind, "--last"]));

@@ -1,4 +1,4 @@
-//! End to end: `plc add NAME` (aliases `note`, `no`) seeds a stamped note in
+//! End to end: `plc note NAME` (aliases `add`, `no`) seeds a stamped note in
 //! the notes dir, which `plc config notes` prints.
 
 mod common;
@@ -22,7 +22,7 @@ fn defaults_to_triage() {
     let dir = home.path("palace/notes/triage");
     assert_eq!(ok(&mut home.plc(&["config", "notes"])), display(&dir));
 
-    let out = ok(&mut home.plc(&["add", "idea"]));
+    let out = ok(&mut home.plc(&["note", "idea"]));
     assert_eq!(out, display(&dir.join("idea.md")));
     let text = fs::read_to_string(&out).unwrap();
     assert!(seeded(&text, "idea"), "{text:?}");
@@ -33,7 +33,7 @@ fn the_name_is_seeded_as_typed() {
     let home = Home::new("add-name");
     home.vault("palace");
     home.write(".plc/.plcrc", "vault = ~/palace\n");
-    let out = ok(&mut home.plc(&["add", " My idea.md "]));
+    let out = ok(&mut home.plc(&["note", " My idea.md "]));
     let text = fs::read_to_string(&out).unwrap();
     assert!(seeded(&text, "My idea"), "{text:?}");
 }
@@ -45,7 +45,7 @@ fn relative_notes_key_is_under_the_vault() {
     home.write(".plc/.plcrc", "vault = ~/palace\nnotes = notes/inbox\n");
     let dir = home.path("palace/notes/inbox");
     assert_eq!(ok(&mut home.plc(&["config", "notes"])), display(&dir));
-    let out = ok(&mut home.plc(&["add", "idea.md"]));
+    let out = ok(&mut home.plc(&["note", "idea.md"]));
     assert_eq!(out, display(&dir.join("idea.md")));
 }
 
@@ -75,11 +75,11 @@ fn relative_notes_need_a_valid_vault() {
     let want = format!("config: {NO_VAULT} ~/.plc/.plcrc");
     assert_eq!(fail(&mut home.plc(&["config", "notes"])), want);
     let want = format!("palace: {NO_VAULT} ~/.plc/.plcrc");
-    assert_eq!(fail(&mut home.plc(&["add", "idea"])), want);
+    assert_eq!(fail(&mut home.plc(&["note", "idea"])), want);
 
     home.write(".plc/.plcrc", "vault = ~/palace\n");
     fs::create_dir_all(home.path("palace")).unwrap();
-    let err = fail(&mut home.plc(&["add", "idea"]));
+    let err = fail(&mut home.plc(&["note", "idea"]));
     assert!(err.contains("has no 'notes/'"), "{err}");
     assert!(!home.path("palace/notes").exists());
 }
@@ -90,7 +90,10 @@ fn an_existing_note_is_kept() {
     home.vault("palace");
     home.write(".plc/.plcrc", "vault = ~/palace\n");
     let note = home.write("palace/notes/triage/idea.md", "mine\n");
-    assert_eq!(ok(&mut home.plc(&["note", "idea"])), display(&note));
+    for name in ["note", "add", "no"] {
+        let got = ok(&mut home.plc(&[name, "idea"]));
+        assert_eq!(got, display(&note));
+    }
     assert_eq!(fs::read_to_string(&note).unwrap(), "mine\n");
 }
 
@@ -99,7 +102,7 @@ fn global_tag_and_postfix_apply() {
     let home = Home::new("add-tag");
     home.vault("palace");
     home.write(".plc/.plcrc", "vault = ~/palace\n");
-    let out = ok(&mut home.plc(&["add", "idea", "-t", "review", "-x", "v2"]));
+    let out = ok(&mut home.plc(&["note", "idea", "-t", "review", "-x", "v2"]));
     assert!(out.ends_with("/notes/triage/idea+v2.md"), "{out}");
     let text = fs::read_to_string(&out).unwrap();
     assert!(text.starts_with("isg+v2 20"), "{text:?}");
@@ -112,7 +115,7 @@ fn postfix_spaces_become_plus() {
     let home = Home::new("add-plus");
     home.vault("palace");
     home.write(".plc/.plcrc", "vault = ~/palace\n");
-    let out = ok(&mut home.plc(&["add", "idea", "-x", " code  review "]));
+    let out = ok(&mut home.plc(&["note", "idea", "-x", " code  review "]));
     assert!(out.ends_with("/notes/triage/idea+code+review.md"), "{out}");
 }
 
@@ -121,10 +124,10 @@ fn bad_names_are_refused() {
     let home = Home::new("add-bad");
     home.vault("palace");
     home.write(".plc/.plcrc", "vault = ~/palace\n");
-    fail(&mut home.plc(&["add"]));
-    assert_eq!(fail(&mut home.plc(&["add", " "])), "add: empty name");
-    let err = fail(&mut home.plc(&["add", "../escape"]));
-    let want = "add: name must not contain a path separator: ../escape";
+    fail(&mut home.plc(&["note"]));
+    assert_eq!(fail(&mut home.plc(&["note", " "])), "note: empty name");
+    let err = fail(&mut home.plc(&["note", "../escape"]));
+    let want = "note: name must not contain a path separator: ../escape";
     assert_eq!(err, want);
     assert!(!home.path("palace/escape.md").exists());
 }
@@ -136,11 +139,11 @@ fn a_note_elsewhere_in_the_vault_is_opened() {
     home.write(".plc/.plcrc", "vault = ~/palace\n");
     let note = home.write("palace/notes/me/Idea.md", "mine\n");
     home.write("palace/.git/idea.md", "hidden\n");
-    assert_eq!(ok(&mut home.plc(&["add", "idea"])), display(&note));
+    assert_eq!(ok(&mut home.plc(&["note", "idea"])), display(&note));
     assert_eq!(fs::read_to_string(&note).unwrap(), "mine\n");
     assert!(!home.path("palace/notes/triage/idea.md").exists());
 
-    let out = ok(&mut home.plc(&["add", "idea", "-x", "v2"]));
+    let out = ok(&mut home.plc(&["note", "idea", "-x", "v2"]));
     assert!(out.ends_with("/notes/triage/idea+v2.md"), "{out}");
 }
 
@@ -151,8 +154,8 @@ fn a_name_two_notes_share_is_refused() {
     home.write(".plc/.plcrc", "vault = ~/palace\n");
     home.write("palace/notes/me/idea.md", "a\n");
     home.write("palace/notes/work/idea.md", "b\n");
-    let err = fail(&mut home.plc(&["add", "idea"]));
-    let want = "add: 2 notes share the name: \
+    let err = fail(&mut home.plc(&["note", "idea"]));
+    let want = "note: 2 notes share the name: \
                 notes/me/idea.md, notes/work/idea.md";
     assert_eq!(err, want);
     assert!(!home.path("palace/notes/triage/idea.md").exists());
