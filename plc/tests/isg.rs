@@ -89,8 +89,10 @@ fn a_stale_pointer_falls_back_to_the_newest_file() {
 fn l_lists_the_notes() {
     let (home, _) = isg_home("isg-list");
     ok(&mut home.plc(&["isg", "-n"]));
-    assert_eq!(ok(&mut home.plc(&["isg", "-l"])), "isg0.md");
-    assert_eq!(ok(&mut home.plc(&["isg", "--list"])), "isg0.md");
+    for flag in ["-l", "--list"] {
+        let out = home.plc(&["isg", flag]).output().unwrap().stdout;
+        assert_eq!(String::from_utf8(out).unwrap(), "  * isg0.md\n");
+    }
 }
 
 #[test]
@@ -108,6 +110,7 @@ fn a_name_that_is_no_note_makes_none() {
     let made = ok(&mut home.plc(&["isg", "-n"]));
     let refused = fail(&mut home.plc(&["isg", "isg9"]));
     assert!(refused.contains("no such note: isg9.md"), "{refused}");
-    assert_eq!(ok(&mut home.plc(&["isg", "-l"])), "isg0.md");
+    let list = ok(&mut home.plc(&["isg", "-l"]));
+    assert!(list.ends_with("* isg0.md") && list.lines().count() == 1);
     assert_eq!(ok(&mut home.plc(&["isg"])), made);
 }

@@ -12,7 +12,7 @@
 //!   `plc isg`, `--last`        open the last note
 //!   `plc isg -n` / `--new`     create the next enumerated note → prints path
 //!   `plc isg -nf [N]`          follow up note N (or the last) → isg<N><letter>
-//!   `plc isg -l` / `--list`    list notes newest-first → zsh pipes to fzf
+//!   `plc isg -l` / `--list`    list notes newest-first, `*` the last
 //!   `plc isg -L NAME`          mark NAME last without opening it
 //!   `plc isg NAME`             resolve/open an existing note by basename
 //!
@@ -38,7 +38,7 @@ const TAG: &str = "isg";
     _ => arg,
 }))]
 pub struct IsgArgs {
-    /// List isg notes newest-first (zsh pipes this through fzf).
+    /// List isg notes newest first, the last marked with `*`.
     #[arg(
         short = 'l',
         long = "list",
@@ -83,12 +83,6 @@ pub fn run(
 ) -> Result<String, String> {
     let note_dir = palace.root().join(SUBDIR);
     let names = list::within(&note_dir);
-
-    // --list: emit the machine-readable listing (zsh pipes it through fzf).
-    if args.list {
-        return Ok(names.join("\n"));
-    }
-
     let pointer = note::pointer(palace, note::LAST_ISG)
         .map_err(|e| format!("isg: {e}"))?;
     if let Some(name) = args.mark {
@@ -98,6 +92,9 @@ pub fn run(
         return Ok(format!("Marked as last: {file}"));
     }
     let last = last_note(&note_dir, &pointer, &names);
+    if args.list {
+        return Ok(list::marked(&names, last.as_deref()));
+    }
 
     let filename = if let Some(which) = args.follow {
         // -nf [INDEX]: follow up note INDEX (or the last note's) with a letter.

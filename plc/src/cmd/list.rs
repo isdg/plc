@@ -93,6 +93,15 @@ pub fn existing(dir: &Path, name: &str) -> Result<String, String> {
     }
 }
 
+/// `names`, one per line, behind a margin that holds a `*` for the `last`.
+pub fn marked(names: &[String], last: Option<&str>) -> String {
+    let row = |name: &String| match last == Some(name) {
+        true => format!("  * {name}"),
+        false => format!("    {name}"),
+    };
+    names.iter().map(row).collect::<Vec<_>>().join("\n")
+}
+
 fn by_change(notes: impl Iterator<Item = PathBuf>) -> Vec<PathBuf> {
     let mut found: Vec<_> = notes
         .filter_map(|path| {
@@ -134,6 +143,16 @@ pub fn is_week(date: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_last_is_marked() {
+        let names = ["isg1.md", "sub/isg0.md"].map(String::from);
+        let marked = |last| marked(&names, last);
+        assert_eq!(marked(None), "    isg1.md\n    sub/isg0.md");
+        let want = "    isg1.md\n  * sub/isg0.md";
+        assert_eq!(marked(Some("sub/isg0.md")), want);
+        assert_eq!(super::marked(&[], Some("x.md")), "");
+    }
 
     #[test]
     fn a_dated_note_is_named_by_a_day_or_a_week() {

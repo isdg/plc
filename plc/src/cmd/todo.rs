@@ -116,7 +116,7 @@ fn mark_last(
 fn list_notes(note_dir: &Path, pointer: &Path) -> String {
     let names = list::within(note_dir);
     let last = last_note(note_dir, pointer, &names);
-    format_list(&names, last.as_deref())
+    list::marked(&names, last.as_deref())
 }
 
 /// no-arg: resolve the "last" note's path, erroring if there is no note.
@@ -146,44 +146,6 @@ fn last_note(
         })
 }
 
-/// Render the listing: `  * <name>` for the last note, `    <name>` otherwise.
-fn format_list(names: &[String], last: Option<&str>) -> String {
-    names
-        .iter()
-        .map(|n| {
-            if Some(n.as_str()) == last {
-                format!("  * {n}")
-            } else {
-                format!("    {n}")
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 fn write_pointer(pointer: &Path, name: &str) -> Result<(), String> {
     note::write_pointer(pointer, name).map_err(|e| format!("todo: {e}"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn list_marks_last() {
-        let names = vec!["todo-2026-W24.md".into(), "todo-2026-W25.md".into()];
-        let out = format_list(&names, Some("todo-2026-W25.md"));
-        assert_eq!(out, "    todo-2026-W24.md\n  * todo-2026-W25.md");
-    }
-
-    #[test]
-    fn list_no_last() {
-        let names = vec!["todo-2026-W24.md".to_string()];
-        assert_eq!(format_list(&names, None), "    todo-2026-W24.md");
-    }
-
-    #[test]
-    fn list_empty() {
-        assert_eq!(format_list(&[], Some("x.md")), "");
-    }
 }

@@ -419,7 +419,8 @@ its name: plc isg isg4 finds sub/isg4.md.
 
     (no flag), --last        open the last isg note
     NAME                     open an existing note by basename (.md optional)
-    -l, --list               list isg notes newest-first (fzf)
+    -l, --list               list isg notes newest-first, marking the last
+                             one with *
     -L, --mark NAME          mark an existing note last without opening it
     -n, --new                create the next enumerated note: isg0, isg1, …
     -n -f, --follow [INDEX]  follow up note INDEX (or the last note's) with

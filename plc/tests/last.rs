@@ -61,7 +61,8 @@ fn isg_marks_and_opens_the_last() {
     assert_eq!(ok(&mut home.plc(&["isg", "--last"])), first);
     assert_eq!(ok(&mut home.plc(&["isg"])), first);
     let list = ok(&mut home.plc(&["isg", "-l"]));
-    assert!(!list.contains('*'), "{list}");
+    assert!(list.contains("* isg0.md"), "{list}");
+    assert!(list.contains("    isg1.md"), "{list}");
     assert!(fail(&mut home.plc(&["isg", "-L", "isg9"])).contains("no such"));
     assert!(fail(&mut home.plc(&["isg", "--last", "-n"])).contains("cannot"));
 }
