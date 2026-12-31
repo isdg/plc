@@ -192,6 +192,17 @@ pub fn named_like(
     Err(format!("{n} notes share the name: {}", shown.join(", ")))
 }
 
+/// The path under `dir` that `name` is, if it is one a note there can have.
+pub fn filed(dir: &Path, name: &str, opts: &NoteOpts) -> Option<PathBuf> {
+    if !name.contains('/') {
+        return None;
+    }
+    let path = dir.join(opts.filename(&with_md(name.trim())));
+    // Drops what says nothing, such as `./`, but no `..`.
+    let path: PathBuf = path.components().collect();
+    notes::is_note(dir, &path).then_some(path)
+}
+
 /// The note `name` opens, rather than one to make in `dir`: the one at that
 /// path in `dir`, as lists show those in its dirs, else one [`named_like`] it
 /// under `root`, if there is a root to look in.
@@ -201,13 +212,9 @@ pub fn find(
     name: &str,
     opts: &NoteOpts,
 ) -> Result<Option<PathBuf>, String> {
-    if name.contains('/') {
-        let filed = dir.join(opts.filename(&with_md(name.trim())));
-        // Drops what says nothing, such as `./`, but no `..`.
-        let filed: PathBuf = filed.components().collect();
-        if notes::is_note(dir, &filed) && filed.is_file() {
-            return Ok(Some(filed));
-        }
+    let filed = filed(dir, name, opts).filter(|path| path.is_file());
+    if filed.is_some() {
+        return Ok(filed);
     }
     let target = dir.join(opts.filename(&md_name(name)?));
     root.map_or(Ok(None), |root| named_like(root, &target))

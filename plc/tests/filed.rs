@@ -68,8 +68,13 @@ fn a_path_opens_a_note_of_the_kind_and_makes_none() {
         &["isg", "-L"],
         &["todo", "-L"],
     ] {
+        let err = fail(&mut home.plc(&[args, &["sub/new"]].concat()));
+        let want = match args[0] {
+            "isg" | "todo" => "no such note: sub/new.md".to_string(),
+            _ => format!("{what}: sub/new"),
+        };
+        assert_eq!(err, format!("{}: {want}", args[0]));
         for name in [
-            "sub/new",
             "sub/../sub/kept",
             "../../work/other",
             ".trash/old",

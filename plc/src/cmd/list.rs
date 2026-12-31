@@ -91,8 +91,13 @@ pub fn path_in(dir: &Path, note: &Path) -> String {
 /// The note `name` in `dir`, by its path there: the one at that path, else
 /// one of that file name.
 pub fn existing(dir: &Path, name: &str) -> Result<String, String> {
-    let file = match note::find(Some(dir), dir, name, &NoteOpts::default())? {
-        Some(found) => path_in(dir, &found),
+    let opts = NoteOpts::default();
+    let found = match note::filed(dir, name, &opts) {
+        Some(path) => Some(path),
+        None => note::find(Some(dir), dir, name, &opts)?,
+    };
+    let file = match found {
+        Some(path) => path_in(dir, &path),
         None => note::md_name(name)?,
     };
     match dir.join(&file).is_file() {
