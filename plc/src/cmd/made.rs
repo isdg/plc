@@ -185,8 +185,11 @@ fn last(
     pointer: &Path,
     names: &[String],
 ) -> Option<String> {
-    let recorded = note::read_pointer(pointer);
-    recorded.filter(|name| dir.join(name).is_file()).or_else(|| {
+    let there = |name: &String| {
+        let path = dir.join(name);
+        notes::is_note(dir, &path) && path.is_file()
+    };
+    note::read_pointer(pointer).filter(there).or_else(|| {
         if kind.naming != Naming::Week {
             return names.first().cloned();
         }

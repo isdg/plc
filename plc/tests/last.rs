@@ -125,3 +125,17 @@ fn a_name_is_a_note_of_the_kind() {
     assert_eq!(fail(&mut home.plc(&["todo", "-L", " "])), "todo: empty name");
     assert_eq!([["isg"], ["todo"]].map(|a| ok(&mut home.plc(&a))), last);
 }
+
+#[test]
+fn a_last_note_outside_the_dir_is_stale() {
+    let home = with_vault("last-outside");
+    home.write("palace/notes/management/weekly/2026-W01.md", "a\n");
+    home.write("palace/notes/me/writing/murmur/idea.md", "a\n");
+    for (kind, last) in
+        [("todo", "../weekly/2026-W01.md"), ("isg", "../murmur/idea.md")]
+    {
+        let made = ok(&mut home.plc(&[kind, "-n"]));
+        home.write(&format!(".plc/palace/last-{kind}"), &format!("{last}\n"));
+        assert_eq!(ok(&mut home.plc(&[kind])), made);
+    }
+}
