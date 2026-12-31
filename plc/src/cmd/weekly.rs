@@ -12,11 +12,10 @@ use std::path::Path;
 use chrono::{Local, NaiveDate, Weekday};
 use clap::Args;
 use plc_core::dated::{self, Target, WEEKLY};
-use plc_core::{rc, week, when};
+use plc_core::{kind, rc, week, when};
 
 use crate::cmd::fold;
 use crate::cmd::list::{self, ListArgs};
-use crate::cmd::recent::Kind;
 use crate::config::Palace;
 use crate::note::{self, NoteOpts};
 
@@ -55,7 +54,7 @@ pub fn run(
     let this = week::label(today, start);
     let answer = args.listed.answer(
         &dir,
-        || list::dated(root, &dir, Kind::Weekly, list::is_week),
+        || list::dated(root, &dir, &kind::WEEKLY, list::is_week),
         |note| list::date(note) <= this.as_str(),
     );
     if let Some(answer) = answer {

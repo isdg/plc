@@ -14,25 +14,19 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use clap::Args;
-use plc_core::dated;
+use plc_core::kind::KINDS;
 
-use crate::cmd::{isg, murmur, todo};
 use crate::config;
+
+/// The dirs of a vault that no kind of note goes to.
+const DIRS: &[&str] =
+    &["notes/archive", "notes/projects", "notes/sensible", "templates"];
 
 /// Canonical leaf directories of a palace vault. Parents are created implicitly
 /// by `create_dir_all`, so only the deepest path of each branch is listed.
-const DIRS: &[&str] = &[
-    "notes/archive",
-    dated::DAILY,
-    todo::SUBDIR,
-    dated::WEEKLY,
-    isg::SUBDIR,
-    murmur::SUBDIR,
-    "notes/projects",
-    "notes/sensible",
-    "notes/triage",
-    "templates",
-];
+fn dirs() -> Vec<&'static str> {
+    KINDS.iter().map(|k| k.subdir).chain(DIRS.iter().copied()).collect()
+}
 
 #[derive(Args)]
 pub struct InitArgs {
@@ -52,7 +46,7 @@ pub fn run(args: InitArgs) -> Result<String, String> {
     Ok(format!(
         "init: {} — {created} created, {existed} already present ({} dirs)",
         root.display(),
-        DIRS.len()
+        created + existed
     ))
 }
 
@@ -60,7 +54,7 @@ pub fn run(args: InitArgs) -> Result<String, String> {
 fn scaffold(root: &Path) -> Result<(usize, usize), String> {
     let mut created = 0;
     let mut existed = 0;
-    for rel in DIRS {
+    for rel in dirs() {
         let p = root.join(rel);
         if p.is_dir() {
             existed += 1;
@@ -83,7 +77,7 @@ mod tests {
 
         // First run creates everything.
         let (created, existed) = scaffold(&root).unwrap();
-        assert_eq!(created, DIRS.len());
+        assert_eq!(created, dirs().len());
         assert_eq!(existed, 0);
 
         // Representative paths exist.
@@ -94,7 +88,7 @@ mod tests {
         // Second run is a no-op.
         let (created2, existed2) = scaffold(&root).unwrap();
         assert_eq!(created2, 0);
-        assert_eq!(existed2, DIRS.len());
+        assert_eq!(existed2, dirs().len());
 
         fs::remove_dir_all(&root).ok();
     }

@@ -19,13 +19,13 @@ use std::path::Path;
 
 use chrono::Local;
 use clap::Args;
-use plc_core::{rc, week};
+use plc_core::{kind, rc, week};
 
 use crate::cmd::list;
 use crate::config::Palace;
 use crate::note::{self, NoteOpts};
 
-pub(crate) const SUBDIR: &str = "notes/management/todo";
+const SUBDIR: &str = kind::TODO.subdir;
 
 #[derive(Args)]
 #[command(mut_args(note::only_new))]

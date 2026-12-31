@@ -9,10 +9,10 @@
 use std::path::{Path, PathBuf};
 
 use clap::Args;
+use plc_core::kind::NOTE;
 use plc_core::rc::{self, Rc};
 
 use crate::cmd::list::{self, ListArgs};
-use crate::cmd::recent::Kind;
 use crate::config::Palace;
 use crate::note::{self, NoteOpts};
 
@@ -34,7 +34,7 @@ pub fn run(args: AddArgs, opts: &NoteOpts) -> Result<String, String> {
     let rc = Rc::read(&rc::path().map_err(add)?).map_err(add)?;
     let changed = |dir: &Path| {
         let root = vault_root().unwrap_or_else(|_| dir.to_path_buf());
-        list::changed(&root, dir, Kind::Triage)
+        list::changed(&root, dir, &NOTE)
     };
     if args.name.is_none() {
         let dir = rc.notes_dir(vault_root)?;

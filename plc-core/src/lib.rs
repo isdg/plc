@@ -8,6 +8,7 @@ pub mod calendar;
 pub mod cli;
 pub mod dated;
 pub mod edit;
+pub mod kind;
 pub mod note;
 pub mod notes;
 pub mod rc;

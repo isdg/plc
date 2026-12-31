@@ -23,13 +23,13 @@
 use std::path::Path;
 
 use clap::Args;
-use plc_core::notes;
+use plc_core::{kind, notes};
 
 use crate::cmd::list;
 use crate::config::Palace;
 use crate::note::{self, NoteOpts};
 
-pub(crate) const SUBDIR: &str = "notes/me/writing/isg";
+const SUBDIR: &str = kind::ISG.subdir;
 const TAG: &str = "isg";
 
 #[derive(Args)]

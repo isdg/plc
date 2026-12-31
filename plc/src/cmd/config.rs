@@ -1,18 +1,16 @@
 //! `plc config [KEY]` — show resolved locations.
 //!
 //! Prints the paths a key names, with a leading `~` expanded, for editors and
-//! scripts: `vault` (the default), `notes`, the directory `plc add` writes
-//! to, `cats`, one line per category, or the dir of a note kind: `daily`,
-//! `weekly`, `todo`, `isg`, `murmur`. None validates the vault, so they work
-//! before it is decrypted.
+//! scripts: `vault` (the default), `cats`, one line per category, or the dir
+//! of a kind of note by its name, `notes` for the one `plc add` writes to.
+//! None validates the vault, so they work before it is decrypted.
 
-use std::path::PathBuf;
+use std::sync::LazyLock;
 
+use clap::builder::PossibleValue;
 use clap::{Args, ValueEnum};
-use plc_core::dated;
-use plc_core::rc::{self, Rc};
+use plc_core::kind::{Kind, KINDS, NOTE};
 
-use crate::cmd::{isg, murmur, todo};
 use crate::config;
 
 #[derive(Args)]
@@ -22,45 +20,41 @@ pub struct ConfigArgs {
     key: Key,
 }
 
-#[derive(Clone, Copy, ValueEnum)]
+/// A location: a kind's is where its notes are.
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Key {
-    /// The vault root: $PALACE_DIR, else `vault` in .plcrc.
     Vault,
-    /// Where `plc add` puts notes: `notes` in .plcrc, else
-    /// <vault>/notes/triage.
-    Notes,
     /// The categories: the dirs in <vault>/notes, one per line.
     Cats,
-    /// The daily tree, shots' too: <vault>/notes/management/daily.
-    Daily,
-    /// Where weekly notes live: <vault>/notes/management/weekly.
-    Weekly,
-    /// Where todo notes live: <vault>/notes/management/todo.
-    Todo,
-    /// Where isg notes live: <vault>/notes/me/writing/isg.
-    Isg,
-    /// Where murmur notes live: <vault>/notes/me/writing/murmur.
-    Murmur,
+    Kind(&'static Kind),
 }
 
-fn in_vault(subdir: &str) -> Result<Vec<PathBuf>, String> {
-    config::palace_dir().map(|root| vec![root.join(subdir)])
+impl ValueEnum for Key {
+    fn value_variants<'a>() -> &'a [Key] {
+        static KEYS: LazyLock<Vec<Key>> = LazyLock::new(|| {
+            let own = [Key::Vault, Key::Cats];
+            own.into_iter().chain(KINDS.iter().map(Key::Kind)).collect()
+        });
+        &KEYS
+    }
+
+    fn to_possible_value(&self) -> Option<PossibleValue> {
+        Some(match self {
+            Key::Vault => PossibleValue::new("vault"),
+            Key::Cats => PossibleValue::new("cats"),
+            // As .plcrc names it.
+            Key::Kind(&NOTE) => PossibleValue::new("notes").alias(NOTE.name),
+            Key::Kind(kind) => PossibleValue::new(kind.name),
+        })
+    }
 }
 
 pub fn run(args: ConfigArgs) -> Result<String, String> {
     let dirs = match args.key {
         Key::Vault => config::palace_dir().map(|d| vec![d]),
-        Key::Notes => rc::path()
-            .and_then(|path| Rc::read(&path))
-            .and_then(|rc| rc.notes_dir(config::palace_dir))
-            .map(|d| vec![d]),
         Key::Cats => config::palace_dir()
             .and_then(|root| config::categories(&root)),
-        Key::Daily => in_vault(dated::DAILY),
-        Key::Weekly => in_vault(dated::WEEKLY),
-        Key::Todo => in_vault(todo::SUBDIR),
-        Key::Isg => in_vault(isg::SUBDIR),
-        Key::Murmur => in_vault(murmur::SUBDIR),
+        Key::Kind(kind) => kind.dir(config::palace_dir).map(|d| vec![d]),
     };
     let lines: Vec<String> = dirs
         .map_err(|e| format!("config: {e}"))?
@@ -68,4 +62,23 @@ pub fn run(args: ConfigArgs) -> Result<String, String> {
         .map(|p| p.display().to_string())
         .collect();
     Ok(lines.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+
+    #[test]
+    fn no_two_keys_share_a_name() {
+        let values: Vec<_> = Key::value_variants()
+            .iter()
+            .filter_map(Key::to_possible_value)
+            .collect();
+        let names: Vec<_> =
+            values.iter().flat_map(|v| v.get_name_and_aliases()).collect();
+        let unique: HashSet<_> = names.iter().collect();
+        assert_eq!(unique.len(), names.len(), "{names:?}");
+    }
 }

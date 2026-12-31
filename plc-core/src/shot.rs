@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use chrono::Local;
 
 use crate::dated::{self, Target};
+use crate::kind::MURMUR;
 use crate::note::{
     self, NoteOpts, LAST_SHOT, LAST_WEEKLY_SHOT, SIGNATURE, TRIAGE,
 };
@@ -16,12 +17,6 @@ use crate::vault::Palace;
 
 /// The tag of a shot file with no text yet.
 const SHOTS: &str = "shots";
-
-/// The dir of the murmur notes.
-pub const MURMURS: &str = "notes/me/writing/murmur";
-
-/// The tag of a murmur note.
-pub const MURMUR: &str = "murmur";
 
 /// The note a shot with `opts` goes to, or beside as a file: that of the
 /// day it is taken, today unless `opts` say, or of its week if `weekly`.
@@ -71,7 +66,7 @@ pub fn named(palace: &Palace, name: &str) -> Result<PathBuf, String> {
 /// The note `plc murmur` prints for `name`: found anywhere in the vault,
 /// else in the murmur dir and not yet made.
 pub fn murmur(palace: &Palace, name: &str) -> Result<PathBuf, String> {
-    named_in(palace, &palace.root().join(MURMURS), name)
+    named_in(palace, &palace.root().join(MURMUR.subdir), name)
 }
 
 fn named_in(
@@ -109,7 +104,7 @@ pub fn leave_murmur(
 ) -> Result<PathBuf, String> {
     check(opts)?;
     let path = murmur(palace, name)?;
-    note::leave_named_block(&path, MURMUR, text, opts)
+    note::leave_named_block(&path, MURMUR.tag, text, opts)
         .map_err(|e| e.to_string())?;
     Ok(path)
 }

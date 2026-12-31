@@ -5,16 +5,18 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 use std::time::SystemTime;
 
 use chrono::{DateTime, FixedOffset, Local, TimeDelta};
+use clap::builder::PossibleValue;
 use clap::{Args, ValueEnum};
+use plc_core::kind::{self, Kind, Naming, KINDS, NOTE};
 use plc_core::note::SIGNATURE;
-use plc_core::rc::{self, Rc};
-use plc_core::{dated, lone_link, notes};
+use plc_core::{lone_link, notes};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use crate::cmd::{fold, isg, murmur, todo};
+use crate::cmd::fold;
 use crate::config::Palace;
 use crate::note::NoteOpts;
 
@@ -55,7 +57,7 @@ pub struct RecentArgs {
         value_name = "TYPE",
         value_delimiter = ','
     )]
-    kind: Vec<Kind>,
+    kind: Vec<Type>,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -65,67 +67,60 @@ enum Format {
 }
 
 /// What was changed, shown as the shell alias that makes one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
-pub(crate) enum Kind {
-    #[value(name = "dl")]
-    Daily,
-    #[value(name = "wk")]
-    Weekly,
-    #[value(name = "ds")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Type {
+    Note(&'static Kind),
     Shot,
-    #[value(name = "ws")]
     WeeklyShot,
-    #[value(name = "td")]
-    Todo,
-    #[value(name = "mm")]
-    Murmur,
-    #[value(name = "ig")]
-    Isg,
-    #[value(name = "nt")]
-    Triage,
-    #[value(name = "pt")]
     Top,
-    #[value(name = "lr")]
     Ledger,
-    #[value(skip)]
     Other,
 }
 
-impl Kind {
+impl ValueEnum for Type {
+    fn value_variants<'a>() -> &'a [Type] {
+        static TYPES: LazyLock<Vec<Type>> = LazyLock::new(|| {
+            let own = [Type::Shot, Type::WeeklyShot, Type::Top, Type::Ledger];
+            KINDS.iter().map(Type::Note).chain(own).collect()
+        });
+        &TYPES
+    }
+
+    fn to_possible_value(&self) -> Option<PossibleValue> {
+        (*self != Type::Other).then(|| PossibleValue::new(self.code()))
+    }
+}
+
+impl Type {
     fn code(self) -> &'static str {
         match self {
-            Kind::Daily => "dl",
-            Kind::Weekly => "wk",
-            Kind::Shot => "ds",
-            Kind::WeeklyShot => "ws",
-            Kind::Todo => "td",
-            Kind::Murmur => "mm",
-            Kind::Isg => "ig",
-            Kind::Triage => "nt",
-            Kind::Top => "pt",
-            Kind::Ledger => "lr",
-            Kind::Other => "--",
+            Type::Note(kind) => kind.code,
+            Type::Shot => "ds",
+            Type::WeeklyShot => "ws",
+            Type::Top => "pt",
+            Type::Ledger => "lr",
+            Type::Other => "--",
         }
     }
 
-    /// A shot into a note of this kind, if it takes shots.
-    fn shot(self) -> Option<Kind> {
+    /// A shot into a note of this type, if it takes shots.
+    fn shot(self) -> Option<Type> {
         match self {
-            Kind::Daily => Some(Kind::Shot),
-            Kind::Weekly => Some(Kind::WeeklyShot),
+            Type::Note(&kind::DAILY) => Some(Type::Shot),
+            Type::Note(&kind::WEEKLY) => Some(Type::WeeklyShot),
             _ => None,
         }
     }
 
     fn is_shot(self) -> bool {
-        matches!(self, Kind::Shot | Kind::WeeklyShot)
+        matches!(self, Type::Shot | Type::WeeklyShot)
     }
 }
 
 #[derive(Debug)]
 struct Entry {
     at: DateTime<Local>,
-    kind: Kind,
+    kind: Type,
     name: String,
     /// A shot's first line of text, empty when it has none.
     text: String,
@@ -157,7 +152,7 @@ pub fn run(palace: &Palace, args: RecentArgs) -> Result<String, String> {
 
 /// The shots there are, the last first, weekly ones if `weekly`.
 pub fn shots(palace: &Palace, weekly: bool) -> Result<String, String> {
-    let kind = if weekly { Kind::WeeklyShot } else { Kind::Shot };
+    let kind = if weekly { Type::WeeklyShot } else { Type::Shot };
     let found = find(palace, &NoteOpts::default(), &[kind])?;
     Ok(list(&found, terminal_width()))
 }
@@ -167,12 +162,10 @@ pub fn shots(palace: &Palace, weekly: bool) -> Result<String, String> {
 fn find(
     palace: &Palace,
     marks: &NoteOpts,
-    kinds: &[Kind],
+    kinds: &[Type],
 ) -> Result<Vec<Entry>, String> {
     let root = palace.root();
-    let triage = rc::path()
-        .and_then(|path| Rc::read(&path))
-        .and_then(|rc| rc.notes_dir(|| Ok(root.to_path_buf())))?;
+    let triage = NOTE.dir(|| Ok(root.to_path_buf()))?;
     let mut found: Vec<Entry> = notes::walk(root)
         .flat_map(|path| entries(root, &triage, marks, path))
         .filter(|e| kinds.is_empty() || kinds.contains(&e.kind))
@@ -243,37 +236,42 @@ fn is_same(modified: SystemTime, shot: DateTime<FixedOffset>) -> bool {
 
 /// The kind of the note at `path` and the name it is shown by: its own, or
 /// where plc keeps no such note, its path in the vault's `notes`.
-pub(crate) fn classify(root: &Path, triage: &Path, path: &Path) -> (Kind, String) {
+pub(crate) fn classify(
+    root: &Path,
+    triage: &Path,
+    path: &Path,
+) -> (Type, String) {
     let stem = notes::stem(path).unwrap_or_default();
     let within = |dir: &Path| {
         let rel = path.strip_prefix(dir).ok()?.with_extension("");
         Some(rel.display().to_string())
     };
     if stem.ends_with("+ledger") {
-        return (Kind::Ledger, stem.to_string());
+        return (Type::Ledger, stem.to_string());
     }
     if path == root.join("TOP.md") {
-        return (Kind::Top, stem.to_string());
+        return (Type::Top, stem.to_string());
     }
-    for (dir, kind) in
-        [(dated::DAILY, Kind::Daily), (dated::WEEKLY, Kind::Weekly)]
-    {
-        if path.starts_with(root.join(dir)) {
-            let shot = fold::shot_name(stem).and(kind.shot());
-            return (shot.unwrap_or(kind), stem.to_string());
+    let (dated, named): (Vec<&Kind>, Vec<_>) =
+        KINDS.iter().partition(|kind| kind.naming == Naming::Dated);
+    for kind in dated {
+        if path.starts_with(root.join(kind.subdir)) {
+            let note = Type::Note(kind);
+            let shot = fold::shot_name(stem).and(note.shot());
+            return (shot.unwrap_or(note), stem.to_string());
         }
     }
-    let dirs = [
-        (root.join(todo::SUBDIR), Kind::Todo),
-        (root.join(murmur::SUBDIR), Kind::Murmur),
-        (root.join(isg::SUBDIR), Kind::Isg),
-        (triage.to_path_buf(), Kind::Triage),
-        (root.join("notes"), Kind::Other),
-        (root.to_path_buf(), Kind::Other),
+    // The notes dir comes after the others: it may be one they are in.
+    let named = named.into_iter().filter(|kind| **kind != NOTE);
+    let own = named.map(|kind| (root.join(kind.subdir), Type::Note(kind)));
+    let rest = [
+        (triage.to_path_buf(), Type::Note(&NOTE)),
+        (root.join("notes"), Type::Other),
+        (root.to_path_buf(), Type::Other),
     ];
-    dirs.iter()
-        .find_map(|(dir, kind)| Some((*kind, within(dir)?)))
-        .unwrap_or_else(|| (Kind::Other, stem.to_string()))
+    own.chain(rest)
+        .find_map(|(dir, kind)| Some((kind, within(&dir)?)))
+        .unwrap_or_else(|| (Type::Other, stem.to_string()))
 }
 
 /// The shots written into a note holding `text`: each line below the first,
@@ -396,7 +394,7 @@ mod tests {
 
     fn kind_of(rel: &str) -> (&'static str, String) {
         let root = Path::new("/v");
-        let triage = root.join(rc::NOTES);
+        let triage = root.join(NOTE.subdir);
         let (kind, name) = classify(root, &triage, &root.join(rel));
         (kind.code(), name)
     }
@@ -426,10 +424,20 @@ mod tests {
 
     #[test]
     fn a_kind_is_asked_for_by_the_code_it_is_shown_by() {
-        for kind in Kind::value_variants() {
+        for kind in Type::value_variants() {
             let value = kind.to_possible_value().unwrap();
             assert_eq!(value.get_name(), kind.code());
         }
+    }
+
+    #[test]
+    fn no_two_types_share_a_code() {
+        let mut codes: Vec<_> =
+            Type::value_variants().iter().map(|t| t.code()).collect();
+        codes.sort();
+        let all = codes.len();
+        codes.dedup();
+        assert_eq!(codes.len(), all, "{codes:?}");
     }
 
     #[test]

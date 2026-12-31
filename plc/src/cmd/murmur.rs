@@ -13,13 +13,13 @@
 //! this command is non-interactive and only emits text.
 
 use clap::Args;
-use plc_core::shot::MURMUR;
+use plc_core::kind::MURMUR;
 
 use crate::cmd::list;
 use crate::config::Palace;
 use crate::note::{self, NoteOpts};
 
-pub(crate) use plc_core::shot::MURMURS as SUBDIR;
+const SUBDIR: &str = MURMUR.subdir;
 
 #[derive(Args)]
 pub struct MurmurArgs {
@@ -66,7 +66,7 @@ pub fn run(
     }
     let filename =
         note::md_name(&name).map_err(|e| format!("murmur: {e}"))?;
-    note::ensure_named_note(palace.root(), SUBDIR, &filename, MURMUR, opts)
+    note::ensure_named_note(palace.root(), SUBDIR, &filename, MURMUR.tag, opts)
         .map(|p| p.display().to_string())
         .map_err(|e| format!("murmur: {e}"))
 }

@@ -2,7 +2,7 @@
 
 use chrono::{Datelike, Days, NaiveDate, Weekday};
 
-use crate::week;
+use crate::{kind, week};
 
 /// The daily tree; each note goes in its `<YYYY>/<MM>` subdir.
 pub const DAILY: &str = "notes/management/daily";
@@ -31,7 +31,7 @@ pub fn daily(day: NaiveDate, today: NaiveDate) -> Target {
         shots: subdir.clone(),
         subdir,
         filename: format!("{day}.md"),
-        tag: "daily",
+        tag: kind::DAILY.tag,
         marker: (day != today).then_some("*"),
     }
 }
@@ -49,7 +49,7 @@ pub fn weekly(day: NaiveDate, today: NaiveDate, start: Weekday) -> Target {
         shots: WEEKLY.to_string(),
         subdir: WEEKLY.to_string(),
         filename: format!("{label}.md"),
-        tag: "weekly",
+        tag: kind::WEEKLY.tag,
         marker,
     }
 }

@@ -109,6 +109,8 @@ fn note_kinds_name_their_dirs() {
         ("todo", "palace/notes/management/todo"),
         ("isg", "palace/notes/me/writing/isg"),
         ("murmur", "palace/notes/me/writing/murmur"),
+        ("notes", "palace/notes/triage"),
+        ("note", "palace/notes/triage"),
     ] {
         let out = ok(&mut home.plc(&["config", key]));
         assert_eq!(out, display(&home.path(dir)), "{key}");

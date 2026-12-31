@@ -11,11 +11,11 @@ use std::path::Path;
 use chrono::{Local, NaiveDate};
 use clap::Args;
 use plc_core::dated::{self, Target, DAILY};
+use plc_core::kind;
 use plc_core::when::{self, Scope, Span};
 
 use crate::cmd::fold;
 use crate::cmd::list::{self, ListArgs};
-use crate::cmd::recent::Kind;
 use crate::config::Palace;
 use crate::note::{self, NoteOpts};
 
@@ -54,7 +54,7 @@ pub fn run(
     let (root, dir) = (palace.root(), palace.root().join(DAILY));
     let answer = args.listed.answer(
         &dir,
-        || list::dated(root, &dir, Kind::Daily, list::is_day),
+        || list::dated(root, &dir, &kind::DAILY, list::is_day),
         |note| list::date(note) <= today.to_string().as_str(),
     );
     if let Some(answer) = answer {
@@ -82,7 +82,7 @@ pub fn run(
         palace.root(),
         &daily.subdir,
         &daily.filename,
-        "daily",
+        daily.tag,
         daily.marker,
         args.new,
         opts,

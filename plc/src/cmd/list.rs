@@ -7,9 +7,10 @@ use std::path::{Path, PathBuf};
 
 use chrono::NaiveDate;
 use clap::Args;
+use plc_core::kind::Kind;
 use plc_core::notes;
 
-use crate::cmd::recent::{classify, Kind};
+use crate::cmd::recent::{classify, Type};
 use crate::note::{self, NoteOpts};
 
 #[derive(Args)]
@@ -50,7 +51,7 @@ impl ListArgs {
 pub fn dated(
     root: &Path,
     dir: &Path,
-    kind: Kind,
+    kind: &'static Kind,
     of: fn(&str) -> bool,
 ) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = of_kind(root, dir, kind)
@@ -64,7 +65,11 @@ pub fn dated(
 }
 
 /// The notes of `kind` in `dir`, the last changed first.
-pub fn changed(root: &Path, dir: &Path, kind: Kind) -> Vec<PathBuf> {
+pub fn changed(
+    root: &Path,
+    dir: &Path,
+    kind: &'static Kind,
+) -> Vec<PathBuf> {
     by_change(of_kind(root, dir, kind))
 }
 
@@ -116,9 +121,10 @@ fn by_change(notes: impl Iterator<Item = PathBuf>) -> Vec<PathBuf> {
 fn of_kind<'a>(
     root: &'a Path,
     dir: &'a Path,
-    kind: Kind,
+    kind: &'static Kind,
 ) -> impl Iterator<Item = PathBuf> + 'a {
-    notes::walk(dir).filter(move |p| classify(root, dir, p).0 == kind)
+    let own = Type::Note(kind);
+    notes::walk(dir).filter(move |p| classify(root, dir, p).0 == own)
 }
 
 /// The date the note at `path` is named by: its name less the postfix.
