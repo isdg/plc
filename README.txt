@@ -375,7 +375,7 @@ landing page.
 PLC TODO
 -------------------------------------------------------------------------------
 
-Usage: plc todo [-n | -l | -L NAME | --last]
+Usage: plc todo [NAME] | --last | -l | -L NAME | -n
 
 Week-based todo notes (todo-<GGGG-Www>.md under notes/management/todo)
 with a "last" pointer stored in ~/.plc/<vault>/last-todo, on this
@@ -384,6 +384,7 @@ latest week. A note moved to a dir in there is listed by its path, and is
 still the one of its week.
 
     (no flag), --last  resolve the "last" todo note's path
+    NAME               open an existing note, which becomes the "last"
     -n, --new          create this week's todo note and mark it "last"
     -l, --list         list todo notes newest-first, marking the "last" one
                        with *

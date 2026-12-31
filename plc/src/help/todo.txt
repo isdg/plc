@@ -4,6 +4,7 @@ PLC TODO
 Print the path of the last todo note, or create this week's.
 
     > plc todo                  # the last one
+    > plc todo todo-2026-W52    # that one, which becomes the last
     > plc todo -n               # this week's, which becomes the last
 
 FLAGS

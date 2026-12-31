@@ -537,10 +537,9 @@ pub fn append_line(
     Ok(path)
 }
 
-/// The pointers to the note a command made or opened last.
-pub const LAST_ISG: &str = "last-isg";
+/// The pointers to the note the last shot went to. The one to the last note
+/// of a kind is `last-<kind>`.
 pub const LAST_SHOT: &str = "last-shot";
-pub const LAST_TODO: &str = "last-todo";
 pub const LAST_WEEKLY_SHOT: &str = "last-weekly-shot";
 
 /// Where the pointer `name` is kept: this machine's state for the vault,
@@ -551,7 +550,7 @@ pub fn pointer(palace: &Palace, name: &str) -> std::io::Result<PathBuf> {
     let Ok(dir) = palace.state_dir() else {
         return Ok(old.join(name));
     };
-    for name in [LAST_ISG, LAST_SHOT, LAST_TODO, LAST_WEEKLY_SHOT] {
+    for name in ["last-isg", LAST_SHOT, "last-todo", LAST_WEEKLY_SHOT] {
         let (from, to) = (old.join(name), dir.join(name));
         if !from.is_file() {
             continue;

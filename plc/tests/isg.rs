@@ -31,6 +31,15 @@ fn new_creates_the_next_note_and_marks_it_last() {
 }
 
 #[test]
+fn with_no_note_yet_it_says_how_to_make_one() {
+    let (home, _) = isg_home("isg-none");
+    let err = fail(&mut home.plc(&["isg"]));
+    assert_eq!(err, "isg: no isg notes yet. Run 'plc isg -n' first.");
+    let err = fail(&mut home.plc(&["isg", "-nf"]));
+    assert_eq!(err, "isg: no note to follow up");
+}
+
+#[test]
 fn opening_a_note_by_name_marks_it_last() {
     let (home, dir) = isg_home("isg-open");
     ok(&mut home.plc(&["isg", "-n"]));

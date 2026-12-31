@@ -29,7 +29,14 @@ fn todo_lists_marks_and_opens_the_last() {
     assert_eq!(last, ok(&mut home.plc(&["todo"])));
     assert!(last.ends_with("todo-2026-W01.md") && last != new, "{last}");
     let err = fail(&mut home.plc(&["todo", "-L", "nope"]));
-    assert!(err.contains("no such note"), "{err}");
+    assert_eq!(err, "todo: no such note: nope.md");
+    assert_eq!(ok(&mut home.plc(&["todo", "todo-2026-W01"])), last);
+    let name = new.rsplit('/').next().unwrap();
+    assert_eq!(ok(&mut home.plc(&["todo", name])), new);
+    assert_eq!(ok(&mut home.plc(&["todo"])), new);
+    assert!(fail(&mut home.plc(&["todo", "nope"])).contains("no such note"));
+    let err = fail(&mut home.plc(&["todo", "-n", "-f"]));
+    assert!(err.contains("unexpected argument '-f'"), "{err}");
     let old = fail(&mut home.plc(&["do", "-n"]));
     assert!(old.contains("unrecognized subcommand 'do'"), "{old}");
 }
@@ -44,6 +51,8 @@ fn with_no_pointer_the_last_todo_is_of_the_latest_week() {
     home.write(&format!("{dir}/todo-2025-W50.md"), "a\n");
     home.write(&format!("{dir}/x.md"), "x\n");
     assert_eq!(ok(&mut home.plc(&["todo"])), display(&new));
+    // Opened as the last, it is not marked: a later week still takes over.
+    assert!(!home.path(".plc/palace/last-todo").exists());
     home.write(".plc/palace/last-todo", "todo-2024-W01.md\n");
     assert_eq!(ok(&mut home.plc(&["todo"])), display(&new));
     let list = ok(&mut home.plc(&["todo", "-l"]));
