@@ -42,12 +42,12 @@ pub fn pages() -> &'static Pages {
     static ALL: LazyLock<Vec<(&str, &str)>> = LazyLock::new(|| {
         let leak = |text: String| -> &'static str { text.leak() };
         let has = |kind: &&Kind| {
-            kind.naming != Naming::Dated && **kind != NOTE
+            !matches!(kind.naming, Naming::Dated(_)) && **kind != NOTE
         };
         let kinds: Vec<&Kind> = kind::all().iter().filter(has).collect();
         let dated: Vec<&Kind> = kind::all()
             .iter()
-            .filter(|kind| kind.naming == Naming::Dated)
+            .filter(|kind| matches!(kind.naming, Naming::Dated(_)))
             .collect();
         let own = PAGES.iter().map(|(command, page)| {
             let page = match *command {
@@ -77,7 +77,7 @@ fn of_kind(kind: &Kind) -> Option<String> {
         Naming::Week => include_str!("help/week.txt"),
         Naming::Index => include_str!("help/index.txt"),
         Naming::One(_) => include_str!("help/one.txt"),
-        Naming::Dated | Naming::Own => return None,
+        Naming::Dated(_) | Naming::Own => return None,
     };
     let file = match kind.naming {
         Naming::One(file) => file,
@@ -148,7 +148,8 @@ fn types(kinds: &[&Kind]) -> String {
 
 /// The types of `plc recent` that the shots into notes of `kinds` are.
 fn shots(kinds: &[&Kind]) -> String {
-    let codes: Vec<_> = kinds.iter().filter_map(|kind| kind.shots).collect();
+    let codes: Vec<_> =
+        kinds.iter().filter_map(|kind| Some(kind.shots?.code)).collect();
     let what = match codes.len() {
         0 => return String::new(),
         1 => "A shot into one, with its first line of text.",

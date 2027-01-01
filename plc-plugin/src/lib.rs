@@ -22,7 +22,7 @@ use std::path::{absolute, Path, PathBuf};
 use std::process::ExitCode;
 use std::time::SystemTime;
 
-use plc_core::kind::{self, Naming, NOTE};
+use plc_core::kind::{self, Naming, DAILY, NOTE, WEEKLY};
 use plc_core::note::NoteOpts;
 use plc_core::rc::{self, Rc};
 use plc_core::settings::{self, Kind, Settings};
@@ -166,8 +166,8 @@ impl Context {
             Target::Named(kind, name) => {
                 shot::named(&palace, given(kind)?, name).map(drop)
             }
-            Target::Daily => shot::check(false),
-            Target::Weekly => shot::check(true),
+            Target::Daily => shot::check(&DAILY),
+            Target::Weekly => shot::check(&WEEKLY),
         }
     }
 
@@ -187,11 +187,14 @@ impl Context {
         let text = shot.text.as_deref();
         match &shot.target {
             Target::Daily | Target::Weekly => {
-                let weekly = matches!(shot.target, Target::Weekly);
+                let kind = match shot.target {
+                    Target::Weekly => &WEEKLY,
+                    _ => &DAILY,
+                };
                 if shot.new {
-                    shot::leave_file(&palace, weekly, text, true, &opts)
+                    shot::leave_file(&palace, kind, text, true, &opts)
                 } else {
-                    shot::leave(&palace, weekly, text, &opts)
+                    shot::leave(&palace, kind, text, &opts)
                 }
             }
             Target::Note(name) => {

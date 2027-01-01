@@ -65,8 +65,9 @@ pub fn all() -> &'static [Kind] {
 
 /// The kinds with a command here.
 fn kinds() -> impl Iterator<Item = &'static Kind> {
-    let others = [Naming::Dated, Naming::Own];
-    all().iter().filter(move |kind| !others.contains(&kind.naming))
+    all().iter().filter(|kind| {
+        !matches!(kind.naming, Naming::Dated(_) | Naming::Own)
+    })
 }
 
 fn command(kind: &'static Kind) -> Command {
@@ -77,7 +78,7 @@ fn command(kind: &'static Kind) -> Command {
         Naming::Week => MadeArgs::augment_args(command),
         Naming::Index => IndexArgs::augment_args(command),
         Naming::One(_) => NoteArgs::augment_args(command),
-        Naming::Dated | Naming::Own => command,
+        Naming::Dated(_) | Naming::Own => command,
     };
     if *kind != NOTE {
         return command;
@@ -118,7 +119,7 @@ impl FromArgMatches for KindCmd {
             Naming::One(file) => {
                 KindArgs::One(file, NoteArgs::from_arg_matches(matches)?)
             }
-            Naming::Dated | Naming::Own => return Err(unknown()),
+            Naming::Dated(_) | Naming::Own => return Err(unknown()),
         };
         Ok(KindCmd { kind, args })
     }

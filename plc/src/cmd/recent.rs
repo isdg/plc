@@ -93,7 +93,7 @@ impl Type {
     fn code(self) -> &'static str {
         match self {
             Type::Note(kind) => kind.code,
-            Type::Shot(kind) => kind.shots.unwrap_or(kind.code),
+            Type::Shot(kind) => kind.shots.map_or(kind.code, |s| s.code),
             Type::Other => "--",
         }
     }
@@ -248,7 +248,7 @@ pub(crate) fn classify(
         _ => false,
     };
     let holds = |k: &&Kind| {
-        matches!(k.naming, Naming::Dated | Naming::Own)
+        matches!(k.naming, Naming::Dated(_) | Naming::Own)
             && path.starts_with(root.join(k.subdir))
     };
     let found = kinds.iter().find(is_it);

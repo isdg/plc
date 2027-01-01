@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use chrono::{Local, NaiveDate, NaiveTime};
 
 use crate::dated::{self, Target};
-use crate::kind::{Kind, DAILY, NOTE, WEEKLY};
-use crate::note::{self, NoteOpts, LAST_SHOT, LAST_WEEKLY_SHOT};
+use crate::kind::{Kind, Naming, Period, BUILT_IN, NOTE};
+use crate::note::{self, NoteOpts, LAST_SHOT};
 use crate::notes;
 use crate::plugins::is_off;
 use crate::rc;
@@ -17,49 +17,57 @@ use crate::vault::Palace;
 /// The tag of a shot file with no text yet.
 const SHOTS: &str = "shots";
 
-/// Whether the daily notes take a shot, or the weekly ones if `weekly`: not
-/// when they are off, nor when plc can't tell which week it is.
-pub fn check(weekly: bool) -> Result<(), String> {
-    let name = if weekly { WEEKLY.name } else { DAILY.name };
+/// Whether the notes of `kind` take a shot: not when they are off, nor when
+/// plc can't tell which week it is.
+pub fn check(kind: &Kind) -> Result<(), String> {
+    let name = kind.name;
     if !is_off(name) {
-        return if weekly { rc::week_start().map(drop) } else { Ok(()) };
+        return match kind.naming {
+            Naming::Dated(Period::Week) => rc::week_start().map(drop),
+            _ => Ok(()),
+        };
     }
-    let or = match weekly || is_off(WEEKLY.name) {
-        true => "",
-        false => "use -w, or ",
-    };
+    let mut others =
+        BUILT_IN.iter().filter(|k| k.name != name && !is_off(k.name));
+    let or = others
+        .find_map(|k| k.shots?.flag)
+        .map(|flag| format!("use {flag}, or "))
+        .unwrap_or_default();
     Err(format!("{name} is off: {or}run plc plugin enable {name}"))
 }
 
 /// [`note_of`] the day or week, when those notes are on.
-fn target(weekly: bool, opts: &NoteOpts) -> Result<Target, String> {
-    check(weekly)?;
-    note_of(weekly, opts)
+fn target(kind: &Kind, opts: &NoteOpts) -> Result<Target, String> {
+    check(kind)?;
+    note_of(kind, opts)
 }
 
-/// The note a shot with `opts` goes to, or beside as a file: that of the
-/// day it is taken, today unless `opts` say, or of its week if `weekly`.
-fn note_of(weekly: bool, opts: &NoteOpts) -> Result<Target, String> {
+/// The note of `kind` a shot with `opts` goes to, or beside as a file: that
+/// of the day it is taken, today unless `opts` say, or of its week.
+fn note_of(kind: &Kind, opts: &NoteOpts) -> Result<Target, String> {
     let (day, today) = (opts.time().date_naive(), Local::now().date_naive());
-    if !weekly {
-        return Ok(dated::daily(day, today));
+    match kind.naming {
+        Naming::Dated(Period::Day) => Ok(dated::daily(day, today)),
+        Naming::Dated(Period::Week) => {
+            Ok(dated::weekly(day, today, rc::week_start()?))
+        }
+        _ => Err(format!("{}: its notes are not by date", kind.name)),
     }
-    Ok(dated::weekly(day, today, rc::week_start()?))
 }
 
 /// Leave a shot as a block in its `target`, seeded first if need be,
 /// record it and return the note's path.
 pub fn leave(
     palace: &Palace,
-    weekly: bool,
+    kind: &Kind,
     text: Option<&str>,
     opts: &NoteOpts,
 ) -> Result<PathBuf, String> {
-    let target = target(weekly, opts)?;
+    let target = target(kind, opts)?;
     let dir = palace.root().join(&target.subdir);
     let path = dir.join(&target.filename);
     note::leave_block(&path, target.tag, target.marker, text, opts)
-        .and_then(|()| record(palace, weekly, &path))
+        .and_then(|()| record(palace, kind, &path))
         .map_err(|e| e.to_string())?;
     Ok(path)
 }
@@ -90,7 +98,7 @@ pub fn leave_named(
     let path = named(palace, kind, name)?;
     note::leave_named_block(&path, name, kind.tag, text, opts)
         .and_then(|()| match *kind == NOTE {
-            true => record(palace, false, &path),
+            true => record(palace, kind, &path),
             false => Ok(()),
         })
         .map_err(|e| e.to_string())?;
@@ -101,14 +109,14 @@ pub fn leave_named(
 /// path. It is recorded too.
 pub fn leave_file(
     palace: &Palace,
-    weekly: bool,
+    kind: &Kind,
     text: Option<&str>,
     header: bool,
     opts: &NoteOpts,
 ) -> Result<PathBuf, String> {
-    let dir = palace.root().join(target(weekly, opts)?.subdir);
+    let dir = palace.root().join(target(kind, opts)?.subdir);
     file(&dir, text, header, opts)
-        .and_then(|path| record(palace, weekly, &path).map(|()| path))
+        .and_then(|path| record(palace, kind, &path).map(|()| path))
         .map_err(|e| e.to_string())
 }
 
@@ -175,27 +183,31 @@ fn build_body(
 
 /// Record `path`, in the vault, as the note the last shot went to, with the
 /// shot's stamp line under it: a shot ends its note, so the last one there.
-pub fn record(palace: &Palace, weekly: bool, path: &Path) -> io::Result<()> {
+pub fn record(palace: &Palace, kind: &Kind, path: &Path) -> io::Result<()> {
     let name = path.strip_prefix(palace.root()).unwrap_or(path);
     let mut mark = name.display().to_string();
     let text = fs::read_to_string(path)?;
     if let Some(stamp) = text.lines().rfind(is_stamp) {
         mark = format!("{mark}\n{stamp}");
     }
-    let weekly = weekly.then_some(LAST_WEEKLY_SHOT);
-    for pointer in [LAST_SHOT].into_iter().chain(weekly) {
+    let own = kind.shots.and_then(|shots| shots.last);
+    for pointer in [LAST_SHOT].into_iter().chain(own) {
         note::write_pointer(&note::pointer(palace, pointer)?, &mark)?;
     }
     Ok(())
 }
 
-/// The note recorded last, for a weekly shot if `weekly`, while it exists,
-/// and the shot's stamp line when one was recorded.
+/// The note recorded last, while it exists, and the shot's stamp line when
+/// one was recorded: for a shot into `kind` if [`Shots::last`] sets those
+/// apart, else for any.
+///
+/// [`Shots::last`]: crate::kind::Shots::last
 pub fn recorded(
     palace: &Palace,
-    weekly: bool,
+    kind: &Kind,
 ) -> io::Result<Option<(PathBuf, Option<String>)>> {
-    let pointer = if weekly { LAST_WEEKLY_SHOT } else { LAST_SHOT };
+    let own = kind.shots.and_then(|shots| shots.last);
+    let pointer = own.unwrap_or(LAST_SHOT);
     let mark = note::read_pointer(&note::pointer(palace, pointer)?);
     let found = mark.map(|mark| {
         let mut lines = mark.lines();
@@ -223,6 +235,7 @@ fn is_stamp(line: &&str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kind::DAILY;
 
     #[test]
     fn a_shot_goes_where_and_when_it_was_taken() {
@@ -231,7 +244,7 @@ mod tests {
         let at = notes::stamp("x 2020-02-03 12:05:06 +0000").unwrap();
         let sign = Some("voice".to_string());
         let opts = NoteOpts::new(sign, None).unwrap().stamped(at.into());
-        let day = note_of(false, &opts).unwrap();
+        let day = note_of(&DAILY, &opts).unwrap();
         assert_eq!(day.filename, "2020-02-03.md");
         assert_eq!(day.marker, Some("*"));
         let note = root.join("day.md");

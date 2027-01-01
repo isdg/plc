@@ -20,8 +20,8 @@ use std::env;
 use std::path::{Path, PathBuf};
 
 use clap::Args;
-use plc_core::kind::{DAILY, WEEKLY};
-use plc_core::{dated, shot};
+use plc_core::kind::{Kind, Naming, Period, DAILY, WEEKLY};
+use plc_core::shot;
 
 use crate::cmd::recent;
 use crate::config::Palace;
@@ -88,50 +88,49 @@ pub fn run(args: ShotArgs, opts: &NoteOpts) -> Result<String, String> {
             .map_err(|e| format!("shot: {e}"));
     }
     let palace = Palace::resolve()?;
+    let kind = if args.weekly { &WEEKLY } else { &DAILY };
     if args.list {
-        shot::check(args.weekly).map_err(|e| format!("shot: {e}"))?;
-        let kind = if args.weekly { &WEEKLY } else { &DAILY };
+        shot::check(kind).map_err(|e| format!("shot: {e}"))?;
         return recent::shots(&palace, kind)
             .map_err(|e| format!("shot: {e}"));
     }
     if args.last {
-        let (path, stamp) = last(&palace, args.weekly)?;
+        let (path, stamp) = last(&palace, kind)?;
         return shown_last(path, stamp.as_deref(), args.line);
     }
-    take(&palace, &args, opts).map(shown)
+    take(&palace, kind, &args, opts).map(shown)
 }
 
-/// Take a shot into the vault, as a block or a file, and record where.
+/// Take a shot into a note of `kind`, as a block or a file, and record where.
 fn take(
     palace: &Palace,
+    kind: &Kind,
     args: &ShotArgs,
     opts: &NoteOpts,
 ) -> Result<PathBuf, String> {
     let err = |e: String| format!("shot: {e}");
     if !(args.new || args.no_header) {
         let text = args.inline.as_deref();
-        return shot::leave(palace, args.weekly, text, opts).map_err(err);
+        return shot::leave(palace, kind, text, opts).map_err(err);
     }
     let (text, header) = (args.inline.as_deref(), !args.no_header);
-    shot::leave_file(palace, args.weekly, text, header, opts).map_err(err)
+    shot::leave_file(palace, kind, text, header, opts).map_err(err)
 }
 
-/// The note the last shot went to, the last weekly one if `weekly`: the one
-/// recorded while it exists, with the shot's stamp line, else the newest
-/// shot file.
+/// The note [`shot::recorded`] for `kind`, with the shot's stamp line, else
+/// the newest shot file beside its notes.
 fn last(
     palace: &Palace,
-    weekly: bool,
+    kind: &Kind,
 ) -> Result<(PathBuf, Option<String>), String> {
     let err = |e: std::io::Error| format!("shot: {e}");
-    if let Some(found) = shot::recorded(palace, weekly).map_err(err)? {
+    if let Some(found) = shot::recorded(palace, kind).map_err(err)? {
         return Ok(found);
     }
-    let root = palace.root();
-    let found = if weekly {
-        fold::newest(&root.join(dated::WEEKLY))
-    } else {
-        newest_daily(&root.join(dated::DAILY))
+    let dir = palace.root().join(kind.subdir);
+    let found = match kind.naming {
+        Naming::Dated(Period::Day) => newest_daily(&dir),
+        _ => fold::newest(&dir),
     };
     Ok((found.map_err(err)?.ok_or_else(none_yet)?, None))
 }

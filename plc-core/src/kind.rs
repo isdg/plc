@@ -31,9 +31,27 @@ pub struct Kind {
     pub tag: &'static str,
     /// What `plc recent` shows one as.
     pub code: &'static str,
-    /// What it shows a shot into one as, if they take shots.
-    pub shots: Option<&'static str>,
+    /// How they take shots, if they do.
+    pub shots: Option<Shots>,
     pub naming: Naming,
+}
+
+/// How the notes of a kind take shots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shots {
+    /// What `plc recent` shows one as.
+    pub code: &'static str,
+    /// Where the last one is recorded too, beside [`note::LAST_SHOT`].
+    pub last: Option<&'static str>,
+    /// The option that has a shot go to them, if it takes one.
+    pub flag: Option<&'static str>,
+}
+
+/// How long a note named by date is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Period {
+    Day,
+    Week,
 }
 
 /// How the notes of a kind get their names.
@@ -46,7 +64,7 @@ pub enum Naming {
     /// `<kind><N>`, then `<kind><N>a` and on for its follow-ups.
     Index,
     /// By the day or week they are for: see [`dated`].
-    Dated,
+    Dated(Period),
     /// Not at all: there is one, at this path in the vault.
     One(&'static str),
     /// By the program that makes them, so plc has no command for them. What
@@ -61,7 +79,7 @@ impl Naming {
             Naming::Given => "given",
             Naming::Week => "week",
             Naming::Index => "index",
-            Naming::Dated => "dated",
+            Naming::Dated(_) => "dated",
             Naming::One(_) => "one",
             Naming::Own => "own",
         }
@@ -84,8 +102,8 @@ pub const DAILY: Kind = Kind {
     subdir: dated::DAILY,
     tag: "daily",
     code: "dl",
-    shots: Some("ds"),
-    naming: Naming::Dated,
+    shots: Some(Shots { code: "ds", last: None, flag: None }),
+    naming: Naming::Dated(Period::Day),
 };
 
 pub const WEEKLY: Kind = Kind {
@@ -94,8 +112,12 @@ pub const WEEKLY: Kind = Kind {
     subdir: dated::WEEKLY,
     tag: "weekly",
     code: "wk",
-    shots: Some("ws"),
-    naming: Naming::Dated,
+    shots: Some(Shots {
+        code: "ws",
+        last: Some(note::LAST_WEEKLY_SHOT),
+        flag: Some("-w"),
+    }),
+    naming: Naming::Dated(Period::Week),
 };
 
 /// The kinds in plc itself.
@@ -292,7 +314,9 @@ fn check(kind: &Kind, others: &[Kind]) -> Result<(), String> {
         let what = "is not two lowercase letters or digits";
         return Err(format!("code: `{code}` {what}"));
     }
-    let has = |k: &&Kind| k.code == code || k.shots == Some(code);
+    let has = |k: &&Kind| {
+        k.code == code || k.shots.is_some_and(|shots| shots.code == code)
+    };
     if let Some(other) = others.iter().find(has) {
         return Err(format!("code: `{code}` is that of {}", other.name));
     }
