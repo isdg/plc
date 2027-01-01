@@ -154,8 +154,8 @@ fn a_note_that_is_off_is_refused_before_a_word_is_said() {
 #[test]
 fn what_cannot_be_kept_is_refused_before_it_is_read() {
     let home = Home::new("unread");
-    let refused = |want: &str| {
-        let mut cmd = home.voice(&[]);
+    let refused = |args: &[&str], want: &str| {
+        let mut cmd = home.voice(args);
         cmd.stdin(Stdio::piped()).stderr(Stdio::piped());
         let mut child = cmd.spawn().unwrap();
         // Whoever speaks is not done: waiting for that would hang here.
@@ -166,10 +166,13 @@ fn what_cannot_be_kept_is_refused_before_it_is_read() {
         assert!(err.starts_with(want), "{err}");
     };
     let mark = home.write(".plc/.plugins/daily.off", "");
-    refused("voice: daily is off");
+    refused(&[], "voice: daily is off");
     fs::remove_file(mark).unwrap();
     home.write(".plc/.plcrc", "vault = ~/palace\n");
-    refused("voice: no signature: add `sign = NAME` to ~/.plc/.plcrc");
+    refused(&[], "voice: no signature: add `sign = NAME` to ~/.plc/.plcrc");
+    let rc = "vault = ~/palace\nsign = isg\nweek_start = xx\n";
+    home.write(".plc/.plcrc", rc);
+    refused(&["-w"], "voice: week_start: `xx` is not a weekday");
 }
 
 #[test]

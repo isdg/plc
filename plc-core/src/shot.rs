@@ -18,11 +18,11 @@ use crate::vault::Palace;
 const SHOTS: &str = "shots";
 
 /// Whether the daily notes take a shot, or the weekly ones if `weekly`: not
-/// when they are off.
+/// when they are off, nor when plc can't tell which week it is.
 pub fn check(weekly: bool) -> Result<(), String> {
     let name = if weekly { WEEKLY.name } else { DAILY.name };
     if !is_off(name) {
-        return Ok(());
+        return if weekly { rc::week_start().map(drop) } else { Ok(()) };
     }
     let or = match weekly || is_off(WEEKLY.name) {
         true => "",
