@@ -8,9 +8,7 @@ use chrono::{Local, NaiveDate, NaiveTime};
 
 use crate::dated::{self, Target};
 use crate::kind::{Kind, DAILY, NOTE, WEEKLY};
-use crate::note::{
-    self, NoteOpts, LAST_SHOT, LAST_WEEKLY_SHOT, SIGNATURE,
-};
+use crate::note::{self, NoteOpts, LAST_SHOT, LAST_WEEKLY_SHOT};
 use crate::notes;
 use crate::plugins::is_off;
 use crate::rc;
@@ -134,13 +132,11 @@ pub fn file(
         return Ok(path);
     }
     if text.is_none() && header {
-        return note::ensure_note(
-            dir, "", &filename, SHOTS, None, SIGNATURE, opts,
-        );
+        return note::ensure_note(dir, "", &filename, SHOTS, None, None, opts);
     }
-    let stamp = opts.stamp_line(SIGNATURE);
-    let body = build_body(&stamp, opts.tag(), text, header);
-    note::ensure_file(dir, "", &filename, &body, opts)
+    note::seed(dir, "", &filename, opts, |sign| {
+        build_body(&opts.stamp_line(sign), opts.tag(), text, header)
+    })
 }
 
 /// The day, time and postfix in `stem` when it names a shot file,

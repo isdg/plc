@@ -39,7 +39,7 @@ pub use plc_core::wrap;
 /// The version of what plc and its plugins share. Raise it when the format
 /// of a note, or anything here, changes so that an older plugin would be
 /// wrong: plc then has each one rebuilt.
-pub const API: u32 = 3;
+pub const API: u32 = 4;
 
 /// The variable plc passes a plugin its own [`API`] in.
 pub const API_ENV: &str = "PLC_PLUGIN_API";
@@ -172,9 +172,11 @@ impl Context {
     }
 
     /// [`Context::check`] but for where `shot` goes, when that is still to be
-    /// asked: its postfix and its tag, and that there is a vault.
+    /// asked: its postfix and its tag, and that there is a vault and a
+    /// signature for a new note.
     pub fn check_marks(&self, shot: &Shot) -> Result<(), String> {
         shot.opts()?;
+        rc::sign()?;
         Palace::resolve().map(drop)
     }
 
@@ -402,7 +404,7 @@ mod tests {
     fn only_the_same_api_runs() {
         assert_eq!(check(None), Ok(()));
         assert_eq!(check(Some(&API.to_string())), Ok(()));
-        for other in ["0", "2", "", "3+other"] {
+        for other in ["0", "3", "", "4+other"] {
             let err = check(Some(other)).unwrap_err();
             assert!(err.ends_with("rebuild it"), "{err}");
         }

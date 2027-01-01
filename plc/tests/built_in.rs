@@ -10,7 +10,7 @@ use common::{display, fail, ok, Home};
 fn home(tag: &str) -> Home {
     let home = Home::new(tag);
     home.vault("palace");
-    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    home.write(".plc/.plcrc", "vault = ~/palace\nsign = isg\n");
     home
 }
 

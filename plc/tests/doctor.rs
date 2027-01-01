@@ -8,7 +8,7 @@ use common::{ok, Home};
 fn reports_unknown_keys() {
     let home = Home::new("doctor-keys");
     home.vault("palace");
-    let rc = "vault = ~/palace\nfoo = 1\nexport PALACE_DIR=/x\n";
+    let rc = "vault = ~/palace\nsign = isg\nfoo = 1\nexport PALACE_DIR=/x\n";
     home.write(".plc/.plcrc", rc);
     let out = ok(&mut home.plc(&["doctor"]));
     let want = "
@@ -22,7 +22,7 @@ fn reports_unknown_keys() {
 fn quiet_when_the_rc_is_clean() {
     let home = Home::new("doctor-clean");
     home.vault("palace");
-    let rc = "# defaults\nvault = ~/palace\nnotes = inbox\n";
+    let rc = "# defaults\nvault = ~/palace\nsign = isg\nnotes = inbox\n";
     home.write(".plc/.plcrc", rc);
     let out = ok(&mut home.plc(&["doctor"]));
     assert!(!out.contains("  ! "), "{out}");

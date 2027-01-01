@@ -18,7 +18,7 @@ fn palace_dir_with_tilde_expanded() {
 #[test]
 fn env_beats_rc() {
     let home = Home::new("env-rc");
-    home.write(".plc/.plcrc", "vault = /from/rc\n");
+    home.write(".plc/.plcrc", "vault = /from/rc\nsign = isg\n");
     let out = ok(home.plc(&["config"]).env("PALACE_DIR", "/from/env"));
     assert_eq!(out, "/from/env");
 }
@@ -26,7 +26,7 @@ fn env_beats_rc() {
 #[test]
 fn rc_when_env_unset_or_empty() {
     let home = Home::new("rc");
-    let rc = "# defaults\n\nvault = ~/palace\nfuture = 1\n";
+    let rc = "# defaults\n\nvault = ~/palace\nsign = isg\nfuture = 1\n";
     home.write(".plc/.plcrc", rc);
     let want = display(&home.path("palace"));
     assert_eq!(ok(&mut home.plc(&["config"])), want);
@@ -53,14 +53,14 @@ fn neither_is_an_error() {
 #[test]
 fn plc_home_relocates_the_rc() {
     let home = Home::new("plc-home");
-    home.write(".plc/.plcrc", "vault = /default\n");
+    home.write(".plc/.plcrc", "vault = /default\nsign = isg\n");
     let elsewhere = home.path("elsewhere");
     let mut cmd = home.plc(&["config"]);
     cmd.env("PLC_HOME", &elsewhere);
     let want = format!("config: {NO_VAULT} ~/elsewhere/.plcrc");
     assert_eq!(fail(&mut cmd), want);
 
-    home.write("elsewhere/.plcrc", "vault = /relocated\n");
+    home.write("elsewhere/.plcrc", "vault = /relocated\nsign = isg\n");
     assert_eq!(ok(&mut cmd), "/relocated");
 }
 
@@ -77,7 +77,7 @@ fn a_dangling_rc_link_sets_no_vault() {
 #[test]
 fn vault_is_the_default_key() {
     let home = Home::new("key");
-    home.write(".plc/.plcrc", "vault = /v\n");
+    home.write(".plc/.plcrc", "vault = /v\nsign = isg\n");
     assert_eq!(ok(&mut home.plc(&["config", "vault"])), "/v");
     fail(&mut home.plc(&["config", "nope"]));
 }
@@ -85,7 +85,7 @@ fn vault_is_the_default_key() {
 #[test]
 fn cats_lists_the_dirs_in_notes() {
     let home = Home::new("cats");
-    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    home.write(".plc/.plcrc", "vault = ~/palace\nsign = isg\n");
     let err = fail(&mut home.plc(&["config", "cats"]));
     assert!(err.starts_with("config: read ~/palace/notes: "), "{err}");
 
@@ -102,7 +102,7 @@ fn cats_lists_the_dirs_in_notes() {
 #[test]
 fn note_kinds_name_their_dirs() {
     let home = Home::new("kinds");
-    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    home.write(".plc/.plcrc", "vault = ~/palace\nsign = isg\n");
     for (key, dir) in [
         ("daily", "palace/notes/management/daily"),
         ("weekly", "palace/notes/management/weekly"),

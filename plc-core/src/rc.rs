@@ -26,6 +26,8 @@ pub struct Rc {
     /// The directory `plc note` writes to, with a leading `~` expanded; a
     /// relative path is under the vault (see [`Rc::notes_dir`]).
     pub notes: Option<PathBuf>,
+    /// Who signs the stamps of notes, as written (see [`Rc::sign`]).
+    pub sign: Option<String>,
     /// The day weeks start on, as written (see [`Rc::week_start`]).
     pub week_start: Option<String>,
     /// The settings of plugins, by key: `<plugin>.<key>`.
@@ -74,6 +76,8 @@ impl Rc {
                 ("vault", v) => rc.vault = Some(expand_tilde(v)),
                 ("notes", "") => rc.notes = None,
                 ("notes", v) => rc.notes = Some(expand_tilde(v)),
+                ("sign", "") => rc.sign = None,
+                ("sign", v) => rc.sign = Some(v.to_string()),
                 ("week_start", "") => rc.week_start = None,
                 ("week_start", v) => rc.week_start = Some(v.to_string()),
                 (k, "") if is_plugins(k) => {
@@ -101,6 +105,18 @@ impl Rc {
                 let rel = dir.as_deref().unwrap_or(Path::new(NOTES));
                 Ok(root()?.join(rel))
             }
+        }
+    }
+
+    /// Who signs the stamps of notes, if that is set: one word, with no `+`,
+    /// which joins a postfix to it, nor what could open a link or an entry.
+    pub fn sign(&self) -> Result<Option<&str>, String> {
+        let fits = |c: char| c.is_alphanumeric() || "-_.".contains(c);
+        match self.sign.as_deref() {
+            Some(sign) if !sign.chars().all(fits) => Err(format!(
+                "sign: `{sign}` is not one word of letters, digits, -, _ or ."
+            )),
+            sign => Ok(sign),
         }
     }
 
@@ -135,6 +151,23 @@ fn is_plugins(key: &str) -> bool {
 /// The `week_start` of the settings file (see [`path`]).
 pub fn week_start() -> Result<Weekday, String> {
     Rc::read(&path()?)?.week_start()
+}
+
+/// The `sign` of the settings file (see [`path`]), which has to be set. Unit
+/// tests have one, whatever this machine's is.
+pub fn sign() -> Result<String, String> {
+    if cfg!(test) {
+        return Ok("isg".to_string());
+    }
+    let path = path()?;
+    let shown = tilde(&path);
+    match Rc::read(&path)?.sign() {
+        Ok(Some(sign)) => Ok(sign.to_string()),
+        Ok(None) => {
+            Err(format!("no signature: add `sign = NAME` to {shown}"))
+        }
+        Err(e) => Err(format!("{shown}: {e}")),
+    }
 }
 
 /// Expand a leading `~` / `~/` to `$HOME`; otherwise the path as-is.
@@ -236,6 +269,23 @@ mod tests {
             assert!(err.contains(&format!("`{bad}`")), "{err}");
         }
         assert!(Rc::parse("week_start = x").unknown.is_empty());
+    }
+
+    #[test]
+    fn a_signature_is_one_word() {
+        let sign = |value: &str| {
+            let rc = Rc::parse(&format!("sign = {value}"));
+            assert!(rc.unknown.is_empty());
+            rc.sign().map(|sign| sign.map(str::to_string))
+        };
+        for name in ["isg", "Дар", "j.doe-2_x"] {
+            assert_eq!(sign(name), Ok(Some(name.to_string())));
+        }
+        assert_eq!(sign(""), Ok(None));
+        assert_eq!(Rc::default().sign(), Ok(None));
+        for bad in ["a b", "a+b", "@a", "$", "[a]", "#"] {
+            assert!(sign(bad).unwrap_err().contains(&format!("`{bad}`")));
+        }
     }
 
     #[test]

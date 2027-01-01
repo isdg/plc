@@ -22,7 +22,7 @@ fn stamp(time: &str) -> String {
 fn with_vault(tag: &str) -> Home {
     let home = Home::new(tag);
     home.vault("palace");
-    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    home.write(".plc/.plcrc", "vault = ~/palace\nsign = isg\n");
     home
 }
 
@@ -106,7 +106,7 @@ fn shots_plc_takes_are_listed_without_their_note() {
 #[test]
 fn triage_is_where_add_puts_notes() {
     let home = with_vault("recent-triage");
-    let rc = "vault = ~/palace\nnotes = notes/inbox\n";
+    let rc = "vault = ~/palace\nsign = isg\nnotes = notes/inbox\n";
     home.write(".plc/.plcrc", rc);
     ok(&mut home.plc(&["add", "idea"]));
     let got = ok(&mut home.plc(&["recent"]));

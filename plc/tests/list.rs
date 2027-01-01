@@ -16,7 +16,7 @@ const WEEKLY: &str = "palace/notes/management/weekly";
 fn with_vault(tag: &str) -> Home {
     let home = Home::new(tag);
     home.vault("palace");
-    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    home.write(".plc/.plcrc", "vault = ~/palace\nsign = isg\n");
     home
 }
 
@@ -92,7 +92,7 @@ fn named_notes_are_listed_by_their_last_change() {
 #[test]
 fn a_notes_dir_above_other_kinds_lists_its_own() {
     let home = with_vault("list-above");
-    home.write(".plc/.plcrc", "vault = ~/palace\nnotes = notes\n");
+    home.write(".plc/.plcrc", "vault = ~/palace\nsign = isg\nnotes = notes\n");
     let own = note(&home, "palace/notes/work/idea.md", 10);
     note(&home, "palace/notes/me/writing/murmur/rain.md", 0);
     note(&home, &format!("{DAILY}/2020/03/2020-03-05.md"), 0);

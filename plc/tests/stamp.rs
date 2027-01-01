@@ -19,7 +19,7 @@ fn first_line(home: &Home, args: &[&str]) -> String {
 fn every_note_command_signs_its_stamp_with_the_postfix() {
     let home = Home::new("stamp-postfix");
     home.vault("palace");
-    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    home.write(".plc/.plcrc", "vault = ~/palace\nsign = isg\n");
     let cases: [(&[&str], &str); 9] = [
         (&["daily", "-n", "-x", "on  call"], "isg+on+call"),
         (&["weekly", "-n", "-x", "plan"], "isg+plan"),
@@ -42,7 +42,7 @@ fn every_note_command_signs_its_stamp_with_the_postfix() {
 fn the_postfix_precedes_the_back_dated_mark() {
     let home = Home::new("stamp-mark");
     home.vault("palace");
-    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    home.write(".plc/.plcrc", "vault = ~/palace\nsign = isg\n");
     let line = first_line(&home, &["daily", "-1", "-n", "-x", "late"]);
     assert!(line.starts_with("isg+late 20"), "{line}");
     assert!(line.ends_with(" *"), "{line}");
@@ -52,7 +52,7 @@ fn the_postfix_precedes_the_back_dated_mark() {
 fn no_postfix_leaves_the_signature() {
     let home = Home::new("stamp-plain");
     home.vault("palace");
-    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    home.write(".plc/.plcrc", "vault = ~/palace\nsign = isg\n");
     assert!(first_line(&home, &["daily"]).starts_with("isg 20"));
     assert!(first_line(&home, &["isg", "-n"]).starts_with("isg0 20"));
 }

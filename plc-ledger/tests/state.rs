@@ -38,7 +38,7 @@ fn legacy_log_is_dropped_beside_a_current_one() {
 fn plc_home_relocates_the_state() {
     let home = Home::new("state-plc-home");
     home.vault("palace");
-    home.write("elsewhere/.plcrc", "vault = ~/palace\n");
+    home.write("elsewhere/.plcrc", "vault = ~/palace\nsign = isg\n");
     let mut cmd = home.ledger(&["last"]);
     ok(cmd.env("PLC_HOME", home.path("elsewhere")));
     assert!(home.path("elsewhere/palace").join(LOG).is_file());

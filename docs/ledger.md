@@ -65,7 +65,7 @@ today's ledger, and prints the file's path:
 That leaves one file on disk, seeded with a note header and holding four
 transactions (the accounting on the head line, the memo indented below):
 
-    isg 2026-07-19 09:00:00 +0200
+    ada 2026-07-19 09:00:00 +0200
 
     @ledger
 

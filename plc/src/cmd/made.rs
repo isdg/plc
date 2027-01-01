@@ -170,8 +170,8 @@ fn make(
     }
     // A numbered note signs its header with its own name: `isg20 <date>`.
     let sign = match kind.naming {
-        Naming::Index => notes::stem(Path::new(file)).unwrap_or(file),
-        _ => note::SIGNATURE,
+        Naming::Index => notes::stem(Path::new(file)),
+        _ => None,
     };
     note::ensure_note(dir, "", file, kind.tag, None, sign, opts)
         .map_err(|e| e.to_string())

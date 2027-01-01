@@ -13,7 +13,7 @@ const POINTERS: [&str; 4] =
 fn with_vault(tag: &str) -> Home {
     let home = Home::new(tag);
     home.vault("palace");
-    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    home.write(".plc/.plcrc", "vault = ~/palace\nsign = isg\n");
     home
 }
 
@@ -21,7 +21,7 @@ fn with_vault(tag: &str) -> Home {
 fn plc_home_relocates_the_state() {
     let home = Home::new("state-plc-home");
     home.vault("palace");
-    home.write("elsewhere/.plcrc", "vault = ~/palace\n");
+    home.write("elsewhere/.plcrc", "vault = ~/palace\nsign = isg\n");
     let mut cmd = home.plc(&["shot"]);
     ok(cmd.env("PLC_HOME", home.path("elsewhere")));
     assert!(home.path("elsewhere/palace/last-shot").is_file());
@@ -65,6 +65,7 @@ fn legacy_pointers_move_to_the_state_dir() {
 fn with_no_state_dir_the_pointers_stay_in_the_vault() {
     let home = Home::new("state-pointers-dot");
     let vault = home.vault(".notes");
+    home.write(".plc/.plcrc", "sign = isg\n");
     for args in [&["todo", "-n"][..], &["shot"]] {
         ok(home.plc(args).env("PALACE_DIR", &vault));
     }

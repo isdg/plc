@@ -12,8 +12,7 @@ use chrono::{DateTime, FixedOffset, Local, TimeDelta};
 use clap::builder::PossibleValue;
 use clap::{Args, ValueEnum};
 use plc_core::kind::{Kind, Naming, NOTE};
-use plc_core::note::SIGNATURE;
-use plc_core::{lone_link, notes, shot};
+use plc_core::{lone_link, notes, rc, shot};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::cmd::kind;
@@ -160,8 +159,10 @@ fn find(
 ) -> Result<Vec<Entry>, String> {
     let root = palace.root();
     let triage = NOTE.dir(|| Ok(root.to_path_buf()))?;
+    // With none set, each stamp is shown signed.
+    let sign = rc::sign().unwrap_or_default();
     let mut found: Vec<Entry> = notes::walk(root)
-        .flat_map(|path| entries(root, &triage, marks, path))
+        .flat_map(|path| entries(root, &triage, &sign, marks, path))
         .filter(|e| kinds.is_empty() || kinds.contains(&e.kind))
         .collect();
     found.sort_by(|a, b| {
@@ -176,6 +177,7 @@ fn find(
 fn entries(
     root: &Path,
     triage: &Path,
+    sign: &str,
     marks: &NoteOpts,
     path: PathBuf,
 ) -> Vec<Entry> {
@@ -198,7 +200,7 @@ fn entries(
     let mut lines = held.lines().peekable();
     lines.next_if(|l| notes::stamp(l).is_some());
     let mut tags = tags(lines);
-    let mut blocks = blocks(&held);
+    let mut blocks = blocks(&held, sign);
     if !takes_shots {
         tags.extend(blocks.drain(..).flat_map(|b| b.tags));
     }
@@ -270,7 +272,7 @@ pub(crate) fn classify(
 
 /// The shots written into a note holding `text`: each line below the first,
 /// the note's own header, that is only a stamp.
-fn blocks(text: &str) -> Vec<Block> {
+fn blocks(text: &str, sign: &str) -> Vec<Block> {
     let lines: Vec<&str> = text.lines().collect();
     let stamps = lines.iter().enumerate().skip(1);
     stamps
@@ -281,7 +283,7 @@ fn blocks(text: &str) -> Vec<Block> {
             let body = below.take_while(|l| !is_stamp(l));
             Some(Block {
                 at,
-                name: shot_name(line, at),
+                name: shot_name(line, sign, at),
                 text: first_text(body.clone()),
                 tags: tags(body),
                 line: i + 1,
@@ -297,13 +299,14 @@ fn is_stamp(line: &str) -> bool {
     notes::stamp(line).is_some() && matches!(after[..], [] | ["*"])
 }
 
-/// The name a file of the shot stamped `line` would have.
-fn shot_name(line: &str, at: DateTime<FixedOffset>) -> String {
-    let sign = line.split_whitespace().next().unwrap_or_default();
-    let postfix = match sign.strip_prefix(SIGNATURE) {
+/// The name a file of the shot stamped `line` would have: a postfix is all
+/// that leads it but the user's `sign`.
+fn shot_name(line: &str, sign: &str, at: DateTime<FixedOffset>) -> String {
+    let led = line.split_whitespace().next().unwrap_or_default();
+    let postfix = match led.strip_prefix(sign) {
         Some("") => String::new(),
         Some(rest) if rest.starts_with('+') => rest.to_string(),
-        _ => format!("+{sign}"),
+        _ => format!("+{led}"),
     };
     format!("{}{postfix}", at.format("%Y-%m-%dT%H.%M"))
 }
@@ -442,7 +445,7 @@ mod tests {
                     call 2026-12-23 10:00:00 +0100 *\n\n\
                     isg+a+b 2026-12-23 11:42:00 +0100\n\nback\n\
                     at 2026-12-23 12:00:00 +0100 we met\n";
-        let got: Vec<_> = blocks(text)
+        let got: Vec<_> = blocks(text, "isg")
             .into_iter()
             .map(|b| (b.name, b.text, b.line))
             .collect();

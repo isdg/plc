@@ -15,7 +15,7 @@ const DAILY: &str = "isg 2026-11-10 08:55:02 +0100\n\n@daily\nplan\n";
 fn with_daily(tag: &str) -> Home {
     let home = Home::new(tag);
     home.vault("palace");
-    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    home.write(".plc/.plcrc", "vault = ~/palace\nsign = isg\n");
     home.write(&format!("{DIR}/2026-11-10.md"), DAILY);
     home
 }

@@ -16,7 +16,7 @@ const DIR: &str = "palace/notes/management/daily/2026/11";
 fn with_rc(tag: &str) -> Home {
     let home = Home::new(tag);
     home.vault("palace");
-    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    home.write(".plc/.plcrc", "vault = ~/palace\nsign = isg\n");
     home
 }
 
@@ -388,7 +388,7 @@ fn an_offset_folds_one_week() {
 #[test]
 fn a_week_starts_on_week_start() {
     let home = with_rc("fold-weekly-start");
-    home.write(".plc/.plcrc", "vault = ~/palace\nweek_start = saturday\n");
+    home.write(".plc/.plcrc", "vault = ~/palace\nsign = isg\nweek_start = saturday\n");
     weekly_shot(&home, "2026-11-14T09.00", "sat\n");
     ok(&mut home.plc(&["weekly", "--fold"]));
     let w47 = home.path(&format!("{WEEKLY}/2026-W47.md"));

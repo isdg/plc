@@ -12,7 +12,7 @@ const DIR: &str = "palace/notes/me/writing/murmur";
 fn vault(tag: &str) -> Home {
     let home = Home::new(tag);
     home.vault("palace");
-    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    home.write(".plc/.plcrc", "vault = ~/palace\nsign = isg\n");
     home
 }
 

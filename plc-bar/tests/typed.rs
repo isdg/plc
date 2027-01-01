@@ -24,7 +24,7 @@ impl Home {
         let dir = std::env::temp_dir().join(name);
         fs::create_dir_all(dir.join("palace/notes")).unwrap();
         fs::create_dir_all(dir.join(".plc")).unwrap();
-        let rc = "vault = ~/palace\nnotes = notes/triage\n";
+        let rc = "vault = ~/palace\nsign = isg\nnotes = notes/triage\n";
         fs::write(dir.join(".plc/.plcrc"), rc).unwrap();
         Home(dir)
     }

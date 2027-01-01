@@ -248,7 +248,7 @@ fn definition_resolves_notes_anchors_and_ledger() {
 fn vault_from_plcrc_without_palace_dir() {
     let vault = Vault::new("rc");
     let home = Vault(vault.0.with_extension("home"));
-    let rc = format!("vault = {}\n", vault.0.display());
+    let rc = format!("vault = {}\nsign = isg\n", vault.0.display());
     fs::create_dir_all(home.0.join(".plc")).unwrap();
     fs::write(home.0.join(".plc/.plcrc"), rc).unwrap();
     let mut lsp = Lsp::spawn(Lsp::command(&home.0), false, false);

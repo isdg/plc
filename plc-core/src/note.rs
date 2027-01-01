@@ -20,11 +20,7 @@ use std::path::{Path, PathBuf, MAIN_SEPARATOR};
 use chrono::{DateTime, Local};
 use crate::at::link;
 use crate::vault::Palace;
-use crate::{fold_name, normalize_target, notes, unspaced};
-
-/// Default stamp prefix — the author's handle, used by every note type except
-/// `isg` notes (which lead with their own index, e.g. `isg20`).
-pub const SIGNATURE: &str = "isg";
+use crate::{fold_name, normalize_target, notes, rc, unspaced};
 
 /// What a run adds to the notes it writes: a postfix, which joins their file
 /// names and stamps, and an extra `@tag` line. The default adds nothing.
@@ -242,22 +238,22 @@ pub fn find(
 /// (stamped with the current local time and the `@tag` line) only when the
 /// file is absent or empty. Returns the note's path.
 ///
-/// `stamp_prefix` leads the stamp line (`<prefix> <date>`): usually
-/// [`SIGNATURE`], but `isg` notes pass their basename so the header is
-/// self-identifying, e.g. `isg20 2026-06-22 14:03:11 +0200`. `marker` is an
-/// optional suffix appended to the stamp line — used to flag back-dated daily
-/// notes with `*`.
+/// `own` leads the stamp line of a numbered note, which signs with its own
+/// name, e.g. `isg20 2026-06-22 14:03:11 +0200`: others have the user's
+/// signature there. `marker` is an optional suffix appended to the stamp line
+/// — used to flag back-dated daily notes with `*`.
 pub fn ensure_note(
     root: &Path,
     subdir: &str,
     filename: &str,
     tag: &str,
     marker: Option<&str>,
-    stamp_prefix: &str,
+    own: Option<&str>,
     opts: &NoteOpts,
 ) -> std::io::Result<PathBuf> {
-    let body = seed_body(stamp_prefix, tag, marker, opts);
-    ensure_file(root, subdir, filename, &body, opts)
+    seed(root, subdir, filename, opts, |sign| {
+        seed_body(own.unwrap_or(sign), tag, marker, opts)
+    })
 }
 
 /// [`ensure_note`] for a note named by hand: `name` as typed, less any dir
@@ -273,8 +269,9 @@ pub fn ensure_named_note(
     let name = name.trim();
     let name = name.rsplit_once('/').map_or(name, |(_, name)| name);
     let name = name.strip_suffix(".md").unwrap_or(name);
-    let body = format!("{}\n{name}\n", seed_body(SIGNATURE, tag, None, opts));
-    ensure_file(root, subdir, filename, &body, opts)
+    seed(root, subdir, filename, opts, |sign| {
+        format!("{}\n{name}\n", seed_body(sign, tag, None, opts))
+    })
 }
 
 /// The plain note, `<root>/<subdir>/<filename>`, when the postfix goes
@@ -305,8 +302,7 @@ pub fn ensure_dated(
     opts: &NoteOpts,
 ) -> std::io::Result<PathBuf> {
     let Some(plain) = fold_target(root, subdir, filename, new, opts) else {
-        let sign = SIGNATURE;
-        return ensure_note(root, subdir, filename, tag, marker, sign, opts);
+        return ensure_note(root, subdir, filename, tag, marker, None, opts);
     };
     leave_block(&plain, tag, marker, None, opts)?;
     Ok(plain)
@@ -323,8 +319,11 @@ pub fn leave_block(
     text: Option<&str>,
     opts: &NoteOpts,
 ) -> std::io::Result<()> {
-    let sign = opts.postfix.as_deref().unwrap_or(SIGNATURE);
-    let stamp = stamp_with(sign, None, opts.time());
+    let sign = match &opts.postfix {
+        Some(postfix) => postfix.clone(),
+        None => signature()?,
+    };
+    let stamp = stamp_with(&sign, None, opts.time());
     let stamp = marked(stamp, marker);
     let tags: Vec<String> =
         opts.tag.iter().map(|t| link(t)).collect();
@@ -338,11 +337,12 @@ pub fn leave_block(
     }
 
     if is_blank(note) {
+        let sign = signature()?;
         if let Some(dir) = note.parent() {
             fs::create_dir_all(dir)?;
         }
         block = if opts.postfix.is_some() {
-            let header = stamp_with(SIGNATURE, None, Local::now());
+            let header = stamp_with(&sign, None, Local::now());
             let header = marked(header, marker);
             format!("{}\n{block}", body_with_tags(&header, tag, None))
         } else {
@@ -427,25 +427,28 @@ fn stamp_key(line: &str) -> (&str, &str, Vec<&str>) {
     (words[0], words[1], words[4..].to_vec())
 }
 
-/// Ensure a file exists at `<root>/<subdir>/<filename>`, writing `body` (making
-/// parent dirs as needed) only when the file is absent or empty. Returns its
-/// path. The body-agnostic core of [`ensure_note`]; used by commands that seed
-/// their own contents (e.g. `shot -i`).
-pub fn ensure_file(
+/// Ensure a file exists at `<root>/<subdir>/<filename>`, seeded (making parent
+/// dirs as needed) only when it is absent or empty, with what `body` makes of
+/// the user's signature: no note is made by nobody. Returns its path.
+pub fn seed(
     root: &Path,
     subdir: &str,
     filename: &str,
-    body: &str,
     opts: &NoteOpts,
+    body: impl FnOnce(&str) -> String,
 ) -> std::io::Result<PathBuf> {
     let dir = root.join(subdir);
-    fs::create_dir_all(&dir)?;
     let note = dir.join(opts.filename(filename));
-
     if is_blank(&note) {
+        let body = body(&signature()?);
+        fs::create_dir_all(&dir)?;
         fs::write(&note, body)?;
     }
     Ok(note)
+}
+
+fn signature() -> std::io::Result<String> {
+    rc::sign().map_err(std::io::Error::other)
 }
 
 /// Whether [`ensure_note`] *would* seed a new note here — i.e. the file is
@@ -540,7 +543,7 @@ pub fn append_line(
 ) -> std::io::Result<PathBuf> {
     let opts = NoteOpts::default();
     let path =
-        ensure_note(root, subdir, filename, tag, None, SIGNATURE, &opts)?;
+        ensure_note(root, subdir, filename, tag, None, None, &opts)?;
     let content = fs::read_to_string(&path)?;
 
     let mut suffix = String::new();

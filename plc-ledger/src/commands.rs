@@ -971,7 +971,7 @@ fn seed_today(palace: &Palace) -> Result<String, String> {
         &filename,
         "ledger",
         None,
-        note::SIGNATURE,
+        None,
         &NoteOpts::default(),
     )
     .map(|p| p.display().to_string())

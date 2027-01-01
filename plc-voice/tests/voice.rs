@@ -165,8 +165,11 @@ fn what_cannot_be_kept_is_refused_before_it_is_read() {
         let err = fail(out);
         assert!(err.starts_with(want), "{err}");
     };
-    home.write(".plc/.plugins/daily.off", "");
+    let mark = home.write(".plc/.plugins/daily.off", "");
     refused("voice: daily is off");
+    fs::remove_file(mark).unwrap();
+    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    refused("voice: no signature: add `sign = NAME` to ~/.plc/.plcrc");
 }
 
 #[test]
@@ -191,11 +194,11 @@ fn a_recording_is_refused_before_it_starts() {
     let err = run(&["-f", memo]);
     assert!(err.starts_with("voice: no speech model is set"), "{err}");
     assert!(err.contains("\n    curl -L --fail "), "{err}");
-    let rc = "vault = ~/palace\nvoice.model = ~/none.gguf\n";
+    let rc = "vault = ~/palace\nsign = isg\nvoice.model = ~/none.gguf\n";
     home.write(".plc/.plcrc", rc);
     let err = run(&["-f", memo]);
     assert!(err.starts_with("voice: voice.model: no ~/none"), "{err}");
-    let rc = "vault = ~/palace\nvoice.model = ~/model.gguf\n";
+    let rc = "vault = ~/palace\nsign = isg\nvoice.model = ~/model.gguf\n";
     home.write(".plc/.plcrc", rc);
     home.write("model.gguf", "no model\n");
     assert_eq!(run(&["-f", "none"]), "voice: none: no such file");
@@ -225,7 +228,7 @@ fn an_inbox_is_refused_before_anything_moves() {
     let home = Home::new("inbox");
     let run = |args: &[&str]| home.voice(args).output().unwrap();
     let rc = |more: &str| {
-        home.write(".plc/.plcrc", &format!("vault = ~/palace\n{more}"));
+        home.write(".plc/.plcrc", &format!("vault = ~/palace\nsign = isg\n{more}"));
     };
     let err = fail(run(&["-i"]));
     assert!(err.starts_with("voice: no inbox is set"), "{err}");
@@ -257,7 +260,7 @@ fn a_real_model_hears_a_clip_but_not_silence() {
         return;
     };
     let home = Home::new("real");
-    let rc = format!("vault = ~/palace\nvoice.model = {model}\n");
+    let rc = format!("vault = ~/palace\nsign = isg\nvoice.model = {model}\n");
     home.write(".plc/.plcrc", &rc);
     let before = fs::read(&clip).unwrap();
     let note = ok(home.voice(&["-f", &clip]).output().unwrap());

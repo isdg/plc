@@ -11,7 +11,7 @@ use common::{display, fail, ok, Home};
 fn isg_home(tag: &str) -> (Home, PathBuf) {
     let home = Home::new(tag);
     home.vault("palace");
-    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    home.write(".plc/.plcrc", "vault = ~/palace\nsign = isg\n");
     let dir = home.path("palace/notes/me/writing/isg");
     (home, dir)
 }

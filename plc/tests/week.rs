@@ -13,7 +13,7 @@ use common::{fail, ok, Home};
 fn with_rc(tag: &str, rc: &str) -> Home {
     let home = Home::new(tag);
     home.vault("palace");
-    home.write(".plc/.plcrc", &format!("vault = ~/palace\n{rc}"));
+    home.write(".plc/.plcrc", &format!("vault = ~/palace\nsign = isg\n{rc}"));
     home
 }
 

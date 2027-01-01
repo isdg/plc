@@ -11,7 +11,7 @@ use common::{ok, Home};
 fn spaced_vault(tag: &str) -> Home {
     let home = Home::new(tag);
     home.vault("palace");
-    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    home.write(".plc/.plcrc", "vault = ~/palace\nsign = isg\n");
     home.write("palace/notes/triage/foo bar.md", "see [[Big  Idea]]\n");
     home.write("palace/notes/triage/Big Idea.md", "idea\n");
     home.write("palace/notes/triage/scan 1.pdf", "pdf");
@@ -85,7 +85,7 @@ fn doctor_renames_nothing_over_a_taken_name() {
 fn doctor_writes_links_bare_and_keeps_the_modified_time() {
     let home = Home::new("links-bare");
     home.vault("palace");
-    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    home.write(".plc/.plcrc", "vault = ~/palace\nsign = isg\n");
     home.write("palace/notes/a.md", "[[daily]]\nask @john, @a, @daily\n");
     let entry = "$ -4.50 EUR  @[[cash]] #[[tea]]\n\
                  $ -2.00 EUR  @cash\n    #milk  -2.00 EUR\n";
@@ -111,7 +111,7 @@ fn doctor_writes_links_bare_and_keeps_the_modified_time() {
 fn doctor_leaves_code_and_citations_as_written() {
     let home = Home::new("links-code");
     home.vault("palace");
-    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    home.write(".plc/.plcrc", "vault = ~/palace\nsign = isg\n");
     let texts = [
         "```sh\nif [[ -f \"$x\" && $y == 1 ]]; then\n```\n",
         "Use `[[ -z $x ]]` here. if [[ $a == b ]]; then\n",

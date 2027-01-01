@@ -108,6 +108,14 @@ fn rc_findings(path: &Path, shown: &str) -> Vec<String> {
                     lines.push(format!("  ! {shown}: `{key}`: {what}"));
                 }
             }
+            match rc.sign() {
+                Ok(Some(_)) => {}
+                Ok(None) => lines.push(format!(
+                    "  ! {shown}: no `sign = NAME`: plc makes no note \
+                     without one"
+                )),
+                Err(e) => lines.push(format!("  ! {shown}: {e}")),
+            }
             if let Err(e) = rc.week_start() {
                 lines.push(format!("  ! {shown}: {e}"));
             }

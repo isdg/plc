@@ -21,7 +21,7 @@ impl Home {
     }
 
     fn rc(&self, more: &str) {
-        let rc = format!("vault = ~/palace\n{more}");
+        let rc = format!("vault = ~/palace\nsign = isg\n{more}");
         fs::write(self.0.join(".plc/.plcrc"), rc).unwrap();
     }
 

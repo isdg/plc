@@ -17,7 +17,7 @@ impl Home {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("palace/notes")).unwrap();
         let home = Home(dir);
-        home.write(".plc/.plcrc", "vault = ~/palace\n");
+        home.write(".plc/.plcrc", "vault = ~/palace\nsign = isg\n");
         home
     }
 

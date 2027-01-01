@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use chrono::{Local, NaiveDate, NaiveTime, TimeZone};
 use plc_core::dated::Target;
 use plc_core::notes::TIMESTAMP_FMT;
-use plc_core::{fold_name, lone_link, notes, rename_links, shot};
+use plc_core::{fold_name, lone_link, notes, rc, rename_links, shot};
 
 use crate::note::{self, NoteOpts};
 
@@ -59,13 +59,18 @@ pub fn run(
         }
     }
 
+    if folds.is_empty() {
+        return Ok(Vec::new());
+    }
+    let sign = rc::sign().map_err(io::Error::other)?;
+
     // Every block is read before any note is written.
     let mut planned = Vec::new();
     for (target, shots) in &folds {
         let mut blocks = Vec::new();
         for &shot in shots {
             let text = fs::read_to_string(&shot.path)?;
-            let block = block(&text, shot);
+            let block = block(&text, shot, &sign);
             blocks.push((shot, block.map(|b| relink(&b, &names).0)));
         }
         planned.push((*target, blocks));
@@ -132,7 +137,7 @@ fn append(
         &target.filename,
         target.tag,
         target.marker,
-        note::SIGNATURE,
+        None,
         opts,
     )?;
     let add = suffix(&fs::read_to_string(&path)?, blocks);
@@ -186,9 +191,9 @@ fn shots(dir: &Path) -> io::Result<Vec<Shot>> {
 /// The block `shot`, holding `text`, leaves in its daily note: its stamp
 /// line, a blank line, the tags under it but `@shots`, then its text.
 /// `None` when it holds nothing but its own stamp and that tag.
-fn block(text: &str, shot: &Shot) -> Option<String> {
+fn block(text: &str, shot: &Shot, sign: &str) -> Option<String> {
     // To the minute, which the name holds, and with nothing after it.
-    let synthesized = stamp(shot);
+    let synthesized = stamp(shot, sign);
     let own = |line: &str| {
         let line = line.trim_end();
         let line = line.strip_suffix(" *").unwrap_or(line);
@@ -218,16 +223,17 @@ fn block(text: &str, shot: &Shot) -> Option<String> {
     Some(out.join("\n"))
 }
 
-/// The stamp line a shot with none would have been seeded with.
-fn stamp(shot: &Shot) -> String {
+/// The stamp line a shot with none would have been seeded with, signed
+/// `sign`.
+fn stamp(shot: &Shot, sign: &str) -> String {
     let at = shot.day.and_time(shot.time);
     let local = Local
         .from_local_datetime(&at)
         .earliest()
         .unwrap_or_else(|| Local.from_utc_datetime(&at));
     let signature = match &shot.postfix {
-        Some(postfix) => format!("{}+{postfix}", note::SIGNATURE),
-        None => note::SIGNATURE.to_string(),
+        Some(postfix) => format!("{sign}+{postfix}"),
+        None => sign.to_string(),
     };
     format!("{signature} {}", local.format(TIMESTAMP_FMT))
 }
@@ -312,12 +318,12 @@ mod tests {
     fn a_block_is_the_stamp_the_tags_and_the_text() {
         let text = "isg+r 2026-11-10 14:03:11 +0100\n\n@shots\n\
                     @pr\n\nlook at\n\n@shots\nPR 42\n\n\n";
-        let got = block(text, &shot("2026-11-10T14.03+r"));
+        let got = block(text, &shot("2026-11-10T14.03+r"), "isg");
         let want = "isg+r 2026-11-10 14:03:11 +0100\n\n@pr\n\
                     look at\n\n@shots\nPR 42";
         assert_eq!(got.as_deref(), Some(want));
         let inline = "isg 2026-11-10 14:03:11 +0100\n\nabc\n";
-        let got = block(inline, &shot("2026-11-10T14.03"));
+        let got = block(inline, &shot("2026-11-10T14.03"), "isg");
         let want = "isg 2026-11-10 14:03:11 +0100\n\nabc";
         assert_eq!(got.as_deref(), Some(want));
     }
@@ -325,14 +331,14 @@ mod tests {
     #[test]
     fn a_shot_with_no_text_leaves_no_block() {
         let seeded = "isg 2026-11-10 14:03:11 +0100\n\n@shots\n";
-        assert_eq!(block(seeded, &shot("2026-11-10T14.03")), None);
-        assert_eq!(block("", &shot("2026-11-10T14.03")), None);
+        assert_eq!(block(seeded, &shot("2026-11-10T14.03"), "isg"), None);
+        assert_eq!(block("", &shot("2026-11-10T14.03"), "isg"), None);
     }
 
     #[test]
     fn a_shot_of_one_at_word_is_kept() {
         let text = "isg 2026-11-10 14:03:11 +0100\n\n@john\n";
-        let got = block(text, &shot("2026-11-10T14.03"));
+        let got = block(text, &shot("2026-11-10T14.03"), "isg");
         assert_eq!(got.as_deref(), Some(text.trim_end()));
     }
 
@@ -348,27 +354,27 @@ mod tests {
             "@ideas/shots",
             "2026-11-10T14.03",
         ] {
-            let got = block(&format!("{head}{text}\n"), &shot);
+            let got = block(&format!("{head}{text}\n"), &shot, "isg");
             assert!(got.is_some_and(|b| b.ends_with(text)), "{text}");
         }
         for line in ["isg 2026-11-10 14:03:11 +0100 call Bob back",
             "dentist 2026-11-10 14:03:00 +0100"]
         {
-            let got = block(&format!("{line}\n\n@shots\n"), &shot);
+            let got = block(&format!("{line}\n\n@shots\n"), &shot, "isg");
             assert!(got.is_some_and(|b| b.starts_with(line)), "{line}");
         }
         let marked = "isg 2026-11-10 14:03:11 +0100 *\n\n@shots\n";
-        assert_eq!(block(marked, &shot), None);
+        assert_eq!(block(marked, &shot, "isg"), None);
         let alone = "dentist 2026-11-20 15:00:00 +0100\n";
-        let got = block(alone, &shot).unwrap();
+        let got = block(alone, &shot, "isg").unwrap();
         assert!(got.starts_with(alone.trim_end()), "{got}");
-        assert_eq!(block(&head.replace("@shots", "[[shots]]"), &shot), None);
+        assert_eq!(block(&head.replace("@shots", "[[shots]]"), &shot, "isg"), None);
     }
 
     #[test]
     fn a_shot_with_no_stamp_gets_one() {
         let shot = shot("2026-11-10T14.03+r");
-        let got = block("abc\n\n[[x]]\n", &shot).unwrap();
+        let got = block("abc\n\n[[x]]\n", &shot, "isg").unwrap();
         let (stamp, rest) = got.split_once('\n').unwrap();
         assert_eq!(rest, "\nabc\n\n[[x]]");
         assert!(stamp.starts_with("isg+r 2026-11-10 14:03:00 "), "{stamp}");

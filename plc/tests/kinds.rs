@@ -13,7 +13,7 @@ const RECIPE: &str = "names = index\ndir = notes/cooking\ncode = re\n";
 fn with_file(tag: &str, text: &str) -> Home {
     let home = Home::new(tag);
     home.vault("palace");
-    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    home.write(".plc/.plcrc", "vault = ~/palace\nsign = isg\n");
     home.write("kinds/recipe.kind", text);
     home
 }

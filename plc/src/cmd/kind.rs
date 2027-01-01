@@ -50,8 +50,7 @@ impl KindCmd {
 fn one(kind: &Kind, file: &str, opts: &NoteOpts) -> Result<String, String> {
     let palace = Palace::resolve()?;
     let (dir, name) = file.rsplit_once('/').unwrap_or(("", file));
-    let (root, sign) = (palace.root(), note::SIGNATURE);
-    note::ensure_note(root, dir, name, kind.tag, None, sign, opts)
+    note::ensure_note(palace.root(), dir, name, kind.tag, None, None, opts)
         .map(|p| p.display().to_string())
         .map_err(|e| format!("{}: {e}", kind.name))
 }
