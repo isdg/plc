@@ -376,6 +376,31 @@ fn meets(kind: &Kind, other: &Kind) -> bool {
         || ours == theirs
 }
 
+/// The kind, of `kinds`, of the note at `path` in the vault at `root`, whose
+/// notes dir is `triage`; none when it is where plc keeps no such note.
+pub fn of<'a>(
+    kinds: &'a [Kind],
+    root: &Path,
+    triage: &Path,
+    path: &Path,
+) -> Option<&'a Kind> {
+    let is_it = |k: &&Kind| match k.naming {
+        Naming::One(file) => path == root.join(file),
+        _ => false,
+    };
+    let holds = |k: &&Kind| {
+        k.has_dir() && **k != NOTE && path.starts_with(root.join(k.subdir))
+    };
+    let is_first =
+        |k: &&Kind| matches!(k.naming, Naming::Dated(_) | Naming::Own);
+    let found = kinds.iter().find(is_it);
+    found
+        .or_else(|| kinds.iter().filter(is_first).find(holds))
+        .or_else(|| kinds.iter().find(holds))
+        // The notes dir comes after the others: it may be one they are in.
+        .or_else(|| path.starts_with(triage).then_some(&NOTE))
+}
+
 /// Whether the note at `path` of the vault at `root` is one that a program
 /// makes: see [`Naming::Own`].
 pub fn is_own(kinds: &[Kind], root: &Path, path: &Path) -> bool {

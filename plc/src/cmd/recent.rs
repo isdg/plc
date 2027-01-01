@@ -11,7 +11,7 @@ use std::time::SystemTime;
 use chrono::{DateTime, FixedOffset, Local, TimeDelta};
 use clap::builder::PossibleValue;
 use clap::{Args, ValueEnum};
-use plc_core::kind::{Kind, Naming, NOTE};
+use plc_core::kind::{self as core_kind, Kind, Naming, NOTE};
 use plc_core::{lone_link, notes, rc, shot};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -243,31 +243,20 @@ pub(crate) fn classify(
         let rel = path.strip_prefix(dir).ok()?.with_extension("");
         Some(rel.display().to_string())
     };
-    let is_it = |k: &&Kind| match k.naming {
-        Naming::One(file) => path == root.join(file),
-        _ => false,
+    let Some(kind) = core_kind::of(kinds, root, triage, path) else {
+        let name = within(&root.join("notes")).or_else(|| within(root));
+        return (Type::Other, name.unwrap_or_else(|| stem.to_string()));
     };
-    let holds = |k: &&Kind| {
-        matches!(k.naming, Naming::Dated(_) | Naming::Own)
-            && path.starts_with(root.join(k.subdir))
+    let note = Type::Note(kind);
+    let dir = match kind.naming {
+        Naming::Dated(_) | Naming::Own | Naming::One(_) => {
+            let shot = shot::file_name(stem).and(note.shot());
+            return (shot.unwrap_or(note), stem.to_string());
+        }
+        _ if *kind == NOTE => triage.to_path_buf(),
+        _ => root.join(kind.subdir),
     };
-    let found = kinds.iter().find(is_it);
-    if let Some(kind) = found.or_else(|| kinds.iter().find(holds)) {
-        let note = Type::Note(kind);
-        let shot = shot::file_name(stem).and(note.shot());
-        return (shot.unwrap_or(note), stem.to_string());
-    }
-    // The notes dir comes after the others: it may be one they are in.
-    let named = kinds.iter().filter(|k| k.has_dir() && **k != NOTE);
-    let own = named.map(|kind| (root.join(kind.subdir), Type::Note(kind)));
-    let rest = [
-        (triage.to_path_buf(), Type::Note(&NOTE)),
-        (root.join("notes"), Type::Other),
-        (root.to_path_buf(), Type::Other),
-    ];
-    own.chain(rest)
-        .find_map(|(dir, kind)| Some((kind, within(&dir)?)))
-        .unwrap_or_else(|| (Type::Other, stem.to_string()))
+    (note, within(&dir).unwrap_or_else(|| stem.to_string()))
 }
 
 /// The shots written into a note holding `text`: each line below the first,
