@@ -25,7 +25,7 @@ are shared across every note type — including ledgers.
     plc recent     the notes changed and the shots taken last
     plc doctor     check vault health and propose repairs
     plc config     show the vault, notes dir, category or note kind paths
-    plc plugin     turn plugins, commands of their own, on and off
+    plc plugin     turn plugins on and off: commands and kinds of note
 
 plc -h lists them on one screen, and plc COMMAND -h explains each.
 
@@ -654,7 +654,7 @@ sets the currency and backfills the ids.
 PLC CONFIG
 -------------------------------------------------------------------------------
 
-Usage: plc config [vault|notes|cats|daily|weekly|todo|isg|murmur]
+Usage: plc config [vault|notes|cats|daily|weekly|todo|isg|murmur|KIND]
 
 Print resolved locations with a leading ~ expanded, without validating
 the vault:
@@ -670,6 +670,7 @@ the vault:
     todo     management/weekly, management/todo, me/writing/isg and
     isg      me/writing/murmur. A picker over plc todo, isg or murmur -l
     murmur   previews its names from there.
+    KIND     the same for a kind of note you enabled
 
     > plc config
     > cd "$(plc config notes)"
@@ -680,6 +681,9 @@ PLC PLUGIN
 -------------------------------------------------------------------------------
 
 Usage: plc plugin [enable NAME|PATH [--as NAME] | disable NAME]
+
+A plugin is a program or, as in ADDING A KIND OF NOTE, a NAME.kind file. This
+is about the first.
 
 A plugin adds a command: plc NAME runs its binary, plc-NAME, with the rest
 of the arguments, as if it were built in. It is off until you enable it,
@@ -945,33 +949,37 @@ An empty home is left out.
 ADDING A KIND OF NOTE
 -------------------------------------------------------------------------------
 
-A kind of note is a row of KINDS in plc-core/src/kind.rs. One for recipes:
+A kind of note is a file, NAME.kind, written as .plcrc is. One for recipes,
+recipe.kind:
 
-```rust
-pub const RECIPE: Kind = Kind {
-    name: "recipe",
-    aliases: &[],
-    subdir: "notes/cooking",
-    tag: "recipe",
-    code: "re",
-    naming: Naming::Given,
-};
-```
+    names = index
+    dir = notes/cooking
+    code = re
+    tag = food
 
-The row alone makes plc recipe, plc config recipe and plc recent -k re, and
-has plc init create the dir. Its naming says which command it gets:
+dir is where its notes are, under the vault; code their type in plc recent,
+two letters or digits; tag the @tag of a new one, by default the name.
 
-    Given    you name each note, as with plc murmur
-    Week     one a week, recipe-2026-W53, as with plc todo
-    Index    recipe0, recipe1 and follow-ups, recipe1a, as with plc isg
-    Dated    by a day or a week, for plc daily and plc weekly alone
+It is a plugin, off until you enable it, and can be in any repo:
 
-Its help is yours to write, and cargo test fails until it is there: a page in
-plc/src/help/, named in plc/src/help.rs, and a line in plc.txt, config.txt and
-recent.txt beside it.
+    > plc plugin enable ./recipe.kind
+    Enabled recipe: ~/kinds/recipe.kind
 
-What needs a command of its own is a plugin instead: plc then runs it, but
-does not know its notes as a kind.
+That makes plc recipe, plc config recipe and plc recent -k re, each with its
+help, and has plc init create the dir. names says which command it gets:
+
+    given    you name each note, as with plc murmur
+    week     one a week, recipe-2026-W53, as with plc todo
+    index    recipe0, recipe1 and follow-ups, recipe1a, as with plc isg
+
+  - Two kinds share no name, code or dir, nor is the dir of one in that of
+    another: plc plugin enable says what is in the way.
+  - The link leads to your file, so a change to it counts at once. One that
+    breaks it takes away that command alone; plc doctor says why.
+  - plc plugin disable recipe leaves the file and the notes, which plc recent
+    then shows by their path.
+
+What needs a command of its own is a program instead, as below.
 
 -------------------------------------------------------------------------------
 WRITING A PLUGIN
