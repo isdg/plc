@@ -6,8 +6,8 @@
 //!   `… | plc voice`       take the text on stdin
 //!
 //! With a NAME it goes in that note, with `-n` in a file of its own, else in
-//! the day's as a block. It is signed `voice` where `plc shot` signs
-//! `isg`, so what was spoken can be told from what was typed.
+//! the day's as a block. It is signed `voice` where `plc shot` signs as the
+//! user does, so what was spoken can be told from what was typed.
 
 mod audio;
 mod engine;
@@ -146,7 +146,10 @@ fn main() -> ExitCode {
             None if io::stdin().is_terminal() => {
                 record(ctx, shot, &cli.label())
             }
-            None => leave(ctx, shot, &piped()?),
+            None => {
+                ctx.check(&shot)?;
+                leave(ctx, shot, &piped()?)
+            }
         }
     })
 }

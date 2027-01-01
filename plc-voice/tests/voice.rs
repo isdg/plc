@@ -4,6 +4,7 @@
 mod common;
 
 use std::fs;
+use std::process::Stdio;
 use std::time::UNIX_EPOCH;
 
 use plc_plugin::{API, API_ENV};
@@ -148,6 +149,24 @@ fn a_note_that_is_off_is_refused_before_a_word_is_said() {
     assert_eq!(fail(home.voice(&["-f", memo]).output().unwrap()), off);
     ok(pipe(home.voice(&["-w"]), b"x"));
     ok(pipe(home.voice(&["idea"]), b"x"));
+}
+
+#[test]
+fn what_cannot_be_kept_is_refused_before_it_is_read() {
+    let home = Home::new("unread");
+    let refused = |want: &str| {
+        let mut cmd = home.voice(&[]);
+        cmd.stdin(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = cmd.spawn().unwrap();
+        // Whoever speaks is not done: waiting for that would hang here.
+        let speaking = child.stdin.take().unwrap();
+        let out = child.wait_with_output().unwrap();
+        drop(speaking);
+        let err = fail(out);
+        assert!(err.starts_with(want), "{err}");
+    };
+    home.write(".plc/.plugins/daily.off", "");
+    refused("voice: daily is off");
 }
 
 #[test]
