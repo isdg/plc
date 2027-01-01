@@ -131,3 +131,23 @@ fn help_needs_no_vault() {
     let out = home.bar(&["-h"]);
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), page.trim());
 }
+
+#[test]
+fn a_note_that_is_off_is_refused_before_it_is_typed() {
+    let home = Home::new("off");
+    let plugins = home.0.join(".plc/.plugins");
+    fs::create_dir_all(&plugins).unwrap();
+    fs::write(plugins.join("daily.off"), "").unwrap();
+    for (args, want) in [
+        (&[][..], "bar: daily is off: use -w, or run plc plugin enable"),
+        (&["-w"], "bar: needs a terminal"),
+        (&["-n"], "bar: needs a terminal"),
+        (&["-m"], "bar: needs a terminal"),
+        (&["-n", "idea"], "bar: needs a terminal"),
+        (&["-n", "-x", "a/b"], "bar: --postfix must not contain a path"),
+    ] {
+        let out = home.bar(args);
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(err.starts_with(want), "{args:?}: {err}");
+    }
+}

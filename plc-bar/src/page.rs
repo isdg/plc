@@ -271,6 +271,14 @@ impl Page for NewShot<'_> {
         self.cli.weekly ^= !self.cli.is_named();
     }
 
+    /// Where it goes may have changed since the bar opened.
+    fn enter(&mut self, text: &str) -> Result<bool, String> {
+        if text.trim().is_empty() {
+            return Ok(false);
+        }
+        self.ctx.check(&self.cli.shot()).map(|()| true)
+    }
+
     fn stash(&mut self, input: &mut Input) -> Result<(), String> {
         self.stash.trade(input)
     }
@@ -370,7 +378,7 @@ impl Page for Value<'_> {
             return Err(format!("a {} is one line", self.of));
         }
         let shot = (self.set)(self.shot.clone(), value);
-        self.ctx.check(&shot).map(|()| true)
+        self.ctx.check_marks(&shot).map(|()| true)
     }
 
     fn under(&self) -> Option<(&'static str, &Input)> {

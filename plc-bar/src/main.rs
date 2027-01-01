@@ -139,7 +139,13 @@ fn take(ctx: &Context, mut cli: Cli) -> Result<String, String> {
         _ => None,
     };
     if note.is_none() && cli.edit.is_none() {
-        ctx.check(&cli.shot())?;
+        // With a name still to be asked, the shot is to no note yet.
+        match (&cli.note, &cli.murmur) {
+            (Some(None), _) | (_, Some(None)) => {
+                ctx.check_marks(&cli.shot())?;
+            }
+            _ => ctx.check(&cli.shot())?,
+        }
     }
     if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
         return Err("needs a terminal; plc shot -i TEXT does not".into());

@@ -444,3 +444,32 @@ fn a_note_of_a_plugins_own_is_not_wrapped() {
         assert_eq!(note.lines().count(), lines, "{note}");
     }
 }
+
+#[test]
+fn a_shot_is_not_lost_to_a_note_that_is_off() {
+    let home = Home::new("typed-disabled");
+    let plugins = home.0.join(".plc/.plugins");
+    fs::create_dir_all(&plugins).unwrap();
+    fs::write(plugins.join("weekly.off"), "").unwrap();
+    let off = "weekly is off: run plc plugin enable weekly";
+    let steps = [
+        (DAILY, "one\t"),
+        ("weekly", ALT_X),
+        ("postfix: ", "call\r"),
+        ("weekly   call", "\r"),
+        (off, "\t"),
+        ("daily   call", "\r"),
+    ];
+    let note = home.typed(&[], &steps);
+    assert!(note.contains("call 20") && note.ends_with("one\n"), "{note}");
+
+    // A note of its own name is no daily note, asked for or not.
+    fs::write(plugins.join("daily.off"), "").unwrap();
+    for (flag, asks) in [("-n", "note name"), ("-m", "murmur name")] {
+        let steps = [(asks, "idea\r"), ("idea", "two\r")];
+        let note = home.typed(&[flag], &steps);
+        assert!(note.ends_with("two\n"), "{note}");
+        fs::remove_dir_all(home.0.join("palace/notes")).unwrap();
+        fs::create_dir(home.0.join("palace/notes")).unwrap();
+    }
+}
