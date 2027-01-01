@@ -65,16 +65,11 @@ impl Rc {
         }
     }
 
-    /// Parse `key = value` lines; `#` comments and blank lines are skipped,
-    /// and a later key wins over an earlier one.
+    /// Parse the [`entries`] of `text`; a later key wins over an earlier one.
     pub fn parse(text: &str) -> Rc {
         let mut rc = Rc::default();
-        for line in text.lines().map(str::trim) {
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            let (key, value) = line.split_once('=').unwrap_or((line, ""));
-            match (key.trim(), value.trim()) {
+        for entry in entries(text) {
+            match entry {
                 ("vault", "") => rc.vault = None,
                 ("vault", v) => rc.vault = Some(expand_tilde(v)),
                 ("notes", "") => rc.notes = None,
@@ -119,6 +114,16 @@ impl Rc {
             format!("week_start: `{day}` is not a weekday (monday … sunday)")
         })
     }
+}
+
+/// The keys and values of `key = value` lines, a value blank when there is
+/// none; `#` comments and blank lines are skipped.
+pub fn entries(text: &str) -> impl Iterator<Item = (&str, &str)> {
+    let lines = text.lines().map(str::trim);
+    lines.filter(|l| !l.is_empty() && !l.starts_with('#')).map(|line| {
+        let (key, value) = line.split_once('=').unwrap_or((line, ""));
+        (key.trim(), value.trim())
+    })
 }
 
 /// Whether `key` is a plugin's: `<plugin>.<key>`, neither empty.
