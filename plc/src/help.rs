@@ -216,7 +216,8 @@ mod tests {
 
     #[test]
     fn a_page_keeps_its_columns_for_any_name() {
-        let kind = |name| Kind { name, ..plc_core::kind::ISG };
+        let (code, naming) = ("ig", Naming::Index);
+        let kind = |name| Kind { name, code, naming, ..NOTE };
         let page = of_kind(&kind("experiment")).unwrap();
         assert!(page.starts_with("PLC EXPERIMENT\n==============\n\n"));
         let (pad, page) = (" ".repeat(32), format!("\n{page}"));

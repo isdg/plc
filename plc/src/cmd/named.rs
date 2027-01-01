@@ -1,4 +1,4 @@
-//! The kinds of note named by hand, `plc note` and `plc murmur`.
+//! The kinds of note named by hand, [`NOTE`] among them.
 //!
 //!   `plc <kind> NAME`     create/resolve NAME (".md" appended) → its path
 //!   `plc <kind> -n NAME`  the same, as a flag

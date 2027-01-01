@@ -102,6 +102,7 @@ fn cats_lists_the_dirs_in_notes() {
 #[test]
 fn note_kinds_name_their_dirs() {
     let home = Home::new("kinds");
+    home.kinds();
     home.write(".plc/.plcrc", "vault = ~/palace\nsign = isg\n");
     for (key, dir) in [
         ("daily", "palace/notes/management/daily"),

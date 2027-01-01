@@ -26,6 +26,9 @@ impl Home {
         fs::create_dir_all(dir.join(".plc")).unwrap();
         let rc = "vault = ~/palace\nsign = isg\nnotes = notes/triage\n";
         fs::write(dir.join(".plc/.plcrc"), rc).unwrap();
+        fs::create_dir_all(dir.join(".plc/.plugins")).unwrap();
+        let murmur = "names = given\ndir = notes/murmur\ncode = mm\n";
+        fs::write(dir.join(".plc/.plugins/murmur.kind"), murmur).unwrap();
         Home(dir)
     }
 
@@ -195,13 +198,13 @@ fn a_note_that_cannot_be_opened_is_named_again() {
     let home = Home::new("typed-odd");
     fs::write(home.0.join("palace/notes/odd.md"), "a\x07b\n").unwrap();
     fs::write(home.0.join("palace/notes/idea.md"), "one\n").unwrap();
-    for flag in ["-e", "-m"] {
+    for args in [&["-e"][..], &["-k", "murmur"]] {
         let steps = &[
             ("name", "odd\r"),
             ("  \u{1b}[38;5;11mholds control characters, open it in an editor", "\x15idea\r"),
             ("editing", "\r"),
         ];
-        assert_eq!(home.typed(&[flag], steps), "one\n");
+        assert_eq!(home.typed(args, steps), "one\n");
     }
 }
 
@@ -244,13 +247,13 @@ fn a_note_is_named_then_edited() {
 fn a_murmur_is_named_then_written_then_changed() {
     let home = Home::new("typed-murmur");
     let name = ("murmur name", "rain\r");
-    let new = home.typed(&["-m"], &[name, ("enter create", "It rai\r")]);
+    let new = home.typed(&["-k", "murmur"], &[name, ("enter create", "It rai\r")]);
     assert!(new.ends_with("It rai\n"), "{new}");
-    let changed = home.typed(&["-m"], &[name, ("editing", "ns.\r")]);
+    let changed = home.typed(&["-k", "murmur"], &[name, ("editing", "ns.\r")]);
     assert_eq!(changed, new.replace("It rai\n", "It rains.\n"));
-    let spaced = home.typed(&["-m", "two words"], &[("two words", "x\r")]);
+    let spaced = home.typed(&["-k", "murmur", "two words"], &[("two words", "x\r")]);
     assert!(spaced.contains("\n\ntwo words\n"), "{spaced}");
-    let dir = home.0.join("palace/notes/me/writing/murmur");
+    let dir = home.0.join("palace/notes/murmur");
     assert!(dir.join("two_words.md").is_file());
     // It is no shot, so `plc shot --last` is not it.
     let last = home.0.join(".plc/palace/last-shot");
@@ -402,7 +405,7 @@ fn a_new_murmur_takes_no_flag() {
     let home = Home::new("typed-murmur-flags");
     let all = [ALT_X, ALT_T, ALT_N, ALT_W].concat() + "it rains";
     let steps = &[("enter create", &*all), ("> it rains", "\r")];
-    let note = home.typed(&["-m", "rain"], steps);
+    let note = home.typed(&["-k", "murmur", "rain"], steps);
     assert!(note.ends_with("it rains\n"), "{note}");
     assert!(home.0.join("palace").join("notes").is_dir());
 }
@@ -484,9 +487,11 @@ fn a_shot_is_not_lost_to_a_note_that_is_off() {
 
     // A note of its own name is no daily note, asked for or not.
     fs::write(plugins.join("daily.off"), "").unwrap();
-    for (flag, asks) in [("-n", "note name"), ("-m", "murmur name")] {
+    for (args, asks) in
+        [(&["-n"][..], "note name"), (&["-k", "murmur"], "murmur name")]
+    {
         let steps = [(asks, "idea\r"), ("idea", "two\r")];
-        let note = home.typed(&[flag], &steps);
+        let note = home.typed(args, &steps);
         assert!(note.ends_with("two\n"), "{note}");
         fs::remove_dir_all(home.0.join("palace/notes")).unwrap();
         fs::create_dir(home.0.join("palace/notes")).unwrap();

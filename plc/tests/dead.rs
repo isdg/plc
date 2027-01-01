@@ -10,6 +10,7 @@ use common::{ok, stderr, stdout, Home};
 fn with_vault(tag: &str) -> Home {
     let home = Home::new(tag);
     home.vault("palace");
+    home.kinds();
     home.write(".plc/.plcrc", "vault = ~/palace\nsign = isg\n");
     home
 }

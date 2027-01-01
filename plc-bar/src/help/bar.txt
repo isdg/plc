@@ -10,9 +10,9 @@ and print the path of the note.
     > plc bar -n                # the same, its name asked first
     > plc bar -x call -t pr     # signed call, under a @pr line
     > plc bar -n -x call idea   # with -n, a NAME can come last
-    > plc bar -k murmur rain    # write or change the murmur note rain
+    > plc bar -k recipe soup    # write or change the recipe note soup
     > plc bar -e idea           # change the text of the note idea
-    > plc bar -e "$(plc todo)"  # change the last todo note
+    > plc bar -e "$(plc daily)" # change the text of today's
 
 FLAGS
 
@@ -23,7 +23,6 @@ FLAGS
     -k, --kind        KIND [NAME]: the note of this name and kind, one you
                       name yourself. A new one, made when saved, or the text
                       of the one plc KIND finds, to change.
-    -m, --murmur      The same as -k murmur.
     -e, --edit        Change the text of the note of this NAME, asked for
                       when not given, or at this PATH: one there already. Its
                       stamp and the tags on top are kept, and not shown.

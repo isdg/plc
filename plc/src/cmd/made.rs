@@ -1,10 +1,9 @@
-//! The kinds of note plc names itself: `plc todo` by the week, `plc isg` by
-//! number.
+//! The kinds of note plc names itself, by the week or by number.
 //!
 //!   `plc <kind>`, `--last`  resolve the last note               → its path
 //!   `plc <kind> NAME`       resolve that one, there already     → its path
 //!   `plc <kind> -n`         create this week's note, or the next → its path
-//!   `plc <kind> -n -f [N]`  follow up note N, or the last → isg<N><letter>
+//!   `plc <kind> -n -f [N]`  follow up note N, or the last → <kind><N><letter>
 //!   `plc <kind> -l`         list the notes, the last changed first, `*` the
 //!                           last                                 → a list
 //!   `plc <kind> -L NAME`    mark NAME last                       → a notice
@@ -68,7 +67,7 @@ pub struct IndexArgs {
     #[command(flatten)]
     pub made: MadeArgs,
     /// With --new: follow up note INDEX (or the last note's) with the next
-    /// letter suffix → isg<INDEX>a, isg<INDEX>b, …
+    /// letter suffix → <kind><INDEX>a, <kind><INDEX>b, …
     #[arg(
         short = 'f',
         long = "follow",

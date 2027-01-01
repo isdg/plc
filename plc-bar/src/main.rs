@@ -24,7 +24,7 @@ use plc_plugin::{link, wrap, Context, Open, Shot};
     bin_name = "plc bar",
     version,
     override_help = include_str!("help/bar.txt"),
-    group = ArgGroup::new("named").args(["note", "kind", "murmur"])
+    group = ArgGroup::new("named").args(["note", "kind"])
 )]
 struct Cli {
     /// Go to this week's note rather than today's.
@@ -45,9 +45,7 @@ struct Cli {
         short = 'e',
         long = "edit",
         value_name = "NAME|PATH",
-        conflicts_with_all = [
-            "weekly", "note", "kind", "murmur", "postfix", "tag",
-        ]
+        conflicts_with_all = ["weekly", "note", "kind", "postfix", "tag"]
     )]
     edit: Option<Option<PathBuf>>,
     /// Write the note NAME of this KIND, one whose notes are named by hand,
@@ -60,15 +58,7 @@ struct Cli {
         conflicts_with_all = ["weekly", "postfix", "tag"]
     )]
     kind: Option<String>,
-    /// The same as -k murmur NAME.
-    #[arg(
-        short = 'm',
-        long = "murmur",
-        value_name = "NAME",
-        conflicts_with_all = ["weekly", "postfix", "tag"]
-    )]
-    murmur: Option<Option<String>>,
-    /// What -k or -m say: the kind, and the name when it is known.
+    /// What -k says: the kind, and the name when it is known.
     #[arg(skip)]
     named: Option<(String, Option<String>)>,
     /// Sign the shot TEXT rather than as the user does.
@@ -77,16 +67,15 @@ struct Cli {
     /// Put a `@TAG` line above the text.
     #[arg(short = 't', long = "tag", value_name = "TAG")]
     tag: Option<String>,
-    /// The NAME of -k, or of -n or -m when flags come between.
+    /// The NAME of -k, or of -n when flags come between.
     #[arg(value_name = "NAME", requires = "named")]
     name: Option<String>,
 }
 
 impl Cli {
-    /// Give -k, -n or -m the NAME that came after it or other flags.
+    /// Give -k or -n the NAME that came after it or other flags.
     fn join_name(&mut self) -> Result<(), String> {
-        let murmur = self.murmur.take().map(|name| ("murmur".into(), name));
-        self.named = self.kind.take().map(|kind| (kind, None)).or(murmur);
+        self.named = self.kind.take().map(|kind| (kind, None));
         let Some(name) = self.name.take() else { return Ok(()) };
         let slot = match &mut self.named {
             Some((_, slot)) => slot,

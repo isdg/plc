@@ -64,46 +64,6 @@ pub const NOTE: Kind = Kind {
     naming: Naming::Given,
 };
 
-pub const MURMUR: Kind = Kind {
-    name: "murmur",
-    aliases: &[],
-    subdir: "notes/me/writing/murmur",
-    tag: "murmur",
-    code: "mm",
-    shots: None,
-    naming: Naming::Given,
-};
-
-pub const TODO: Kind = Kind {
-    name: "todo",
-    aliases: &[],
-    subdir: "notes/management/todo",
-    tag: "todo",
-    code: "td",
-    shots: None,
-    naming: Naming::Week,
-};
-
-pub const ISG: Kind = Kind {
-    name: "isg",
-    aliases: &[],
-    subdir: "notes/me/writing/isg",
-    tag: "isg",
-    code: "ig",
-    shots: None,
-    naming: Naming::Index,
-};
-
-pub const TOP: Kind = Kind {
-    name: "top",
-    aliases: &[],
-    subdir: "",
-    tag: "top",
-    code: "pt",
-    shots: None,
-    naming: Naming::One("TOP.md"),
-};
-
 pub const DAILY: Kind = Kind {
     name: "daily",
     aliases: &[],
@@ -125,7 +85,7 @@ pub const WEEKLY: Kind = Kind {
 };
 
 /// The kinds in plc itself.
-pub static BUILT_IN: &[Kind] = &[DAILY, WEEKLY, TODO, MURMUR, ISG, TOP, NOTE];
+pub static BUILT_IN: &[Kind] = &[DAILY, WEEKLY, NOTE];
 
 /// The names in use that are no kind's: plc's commands, the keys of `plc
 /// config`, and what else has a `last-<name>` file beside those of kinds.
@@ -484,7 +444,7 @@ mod tests {
             ("recipe", "names = dated\ndir = a\ncode = re", "`dated` is not"),
             ("Recipe", RECIPE, "lowercase letters, digits and -"),
             ("a.b", RECIPE, "lowercase letters, digits and -"),
-            ("todo", RECIPE, "todo is a name plc has already"),
+            ("weekly", RECIPE, "weekly is a name plc has already"),
             ("add", RECIPE, "add is a name plc has already"),
             ("stat", RECIPE, "stat is a name plc has already"),
             ("cats", RECIPE, "cats is a name plc has already"),
@@ -498,19 +458,19 @@ mod tests {
             let text = format!("{RECIPE}{key} = {value}\n");
             read("recipe", &text).kind.map(drop)
         };
-        for code in ["r", "rec", "RE", "r-", "é", "td", "ds", "pt"] {
+        for code in ["r", "rec", "RE", "r-", "é", "wk", "ds", "nt"] {
             assert!(with("code", code).is_err(), "{code}");
         }
         for dir in [
             "/", "/a", "~", "~/a", ".", "./a", "..", "a/../b", "notes/.a",
             "notes",
-            "notes/management/todo", "notes/management/Todo",
+            "notes/management/weekly", "notes/management/Weekly",
             "notes/management/daily/x", "notes/triage",
         ] {
             let err = with("dir", dir).unwrap_err();
             assert!(err.starts_with("dir: "), "{err}");
         }
-        for dir in ["a", "notes/triage/a", "notes/management/todos"] {
+        for dir in ["a", "notes/triage/a", "notes/management/todo"] {
             assert_eq!(with("dir", dir), Ok(()), "{dir}");
         }
         let both = "names = one goes with file";
@@ -519,13 +479,17 @@ mod tests {
         for (file, want) in [
             ("../a.md", "file: `../a.md` is not a note in the vault"),
             ("a", "file: `a` is not a note in the vault"),
-            ("top.md", "file: `top.md` is that of top"),
             ("notes/management/daily/a.md", ""),
         ] {
             let text = format!("names = one\nfile = {file}\ncode = re\n");
             let err = read("recipe", &text).kind.err().unwrap_or_default();
             assert_eq!(err, want);
         }
+        let one = "names = one\nfile = a.md\ncode = re\n";
+        let others = [declared("menu", one, BUILT_IN).unwrap()];
+        let same = one.replace("a.md", "A.md").replace("re", "ru");
+        let err = declared("recipe", &same, &others).unwrap_err();
+        assert_eq!(err, "file: `A.md` is that of menu");
         let text = "names = one\nfile = a.md\ncode = re\ndir = a";
         assert!(read("recipe", text).kind.unwrap_err().starts_with(both));
         assert!(with("tag", "[a]").unwrap_err().starts_with("tag: "));

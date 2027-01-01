@@ -184,7 +184,7 @@ fn entries(
     let Ok(modified) = fs::metadata(&path).and_then(|m| m.modified()) else {
         return Vec::new();
     };
-    let (kind, name) = classify(root, triage, &path);
+    let (kind, name) = classify(kind::all(), root, triage, &path);
     let takes_shots = kind.shot().is_some();
     let held = if takes_shots || kind.is_shot() || marks.tag().is_some() {
         let bytes = fs::read(&path).unwrap_or_default();
@@ -230,9 +230,10 @@ fn is_same(modified: SystemTime, shot: DateTime<FixedOffset>) -> bool {
     modified.signed_duration_since(shot).abs() < SAME
 }
 
-/// The kind of the note at `path` and the name it is shown by: its own, or
-/// where plc keeps no such note, its path in the vault's `notes`.
+/// The kind, of `kinds`, of the note at `path` and the name it is shown by:
+/// its own, or where plc keeps no such note, its path in the vault's `notes`.
 pub(crate) fn classify(
+    kinds: &'static [Kind],
     root: &Path,
     triage: &Path,
     path: &Path,
@@ -242,7 +243,6 @@ pub(crate) fn classify(
         let rel = path.strip_prefix(dir).ok()?.with_extension("");
         Some(rel.display().to_string())
     };
-    let kinds = kind::all();
     let is_it = |k: &&Kind| match k.naming {
         Naming::One(file) => path == root.join(file),
         _ => false,
@@ -387,12 +387,29 @@ fn tsv(entries: &[Entry]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use plc_core::kind::{declared, BUILT_IN};
+
     use super::*;
+
+    /// The kinds in plc, and one for each way notes are named.
+    static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
+        let files = [
+            ("isg", include_str!("../../tests/kinds/isg.kind")),
+            ("murmur", include_str!("../../tests/kinds/murmur.kind")),
+            ("todo", include_str!("../../tests/kinds/todo.kind")),
+            ("top", include_str!("../../tests/kinds/top.kind")),
+        ];
+        let named = files.map(|(name, text)| {
+            declared(name, text, BUILT_IN).unwrap()
+        });
+        [BUILT_IN, &named].concat()
+    });
 
     fn kind_of(rel: &str) -> (&'static str, String) {
         let root = Path::new("/v");
         let triage = root.join(NOTE.subdir);
-        let (kind, name) = classify(root, &triage, &root.join(rel));
+        let path = root.join(rel);
+        let (kind, name) = classify(&KINDS, root, &triage, &path);
         (kind.code(), name)
     }
 

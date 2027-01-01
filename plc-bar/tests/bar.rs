@@ -12,7 +12,13 @@ impl Home {
         let dir = std::env::temp_dir().join(name);
         fs::create_dir_all(dir.join("palace/notes")).unwrap();
         fs::create_dir_all(dir.join(".plc")).unwrap();
-        fs::write(dir.join(".plc/.plcrc"), "vault = ~/palace\nsign = isg\n").unwrap();
+        let rc = "vault = ~/palace\nsign = isg\n";
+        fs::write(dir.join(".plc/.plcrc"), rc).unwrap();
+        fs::create_dir_all(dir.join(".plc/.plugins")).unwrap();
+        let murmur = "names = given\ndir = notes/murmur\ncode = mm\n";
+        fs::write(dir.join(".plc/.plugins/murmur.kind"), murmur).unwrap();
+        let count = "names = index\ndir = notes/count\ncode = co\n";
+        fs::write(dir.join(".plc/.plugins/count.kind"), count).unwrap();
         Home(dir)
     }
 
@@ -43,9 +49,9 @@ fn what_cannot_be_saved_is_refused_before_it_is_typed() {
         (&["-x", "a/b"][..], "bar: --postfix must not contain a path"),
         (&["-n", "a/b"], "bar: name must not contain a path separator"),
         (&["-n", " "], "bar: empty name"),
-        (&["-m", "a/b"], "bar: name must not contain a path separator"),
-        (&["-m", "idea"], "bar: needs a terminal"),
-        (&["-m"], "bar: needs a terminal"),
+        (&["-k", "murmur", "a/b"], "bar: name must not contain a path separator"),
+        (&["-k", "murmur", "idea"], "bar: needs a terminal"),
+        (&["-k", "murmur"], "bar: needs a terminal"),
         (&["-e", "/etc/hosts"], "bar: /etc/hosts: not a note of the vault"),
         (&["-e", "./idea"], "bar: ./idea: No such file"),
         (&["-e", "idea"], "bar: no note named idea"),
@@ -142,7 +148,7 @@ fn a_note_that_is_off_is_refused_before_it_is_typed() {
         (&[][..], "bar: daily is off: use -w, or run plc plugin enable"),
         (&["-w"], "bar: needs a terminal"),
         (&["-n"], "bar: needs a terminal"),
-        (&["-m"], "bar: needs a terminal"),
+        (&["-k", "murmur"], "bar: needs a terminal"),
         (&["-n", "idea"], "bar: needs a terminal"),
         (&["-n", "-x", "a/b"], "bar: --postfix must not contain a path"),
     ] {
@@ -160,8 +166,8 @@ fn a_kind_is_one_whose_notes_are_named_by_hand() {
         (&["-k", "murmur", "rain"], "bar: needs a terminal"),
         (&["-k", "note", "idea"], "bar: needs a terminal"),
         (&["-k", "murmur", "a/b"], "bar: name must not contain a path"),
-        (&["-k", "todo"], "bar: todo notes are not named by hand"),
-        (&["-k", "isg", "isg0"], "bar: isg notes are not named by hand"),
+        (&["-k", "daily"], "bar: daily notes are not named by hand"),
+        (&["-k", "count", "x"], "bar: count notes are not named by hand"),
         (&["-k", "nope", "x"], "bar: no kind of note is named nope"),
     ] {
         let err = home.bar(args).stderr;
@@ -171,7 +177,6 @@ fn a_kind_is_one_whose_notes_are_named_by_hand() {
     for args in [
         &["-k"][..],
         &["-k", "murmur", "-w"],
-        &["-k", "murmur", "-m"],
         &["-k", "murmur", "-n", "x"],
         &["-k", "murmur", "-x", "a"],
     ] {

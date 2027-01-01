@@ -41,8 +41,7 @@ fn the_core_runs_alone() {
         &["doctor"],
         &["plugin"],
         &["note", "-l"],
-        &["todo", "-n"],
-        &["recent", "-k", "td"],
+        &["recent", "-k", "nt"],
     ] {
         ok(&mut home.plc(args));
     }

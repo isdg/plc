@@ -14,6 +14,7 @@ const DAY: &str = "palace/notes/management/daily/2026/07";
 fn with_rc(tag: &str, sign: &str) -> Home {
     let home = Home::new(tag);
     home.vault("palace");
+    home.kinds();
     home.write(".plc/.plcrc", &format!("vault = ~/palace\n{sign}"));
     home
 }

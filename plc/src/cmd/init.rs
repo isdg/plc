@@ -82,7 +82,7 @@ mod tests {
         assert_eq!(existed, 0);
 
         // Representative paths exist.
-        assert!(root.join("notes/me/writing/isg").is_dir());
+        assert!(root.join("notes/triage").is_dir());
         assert!(root.join("notes/management/daily").is_dir());
         assert!(root.join("templates").is_dir());
 

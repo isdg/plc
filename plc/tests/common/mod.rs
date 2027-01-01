@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -39,6 +40,22 @@ impl Home {
         let daily = root.join("notes/management/daily");
         fs::create_dir_all(daily).unwrap();
         root
+    }
+
+    /// Enable the kinds in `tests/kinds`, one for each way notes are named.
+    pub fn kinds(&self) {
+        self.kinds_in(".plc");
+    }
+
+    /// [`Home::kinds`] for the plc home at `rel`.
+    pub fn kinds_in(&self, rel: &str) {
+        let files = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/kinds");
+        let plugins = self.path(rel).join(".plugins");
+        fs::create_dir_all(&plugins).unwrap();
+        for file in fs::read_dir(files).unwrap() {
+            let file = file.unwrap();
+            symlink(file.path(), plugins.join(file.file_name())).unwrap();
+        }
     }
 
     pub fn plc(&self, args: &[&str]) -> Command {

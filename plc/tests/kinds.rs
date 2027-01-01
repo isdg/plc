@@ -97,11 +97,11 @@ fn a_kind_is_gone_once_disabled_but_for_its_notes() {
 #[test]
 fn what_is_no_kind_is_refused() {
     let home = with_file("kinds-refused", RECIPE);
-    home.write("kinds/todo.kind", RECIPE);
+    home.write("kinds/weekly.kind", RECIPE);
     home.write("kinds/typo.kind", &format!("{RECIPE}tga = x\n"));
     home.write("kinds/out.kind", &format!("{RECIPE}dir = ../x\n"));
     for (name, want) in [
-        ("todo", "todo.kind: todo is a name plc has already"),
+        ("weekly", "weekly.kind: weekly is a name plc has already"),
         ("typo", "typo.kind: unknown key `tga`"),
         ("out", "out.kind: dir: `../x` is not a dir in the vault"),
         ("gone", "gone.kind: missing"),

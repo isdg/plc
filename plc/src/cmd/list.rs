@@ -11,6 +11,7 @@ use clap::Args;
 use plc_core::kind::Kind;
 use plc_core::notes;
 
+use crate::cmd::kind;
 use crate::cmd::recent::{classify, Type};
 use crate::note::{self, NoteOpts};
 
@@ -141,7 +142,8 @@ fn of_kind<'a>(
     kind: &'static Kind,
 ) -> impl Iterator<Item = PathBuf> + 'a {
     let own = Type::Note(kind);
-    notes::walk(dir).filter(move |p| classify(root, dir, p).0 == own)
+    let of = move |p: &Path| classify(kind::all(), root, dir, p).0;
+    notes::walk(dir).filter(move |p| of(p) == own)
 }
 
 /// The date the note at `path` is named by: its name less the postfix.

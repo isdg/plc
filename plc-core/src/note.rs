@@ -581,9 +581,11 @@ pub fn pointer(palace: &Palace, name: &str) -> std::io::Result<PathBuf> {
     let Ok(dir) = palace.state_dir() else {
         return Ok(old.join(name));
     };
-    for name in ["last-isg", LAST_SHOT, "last-todo", LAST_WEEKLY_SHOT] {
-        let (from, to) = (old.join(name), dir.join(name));
-        if !from.is_file() {
+    for entry in fs::read_dir(&old).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let is_pointer = name.as_encoded_bytes().starts_with(b"last-");
+        let (from, to) = (entry.path(), dir.join(&name));
+        if !is_pointer || !from.is_file() {
             continue;
         }
         if !to.exists() {
@@ -596,7 +598,7 @@ pub fn pointer(palace: &Palace, name: &str) -> std::io::Result<PathBuf> {
 }
 
 /// Read a pointer file's basename, trimming the trailing newline; `None` if
-/// the file is absent or blank. `todo` and `isg` keep their "last" note so.
+/// the file is absent or blank. Weekly and numbered notes keep their "last" so.
 pub fn read_pointer(pointer: &Path) -> Option<String> {
     let s = fs::read_to_string(pointer).ok()?;
     let t = s.trim();
