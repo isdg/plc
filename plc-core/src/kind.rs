@@ -104,11 +104,11 @@ pub const WEEKLY: Kind = Kind {
 /// The kinds in plc itself.
 pub static BUILT_IN: &[Kind] = &[DAILY, WEEKLY, TODO, MURMUR, ISG, NOTE];
 
-/// The names in use that are no kind's: plc's commands, and the keys of
-/// `plc config`.
+/// The names in use that are no kind's: plc's commands, the keys of `plc
+/// config`, and what else has a `last-<name>` file beside those of kinds.
 pub const RESERVED: &[&str] = &[
     "shot", "top", "stat", "recent", "doctor", "config", "init", "plugin",
-    "help", "vault", "cats", "notes",
+    "help", "vault", "cats", "notes", "weekly-shot", "transactions",
 ];
 
 /// The codes `plc recent` shows what is no kind of note as.
@@ -275,13 +275,15 @@ fn check(kind: &Kind, others: &[Kind]) -> Result<(), String> {
 }
 
 /// Whether `subdir` leads somewhere in a vault that holds its notes: none
-/// are in hidden dirs.
+/// are in hidden dirs, and a `~` would be one of that name.
 fn is_inside(subdir: &str) -> bool {
     let normal = |part| match part {
         Component::Normal(name) => !name.as_encoded_bytes().starts_with(b"."),
         _ => false,
     };
-    !subdir.is_empty() && Path::new(subdir).components().all(normal)
+    let is_home = subdir.starts_with('~');
+    !(subdir.is_empty() || is_home)
+        && Path::new(subdir).components().all(normal)
 }
 
 /// Whether a note can be in the dirs of both `kind` and `other`, by case
@@ -385,6 +387,7 @@ mod tests {
             ("add", RECIPE, "add is a name plc has already"),
             ("stat", RECIPE, "stat is a name plc has already"),
             ("cats", RECIPE, "cats is a name plc has already"),
+            ("weekly-shot", RECIPE, "weekly-shot is a name plc has"),
             ("mp3", RECIPE, "`mp3`: a number can't follow a digit"),
         ] {
             let err = read(name, text).kind.unwrap_err();
@@ -398,7 +401,7 @@ mod tests {
             assert!(with("code", code).is_err(), "{code}");
         }
         for dir in [
-            "/", "/a", ".", "./a", "..", "a/../b", "notes/.a",
+            "/", "/a", "~", "~/a", ".", "./a", "..", "a/../b", "notes/.a",
             "notes",
             "notes/management/todo", "notes/management/Todo",
             "notes/management/daily/x", "notes/triage",
