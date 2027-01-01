@@ -23,6 +23,10 @@ pub struct Input {
     cursor: usize,
     /// The text and cursor before each edit, for undo.
     past: Vec<(String, usize)>,
+    /// Where the cursor jumped from, the last on top.
+    behind: Vec<usize>,
+    /// Where going back through `behind` left from.
+    ahead: Vec<usize>,
     /// What the last keys killed, for yank.
     killed: String,
     step: Step,
@@ -84,8 +88,8 @@ pub(crate) fn latin_twin(c: char) -> char {
 }
 
 /// The key's code, a Russian letter under Ctrl or Alt as the Latin one on
-/// the same key: shortcuts are where they are, whatever the layout. Ctrl-[,
-/// -m and -i are the keys they were before terminals told them apart.
+/// the same key: shortcuts are where they are, whatever the layout. Ctrl-[
+/// and -m are the keys they were before terminals told them apart.
 pub fn latin(key: &KeyEvent) -> KeyCode {
     let shortcut = KeyModifiers::CONTROL | KeyModifiers::ALT;
     match key.code {
@@ -94,7 +98,6 @@ pub fn latin(key: &KeyEvent) -> KeyCode {
             match latin_twin(c) {
                 '[' if ctrl => KeyCode::Esc,
                 'm' if ctrl => KeyCode::Enter,
-                'i' if ctrl => KeyCode::Tab,
                 latin => KeyCode::Char(latin),
             }
         }
@@ -113,6 +116,22 @@ fn clean(text: &str) -> String {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let text = text.replace('\t', "    ");
     text.chars().filter(|&c| c == '\n' || !c.is_control()).collect()
+}
+
+/// Where `at` in `old` is in `new`, one edit later: in what it replaced,
+/// where that starts.
+fn moved(at: usize, old: &str, new: &str) -> usize {
+    let same = |(a, b): &(char, char)| a == b;
+    let len = |(c, _): (char, char)| c.len_utf8();
+    let pairs = old.chars().zip(new.chars());
+    let start: usize = pairs.take_while(same).map(len).sum();
+    let pairs = old[start..].chars().rev().zip(new[start..].chars().rev());
+    let end: usize = pairs.take_while(same).map(len).sum();
+    if at >= old.len() - end {
+        at + new.len() - old.len()
+    } else {
+        at.min(start)
+    }
 }
 
 impl Input {
@@ -199,7 +218,7 @@ impl Input {
     /// Go to the start of `row` of the text wrapped to `width`.
     pub fn go_to_row(&mut self, row: usize, width: usize) {
         if let Some(row) = wrap(&self.text, width).get(row) {
-            self.cursor = row.start;
+            self.jump_to(row.start);
         }
     }
 
@@ -234,6 +253,11 @@ impl Input {
             true => menu,
             false => menu.and_then(|m| m.after(&self.text, self.cursor)),
         };
+        if self.text != before.0 {
+            for at in self.behind.iter_mut().chain(&mut self.ahead) {
+                *at = moved(*at, &before.0, &self.text);
+            }
+        }
         let typing = matches!(self.step, Step::Word | Step::Space);
         let joins = was == Step::Word && typing;
         if self.text != before.0 && self.step != Step::Undo && !joins {
@@ -282,10 +306,10 @@ impl Input {
             KeyCode::Char('b') if alt => self.cursor = self.word_left(),
             KeyCode::Char('f') if alt => self.cursor = self.word_right(),
             KeyCode::Char('d') if alt => self.kill(self.word_right(), was),
-            KeyCode::Char('<') if alt => self.cursor = 0,
-            KeyCode::Char('>') if alt => self.cursor = self.text.len(),
-            KeyCode::Char('{') if alt => self.cursor = self.paragraph_left(),
-            KeyCode::Char('}') if alt => self.cursor = self.paragraph_right(),
+            KeyCode::Char('<') if alt => self.jump_to(0),
+            KeyCode::Char('>') if alt => self.jump_to(self.text.len()),
+            KeyCode::Char('{') if alt => self.jump_to(self.paragraph_left()),
+            KeyCode::Char('}') if alt => self.jump_to(self.paragraph_right()),
             KeyCode::Char('r') if alt => {
                 let spot = match was {
                     Step::Window(Spot::Middle) => Spot::Top,
@@ -345,17 +369,14 @@ impl Input {
         if !search.query().is_empty() {
             self.sought = search.query().to_string();
         }
+        self.cursor = search.origin();
         match latin(key) {
-            KeyCode::Enter => !alt && !is_shifted(key),
-            KeyCode::Esc => {
-                self.cursor = search.origin();
-                true
+            KeyCode::Esc => true,
+            KeyCode::Char('c' | 'g') if ctrl => true,
+            code => {
+                self.jump_to(search.at());
+                code == KeyCode::Enter && !alt && !is_shifted(key)
             }
-            KeyCode::Char('c' | 'g') if ctrl => {
-                self.cursor = search.origin();
-                true
-            }
-            _ => false,
         }
     }
 
@@ -368,7 +389,7 @@ impl Input {
         match latin(key) {
             KeyCode::Char(c) if !ctrl && !alt => {
                 if let Some(at) = jump.labelled(c) {
-                    self.cursor = at;
+                    self.jump_to(at);
                     return true;
                 }
                 jump.add(&self.text, c.encode_utf8(&mut [0; 4]));
@@ -376,7 +397,7 @@ impl Input {
             KeyCode::Char('h') if ctrl => jump.back(&self.text),
             KeyCode::Backspace if !ctrl && !alt => jump.back(&self.text),
             KeyCode::Enter if !alt && !is_shifted(key) => {
-                self.cursor = jump.nearest().unwrap_or(self.cursor);
+                self.jump_to(jump.nearest().unwrap_or(self.cursor));
                 return true;
             }
             KeyCode::Esc => return true,
@@ -398,7 +419,7 @@ impl Input {
             KeyCode::Tab if is_shifted(key) => -1,
             KeyCode::Tab | KeyCode::Down => 1,
             KeyCode::Char('k' | 'p') if ctrl => -1,
-            KeyCode::Char('j' | 'n') if ctrl => 1,
+            KeyCode::Char('i' | 'j' | 'n') if ctrl => 1,
             KeyCode::Enter if !alt && !is_shifted(key) => {
                 self.take(&menu);
                 return true;
@@ -430,6 +451,8 @@ impl Input {
             'd' => self.cut_to(self.right()),
             'r' => self.search = Some(Search::new(self.cursor, true)),
             's' => self.search = Some(Search::new(self.cursor, false)),
+            'i' => self.go_back(),
+            'o' => self.go_forward(),
             'l' => return Some(Asked::Clear),
             'j' => self.insert("\n"),
             'a' => self.cursor = self.line_start(),
@@ -462,12 +485,45 @@ impl Input {
 
     fn put(&mut self, text: &str) {
         self.text.insert_str(self.cursor, text);
-        self.cursor += text.len();
         // What was typed may join the grapheme after it, as an accent does.
-        let ends = self.text.grapheme_indices(true).map(|(i, _)| i);
-        let end = self.text.len();
-        let next = ends.chain([end]).find(|&i| i >= self.cursor);
-        self.cursor = next.unwrap_or(end);
+        self.cursor = self.boundary(self.cursor + text.len());
+    }
+
+    /// The first place between two graphemes from `at` on.
+    fn boundary(&self, at: usize) -> usize {
+        let mut starts = self.text.grapheme_indices(true).map(|(i, _)| i);
+        starts.find(|&i| i >= at).unwrap_or(self.text.len())
+    }
+
+    /// Go to `to`, for `go_back` to come back from.
+    fn jump_to(&mut self, to: usize) {
+        if to != self.cursor {
+            self.behind.push(self.cursor);
+            self.ahead.clear();
+            self.cursor = to;
+        }
+    }
+
+    fn go_back(&mut self) {
+        while let Some(at) = self.behind.pop() {
+            let at = self.boundary(at);
+            if at != self.cursor {
+                self.ahead.push(self.cursor);
+                self.cursor = at;
+                return;
+            }
+        }
+    }
+
+    fn go_forward(&mut self) {
+        while let Some(at) = self.ahead.pop() {
+            let at = self.boundary(at);
+            if at != self.cursor {
+                self.behind.push(self.cursor);
+                self.cursor = at;
+                return;
+            }
+        }
     }
 
     /// Delete from the cursor to `to`, on either side of it.
@@ -924,6 +980,7 @@ mod tests {
             ("@lea|", ">$", "@lease_paris|", ""),
             ("@lea|", ">>$", "@Lease_old|", ""),
             ("@lea|", ">^n^j^p^y", "@Lease_old|", ""),
+            ("@lea|", ">^i$", "@Lease_old|", ""),
             ("@lea|", ">^k$", "@release|", ""),
             ("@lea|", ">>>>>$", "@lease_paris|", ""),
             ("[[lea|]]", ">$", "[[lease_paris|]]", ""),
@@ -1031,6 +1088,73 @@ mod tests {
         assert_eq!(says("z"), label("jump, no match: lez", vec![]));
         assert_eq!(says("!"), None);
         assert_eq!(input.text(), "lease leaves");
+    }
+
+    #[test]
+    fn ctrl_i_and_ctrl_o_retrace_the_jumps() {
+        // `<`, `>`, `{` and `}` are with Alt here.
+        let after = |text: &str, typed: &str| {
+            let alt = |(code, mods)| match code {
+                KeyCode::Char('<' | '>' | '{' | '}') => (code, ALT),
+                KeyCode::Backspace => (KeyCode::Char('<'), ALT),
+                _ => (code, mods),
+            };
+            let keys: Vec<_> = keys(typed).into_iter().map(alt).collect();
+            after(text, &keys)
+        };
+        for (text, typed, want) in [
+            ("ab c|d", "<^i", "ab c|d"),
+            ("ab c|d", "<^i^o", "|ab cd"),
+            ("ab c|d", "<>^i", "|ab cd"),
+            ("ab c|d", "<>^i^i", "ab c|d"),
+            ("ab c|d", "<>^i^i^i", "ab c|d"),
+            ("ab c|d", "<>^i^i^o^o^o", "ab cd|"),
+            ("a\n\nb|", "{{^i^i", "a\n\nb|"),
+            ("ab c|d", "<^ш^щ", "|ab cd"),
+            // Nowhere to go, or no jump: moves by a step are not.
+            ("ab c|d", "^i^o", "ab c|d"),
+            ("ab c|d", "^a^i", "|ab cd"),
+            ("|ab", "<^i", "|ab"),
+            // A new jump drops what was ahead.
+            ("ab c|d", "<^i>^o", "ab cd|"),
+            // From where the cursor was moved to since.
+            ("ab c|d", "<^f^i^o", "a|b cd"),
+            // A search is one jump, and none when left.
+            ("ab ac ad|", "^rab$^i", "ab ac ad|"),
+            ("ab ac ad|", "^ra^r^i", "ab ac ad|"),
+            ("ab ac| ad", "<^rad!^i", "ab ac| ad"),
+            // The text changed since: the same place in it.
+            ("ab c|d", "<да ^i", "да ab c|d"),
+            ("ab c|d", "<^d^i", "b c|d"),
+            ("ab c|d", "<^k^i", "|"),
+        ] {
+            assert_eq!(after(text, typed), want, "{text} {typed}");
+        }
+    }
+
+    #[test]
+    fn a_jump_to_a_label_or_a_row_is_gone_back_from() {
+        assert_eq!(jumped("a lease|", 0..1, "le$^i"), "a lease|");
+        assert_eq!(jumped("a lease|", 0..1, "les^i^o"), "a |lease");
+        let mut input = Input::holding("one\ntwo");
+        input.go_to_row(0, 80);
+        input.on(&Event::Key(KeyEvent::new(KeyCode::Char('i'), CTRL)), 80);
+        assert_eq!(input.cursor(), 7);
+    }
+
+    #[test]
+    fn a_place_moves_with_the_text_around_it() {
+        for (at, old, new, want) in [
+            (3, "ab cd", "x ab cd", 5),
+            (1, "ab cd", "ab cd x", 1),
+            (3, "ab cd", "ad", 1),
+            (4, "ab cd", "ad", 1),
+            (2, "ab cd", "", 0),
+            (2, "é", "è", 2),
+            (2, "дa", "x", 0),
+        ] {
+            assert_eq!(moved(at, old, new), want, "{at} {old} {new}");
+        }
     }
 
     #[test]

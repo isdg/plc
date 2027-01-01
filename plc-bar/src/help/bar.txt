@@ -72,6 +72,10 @@ KEYS
     alt-j             Jump in the text in view: type what is there, a letter
                       or more, then the label that shows after it. enter
                       goes to the nearest, esc goes back.
+    ctrl-i, ctrl-o    Go back to where a jump left from, and forward again:
+                      a search, alt-j, alt-r, alt-<, alt->, alt-{ or alt-}.
+                      In a terminal that can't tell ctrl-i from tab, it is
+                      tab.
     ctrl-_, ctrl-/    Undo: a word typed, or any other edit, a cleared text
                       too.
     ctrl-y            Put back what ctrl-c, ctrl-w, ctrl-u, ctrl-k, alt-d or

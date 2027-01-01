@@ -785,6 +785,10 @@ and in .plcrc, if you like, how the bar looks, in plc voice too:
     a letter or more, then the label that shows after it. Enter goes to the
     nearest, Esc goes back. A label is found by its key, on a Russian layout
     too, and is never a letter that may be the next one typed.
+  - Ctrl-I goes back to where a jump left from, and Ctrl-O forward again: a
+    search, Alt-J, Alt-R, Alt-<, Alt->, Alt-{ or Alt-}. In a terminal that
+    can't tell Ctrl-I from Tab it is Tab; tmux can with the two settings
+    above.
   - Ctrl-Shift-S puts the text aside, and brings it back when there is none, in
     this bar or a later one; with a text in both, they change places. The
     status line says when one waits. It is kept in ~/.plc/<vault>/bar, as
