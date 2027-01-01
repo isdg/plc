@@ -291,9 +291,11 @@ pub fn enabled() -> Vec<Plugin> {
 
 /// Whether a plugin `name`, not enabled, is there to be.
 pub fn is_available(name: &str) -> bool {
-    if plugins::is_off(name) {
-        return true;
-    }
+    plugins::is_off(name) || is_installed(name)
+}
+
+/// Whether a program on PATH can be enabled as `name`, and is not.
+fn is_installed(name: &str) -> bool {
     check(name).is_ok() && find(name).is_none() && on_path(name).is_some()
 }
 
@@ -358,7 +360,7 @@ fn available() -> Vec<(String, PathBuf)> {
         .flatten()
         .flatten()
         .filter_map(|e| plugin_name(&e.file_name()).map(str::to_string))
-        .filter(|name| is_available(name))
+        .filter(|name| is_installed(name))
         .collect();
     names.sort();
     names.dedup();
