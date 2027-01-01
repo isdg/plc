@@ -175,4 +175,8 @@ fn a_dir_that_cannot_be_read_is_not_an_empty_one() {
             assert!(err.contains("os error"), "{args:?}: {err}");
         }
     }
+    for kind in ["todo", "isg"] {
+        let err = fail(&mut home.plc(&[kind, "-L", "x"]));
+        assert!(err.contains("os error"), "{kind}: {err}");
+    }
 }

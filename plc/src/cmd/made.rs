@@ -105,13 +105,13 @@ fn answer(
     let point = |name: &str| {
         note::write_pointer(&pointer, name).map_err(|e| e.to_string())
     };
+    let names = list::names(&dir)?;
     if let Some(name) = args.mark {
         let file = list::existing(&dir, &name)?;
         point(&file)?;
         return Ok(format!("Marked as last: {file}"));
     }
 
-    let names = list::names(&dir)?;
     let last = last(kind, &dir, &pointer, &names);
     if args.list {
         return Ok(list::marked(&names, last.as_deref()));
