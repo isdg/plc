@@ -5,7 +5,8 @@
 //!   `plc <kind> -l`       list the notes, the last changed first → a list
 //!   `plc <kind> --last`   resolve the note changed last → its path
 //!
-//! A new note is seeded with the stamp line, the kind's tag and its name. A
+//! A new note is seeded with the stamp line, the kind's tag and its name as
+//! typed; in its file name each run of spaces is one `_`. A
 //! note of that name anywhere in the vault, matched as links match names, is
 //! kept and its path printed.
 
@@ -71,7 +72,7 @@ fn make(
         return Ok(found);
     }
     let filename = note::md_name(name)?;
-    note::ensure_named_note(dir, "", &filename, kind.tag, opts)
+    note::ensure_named_note(dir, "", &filename, name, kind.tag, opts)
         .map_err(|e| e.to_string())
 }
 

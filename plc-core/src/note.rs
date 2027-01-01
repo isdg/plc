@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf, MAIN_SEPARATOR};
 use chrono::{DateTime, Local};
 use crate::at::link;
 use crate::vault::Palace;
-use crate::{fold_name, normalize_target, notes};
+use crate::{fold_name, normalize_target, notes, unspaced};
 
 /// Default stamp prefix — the author's handle, used by every note type except
 /// `isg` notes (which lead with their own index, e.g. `isg20`).
@@ -145,9 +145,14 @@ fn postfixed(filename: &str, postfix: &str) -> String {
     }
 }
 
-/// `name` as one file name ending in `.md`: trimmed, and neither blank nor
-/// holding a path separator.
+/// `name` as the file name of a new note: [`unspaced`], ending in `.md`, and
+/// neither blank nor holding a path separator.
 pub fn md_name(name: &str) -> Result<String, String> {
+    typed_md_name(name).map(|name| unspaced(&name))
+}
+
+/// [`md_name`] with its inner whitespace kept, as older notes may be named.
+fn typed_md_name(name: &str) -> Result<String, String> {
     let name = name.trim();
     if name.is_empty() {
         return Err("empty name".to_string());
@@ -205,7 +210,8 @@ pub fn filed(dir: &Path, name: &str, opts: &NoteOpts) -> Option<PathBuf> {
 
 /// The note `name` opens, rather than one to make in `dir`: the one at that
 /// path in `dir`, as lists show those in its dirs, else one [`named_like`] it
-/// under `root`, if there is a root to look in.
+/// under `root`, if there is a root to look in. One named with the spaces of
+/// `name` comes before one named without.
 pub fn find(
     root: Option<&Path>,
     dir: &Path,
@@ -216,8 +222,21 @@ pub fn find(
     if filed.is_some() {
         return Ok(filed);
     }
-    let target = dir.join(opts.filename(&md_name(name)?));
-    root.map_or(Ok(None), |root| named_like(root, &target))
+    let like = |file: &str| {
+        let target = dir.join(opts.filename(file));
+        root.map_or(Ok(None), |root| named_like(root, &target))
+    };
+    let (typed, file) = (typed_md_name(name)?, md_name(name)?);
+    if typed != file {
+        let spaced = dir.join(opts.filename(&typed));
+        if spaced.is_file() {
+            return Ok(Some(spaced));
+        }
+        if let Some(found) = like(&typed)? {
+            return Ok(Some(found));
+        }
+    }
+    like(&file)
 }
 
 /// Ensure a note exists at `<root>/<subdir>/<filename>`, seeding the header
@@ -242,16 +261,19 @@ pub fn ensure_note(
     ensure_file(root, subdir, filename, &body, opts)
 }
 
-/// [`ensure_note`] for a note named by hand: the name it was given
-/// (`filename` without `.md`) follows the tags, set off by a blank line.
+/// [`ensure_note`] for a note named by hand: `name` as typed, less any dir
+/// and `.md`, follows the tags, set off by a blank line.
 pub fn ensure_named_note(
     root: &Path,
     subdir: &str,
     filename: &str,
+    name: &str,
     tag: &str,
     opts: &NoteOpts,
 ) -> std::io::Result<PathBuf> {
-    let name = filename.strip_suffix(".md").unwrap_or(filename);
+    let name = name.trim();
+    let name = name.rsplit_once('/').map_or(name, |(_, name)| name);
+    let name = name.strip_suffix(".md").unwrap_or(name);
     let body = format!("{}\n{name}\n", seed_body(SIGNATURE, tag, None, opts));
     ensure_file(root, subdir, filename, &body, opts)
 }
@@ -344,6 +366,7 @@ pub fn leave_block(
 /// does when blank: with no postfix its header stands for the block's own.
 pub fn leave_named_block(
     note: &Path,
+    name: &str,
     tag: &str,
     text: Option<&str>,
     opts: &NoteOpts,
@@ -352,13 +375,13 @@ pub fn leave_named_block(
         return leave_block(note, tag, None, text, opts);
     }
     let dir = note.parent().unwrap_or(Path::new(""));
-    let name = note.file_name().unwrap_or_default().to_string_lossy();
+    let file = note.file_name().unwrap_or_default().to_string_lossy();
     if opts.postfix.is_some() {
         let plain = NoteOpts::default();
-        ensure_named_note(dir, "", &name, tag, &plain)?;
+        ensure_named_note(dir, "", &file, name, tag, &plain)?;
         return leave_block(note, tag, None, text, opts);
     }
-    ensure_named_note(dir, "", &name, tag, opts)?;
+    ensure_named_note(dir, "", &file, name, tag, opts)?;
     text.map_or(Ok(()), |text| append_text(note, text))
 }
 
@@ -621,6 +644,8 @@ mod tests {
         assert_eq!(md_name(" idea ").unwrap(), "idea.md");
         assert_eq!(md_name("idea.md").unwrap(), "idea.md");
         assert_eq!(md_name("v0.2").unwrap(), "v0.2.md");
+        assert_eq!(md_name(" foo \t bar ").unwrap(), "foo_bar.md");
+        assert_eq!(md_name("a [b").unwrap(), "a_[b.md");
         assert!(md_name("  ").is_err());
         assert!(md_name("a/b").is_err());
         assert!(md_name("../b").is_err());

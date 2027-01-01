@@ -80,7 +80,7 @@ pub fn leave_named(
 ) -> Result<PathBuf, String> {
     check(opts)?;
     let path = named(palace, kind, name)?;
-    note::leave_named_block(&path, kind.tag, text, opts)
+    note::leave_named_block(&path, name, kind.tag, text, opts)
         .and_then(|()| match *kind == NOTE {
             true => record(palace, false, &path),
             false => Ok(()),

@@ -35,7 +35,24 @@ fn the_name_is_seeded_as_typed() {
     home.write(".plc/.plcrc", "vault = ~/palace\n");
     let out = ok(&mut home.plc(&["note", " My idea.md "]));
     let text = fs::read_to_string(&out).unwrap();
+    assert!(out.ends_with("/notes/triage/My_idea.md"), "{out}");
     assert!(seeded(&text, "My idea"), "{text:?}");
+    assert_eq!(ok(&mut home.plc(&["note", "My  idea"])), out);
+}
+
+#[test]
+fn a_note_named_with_spaces_is_still_opened() {
+    let home = Home::new("add-spaced");
+    home.vault("palace");
+    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    for dir in ["triage", "me"] {
+        let name = format!("{dir} idea");
+        let path = format!("palace/notes/{dir}/{name}.md");
+        let note = home.write(&path, "mine\n");
+        home.write(&format!("palace/notes/{dir}/{dir}_idea.md"), "b\n");
+        let got = ok(&mut home.plc(&["note", &name]));
+        assert_eq!(got, display(&note));
+    }
 }
 
 #[test]

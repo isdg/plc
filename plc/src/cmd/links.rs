@@ -2,8 +2,8 @@
 //! are written `@name`.
 //!
 //! Every run of whitespace in a link's target, and in the name of a
-//! file the links could reach, becomes one [`SEPARATOR`]. A path, `|alias`,
-//! `#heading` or `^block` stays as written. Then each link that can stand
+//! file the links could reach, becomes one `_` ([`unspaced`]). A path,
+//! `|alias`, `#heading` or `^block` stays as written. Then each link that can stand
 //! bare does ([`plc_core::at::to_bare`]), at the cost of its alias.
 
 use std::collections::{BTreeSet, HashSet};
@@ -15,18 +15,14 @@ use plc_core::{fold_name, links, normalize_target, notes, rename_links};
 
 use crate::config::Palace;
 
-/// Not `+`, which already joins a note to its `--postfix`.
-const SEPARATOR: char = '_';
-
-/// `name` with each whitespace run made one [`SEPARATOR`], when it has any.
+/// `name` [`plc_core::unspaced`], when it has any whitespace.
 /// A line break or `[` means an unclosed `[[` swallowed prose: not a name.
 fn unspaced(name: &str) -> Option<String> {
     let broken = name.contains(['\n', '\r', '[']);
     if broken || !name.contains(char::is_whitespace) {
         return None;
     }
-    let words: Vec<&str> = name.split_whitespace().collect();
-    Some(words.join(&SEPARATOR.to_string()))
+    Some(plc_core::unspaced(name))
 }
 
 #[derive(Default)]

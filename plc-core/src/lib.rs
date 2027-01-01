@@ -33,6 +33,12 @@ pub fn fold_name(s: &str) -> String {
     s.to_lowercase().nfc().collect()
 }
 
+/// `name` as file names hold it: trimmed, each whitespace run in it one `_`.
+/// Not `+`, which already joins a note to its `--postfix`.
+pub fn unspaced(name: &str) -> String {
+    name.split_whitespace().collect::<Vec<_>>().join("_")
+}
+
 /// ASCII-lowercase a string. Non-ASCII bytes pass through unchanged,
 /// matching the byte-level behavior of the original zig implementation.
 pub fn ascii_lower(s: &str) -> String {

@@ -248,6 +248,10 @@ fn a_murmur_is_named_then_written_then_changed() {
     assert!(new.ends_with("It rai\n"), "{new}");
     let changed = home.typed(&["-m"], &[name, ("editing", "ns.\r")]);
     assert_eq!(changed, new.replace("It rai\n", "It rains.\n"));
+    let spaced = home.typed(&["-m", "two words"], &[("two words", "x\r")]);
+    assert!(spaced.contains("\n\ntwo words\n"), "{spaced}");
+    let dir = home.0.join("palace/notes/me/writing/murmur");
+    assert!(dir.join("two_words.md").is_file());
     // It is no shot, so `plc shot --last` is not it.
     let last = home.0.join(".plc/palace/last-shot");
     assert!(!last.exists());

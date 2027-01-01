@@ -350,7 +350,9 @@ Create or resolve NAME.md (.md appended if missing) in the notes dir, the
 one plc config notes prints: notes in .plcrc, under the vault unless
 absolute, else <vault>/notes/triage. A new note holds the stamp line, a
 @triage line (and a @TAG line with -t), a blank line, and NAME
-as typed, less .md and any --postfix. A note of that name
+as typed, less .md and any --postfix. Each run of spaces in NAME becomes
+one _ in the file name, as plc doctor has it: foo bar makes foo_bar.md. A
+note there already as foo bar.md is still opened. A note of that name
 anywhere in the vault, outside hidden dirs and matched as links match
 names, is kept and its path printed instead; one name two notes share is
 refused. NAME is one file name: a / in it is refused, unless it is the path
@@ -399,8 +401,8 @@ Usage: plc murmur NAME | -n NAME | -l | --last
 
 Free-form named notes under notes/me/writing/murmur (.md appended if
 missing), seeded with NAME after its tags. A note of that name anywhere
-in the vault is opened instead, and a / in NAME read, as plc note does;
-with no NAME, -l or --last it fails.
+in the vault is opened instead, and a / or spaces in NAME read, as plc note
+does; with no NAME, -l or --last it fails.
 
     (positional NAME)  create/resolve NAME
     -n, --new NAME     same, as a flag

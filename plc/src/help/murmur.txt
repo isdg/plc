@@ -6,7 +6,8 @@ Create a free-form murmur note, or find it, and print its path.
     > plc murmur rain           # rain.md
     > plc murmur -l             # all of them, newest first
 
-    NAME              The note's name; .md is added if missing.
+    NAME              The note's name; .md is added if missing, and each
+                      run of spaces becomes one _ in the file name.
 
 FLAGS
 

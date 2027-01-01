@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, FixedOffset, Local, NaiveDate};
 
-use crate::lone_link;
+use crate::{lone_link, unspaced};
 use crate::notes::{self, TIMESTAMP_FMT};
 
 /// The notes of the vault at `root` with their bytes by day, leaving out
@@ -126,10 +126,10 @@ fn seeded(line: &str) -> bool {
 }
 
 /// Whether `line` holds the name a note was created under: its file `stem`,
-/// less the `+postfix` the stem may end in.
+/// less the `+postfix` the stem may end in, both [`unspaced`].
 fn names(line: &str, stem: &str) -> bool {
-    let line = line.trim();
-    let rest = stem.strip_prefix(line);
+    let (line, stem) = (unspaced(line), unspaced(stem));
+    let rest = stem.strip_prefix(&line);
     !line.is_empty() && rest.is_some_and(|r| r.is_empty() || r.starts_with('+'))
 }
 
@@ -199,6 +199,7 @@ mod tests {
         let named = format!("{HEAD}\nmy idea\n");
         assert!(note_bytes(&named, "my idea", None).is_empty());
         assert!(note_bytes(&named, "my idea+on+call", None).is_empty());
+        assert!(note_bytes(&named, "my_idea+on+call", None).is_empty());
         assert_eq!(note_bytes(&named, "my ideas", None), [(day(10), 7)]);
         assert_eq!(note_bytes(&named, "my", None), [(day(10), 7)]);
         let later = format!("{HEAD}abc\nmy idea\n");

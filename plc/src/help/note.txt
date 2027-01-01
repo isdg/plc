@@ -8,7 +8,8 @@ and print its path.
     > plc note idea -t review   # with a @review line
     > plc note --last           # the one changed last
 
-    NAME              The note's name; .md is added if missing.
+    NAME              The note's name; .md is added if missing, and each
+                      run of spaces becomes one _ in the file name.
 
 FLAGS
 
