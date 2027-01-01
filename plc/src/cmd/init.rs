@@ -24,7 +24,8 @@ const DIRS: &[&str] =
 /// Canonical leaf directories of a palace vault. Parents are created implicitly
 /// by `create_dir_all`, so only the deepest path of each branch is listed.
 fn dirs() -> Vec<&'static str> {
-    let kinds = kind::all().iter().map(|kind| kind.subdir);
+    let kinds = kind::all().iter().filter(|kind| kind.has_dir());
+    let kinds = kinds.map(|kind| kind.subdir);
     kinds.chain(DIRS.iter().copied()).collect()
 }
 

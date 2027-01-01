@@ -2,8 +2,8 @@
 //!
 //! A shot is a block in today's daily note, or with `-w` this week's: its
 //! stamp, then its text. It is a file, `<%Y-%m-%dT%H.%M>.md`, tagged
-//! `shots`, with `-n`, `-H` (a block needs its stamp), a `+ledger` postfix
-//! or `-p/--path`, which names its dir (created if absent):
+//! `shots`, with `-n`, `-H` (a block needs its stamp) or `-p/--path`, which
+//! names its dir (created if absent):
 //!   * omitted        → beside the note the block would go to
 //!   * `@notes/inbox` → the vault root
 //!   * any other path → used as-is if absolute, else relative to the cwd
@@ -20,6 +20,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 
 use clap::Args;
+use plc_core::kind::{DAILY, WEEKLY};
 use plc_core::{dated, shot};
 
 use crate::cmd::{daily, fold, recent};
@@ -87,7 +88,8 @@ pub fn run(args: ShotArgs, opts: &NoteOpts) -> Result<String, String> {
     }
     let palace = Palace::resolve()?;
     if args.list {
-        return recent::shots(&palace, args.weekly)
+        let kind = if args.weekly { &WEEKLY } else { &DAILY };
+        return recent::shots(&palace, kind)
             .map_err(|e| format!("shot: {e}"));
     }
     if args.last {

@@ -14,20 +14,26 @@ use std::collections::HashSet;
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::io;
+use std::io::{self, Read as _};
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, UNIX_EPOCH};
 
 use clap::{Args, Subcommand};
 use plc_core::kind::{self, Kind, KindFile};
 use plc_core::plugins::{self, is_name};
 use plc_core::rc;
-use plc_plugin::{doctor_api, API, API_ENV, PREFIX};
+use plc_plugin::{doctor_api, kind_api, API, API_ENV, PREFIX};
 
 /// Names of `plc-*` binaries that are no plugins.
 const NOT_PLUGINS: &[&str] = &["lsp"];
+
+/// How long a plugin has to say what its kind of note is.
+const PATIENCE: Duration = Duration::from_secs(5);
 
 #[derive(Args)]
 pub struct PluginArgs {
@@ -118,20 +124,124 @@ pub fn dispatch(args: &[OsString]) -> Option<String> {
 /// Why the enabled kind `name` has no command, if it can't be used.
 fn refuse_kind(name: &str) -> Option<String> {
     let file = kind::enabled().iter().find(|file| file.name == name)?;
-    let problem = file.kind.as_ref().err().filter(|_| !is_reserved(name))?;
+    let can_be = !(file.is_kept || is_reserved(name));
+    let problem = file.kind.as_ref().err().filter(|_| can_be)?;
     let path = rc::tilde(&file.path);
     let fix = format!("mend it, or plc plugin disable {name}");
     Some(format!("plugin {name}: {path}: {problem}: {fix}"))
 }
 
 /// What each enabled plugin has to say of its part of the vault, which it
-/// repairs too with `fix`. One enabled under several names is asked once.
+/// repairs too with `fix`.
 pub fn doctor(fix: bool) -> Vec<String> {
+    running().iter().filter_map(|plugin| ask(plugin, fix)).collect()
+}
+
+/// The enabled plugins that can run, one enabled under several names once.
+fn running() -> Vec<Plugin> {
     let mut plugins = enabled();
     plugins.retain(|plugin| plugin.problem().is_none());
-    let mut asked = HashSet::new();
-    plugins.retain(|plugin| asked.insert(plugin.path.clone()));
-    plugins.iter().filter_map(|plugin| ask(plugin, fix)).collect()
+    let mut seen = HashSet::new();
+    plugins.retain(|plugin| seen.insert(plugin.path.clone()));
+    plugins
+}
+
+/// Ask each enabled plugin that is not the build it was for its kind of
+/// note, before anything reads [`kind::kinds`]: they are read once. One that
+/// runs plc is not asked by that, which would be without end.
+pub fn learn() {
+    if env::var_os(API_ENV).is_some() {
+        return;
+    }
+    let mut seen = HashSet::new();
+    for plugin in enabled() {
+        let name = plugin.own_name();
+        if !is_executable(&plugin.path) || !seen.insert(name.to_string()) {
+            continue;
+        }
+        let Ok(build) = build_of(&plugin.path) else { continue };
+        let held = kept(name).and_then(|at| {
+            fs::read_to_string(at).map_err(|e| e.to_string())
+        });
+        let held = held.unwrap_or_default();
+        let (by, known) = held.split_once('\n').unwrap_or_default();
+        if by != build {
+            let said = declared(&plugin.path);
+            // What can't be kept is asked for again the next time.
+            let _ = keep(name, &build, said.as_deref().unwrap_or(known));
+        }
+    }
+}
+
+/// The file plc keeps of what the plugin `name` declared.
+fn kept(name: &str) -> Result<PathBuf, String> {
+    if !is_name(name) {
+        return Err(format!("{name} is not enabled"));
+    }
+    Ok(plugins::kept_dir()?.join(format!("{name}.{}", plugins::KIND)))
+}
+
+/// A line that tells the program at `path` from any other build of it, and
+/// what this plc asks from what another did.
+fn build_of(path: &Path) -> io::Result<String> {
+    let path = fs::canonicalize(path)?;
+    let meta = fs::metadata(&path)?;
+    let at = meta.modified()?.duration_since(UNIX_EPOCH).unwrap_or_default();
+    let (size, at) = (meta.len(), at.as_nanos());
+    Ok(format!("# {API} {} {size} {at}", path.display()))
+}
+
+/// The kind file the plugin at `path` declares, blank when it has no kind
+/// of note. `None` from one that can't say, such as one built for another
+/// plc. A program that does not name [`API_ENV`] is not run to find out: it
+/// would do its work.
+fn declared(path: &Path) -> Option<String> {
+    let name = API_ENV.as_bytes();
+    let program = fs::read(path).ok()?;
+    if !program.windows(name.len()).any(|held| held == name) {
+        return None;
+    }
+    let text = answer(Command::new(path).env(API_ENV, kind_api()))?;
+    let declares = rc::entries(&text).any(|(key, _)| key == "names");
+    Some(if declares { text } else { String::new() })
+}
+
+/// What `command` prints, unless it fails or takes over [`PATIENCE`]: every
+/// command of plc waits for it.
+fn answer(command: &mut Command) -> Option<String> {
+    let quiet = command.stdin(Stdio::null()).stderr(Stdio::null());
+    let mut child = quiet.stdout(Stdio::piped()).spawn().ok()?;
+    let mut out = child.stdout.take()?;
+    let (send, said) = mpsc::channel();
+    thread::spawn(move || {
+        let mut text = Vec::new();
+        let read = out.read_to_end(&mut text);
+        let _ = send.send(read.map(|_| text));
+    });
+    let said = said.recv_timeout(PATIENCE);
+    if said.is_err() {
+        let _ = child.kill();
+    }
+    let status = child.wait().ok()?;
+    let text = said.ok()?.ok().filter(|_| status.success())?;
+    Some(String::from_utf8_lossy(&text).into_owned())
+}
+
+/// Keep what the plugin `name`, of this `build`, declared. It stays once that
+/// is disabled: its notes are still there.
+fn keep(name: &str, build: &str, said: &str) -> Result<(), String> {
+    let at = kept(name)?;
+    let shown = |e: io::Error| format!("{}: {e}", rc::tilde(&at));
+    if let Some(dir) = at.parent() {
+        fs::create_dir_all(dir).map_err(shown)?;
+    }
+    let new = at.with_extension(format!("new-{}", std::process::id()));
+    fs::write(&new, format!("{build}\n{said}"))
+        .and_then(|()| fs::rename(&new, &at))
+        .inspect_err(|_| {
+            let _ = fs::remove_file(&new);
+        })
+        .map_err(shown)
 }
 
 fn ask(plugin: &Plugin, fix: bool) -> Option<String> {
@@ -195,7 +305,8 @@ fn list() -> Result<String, String> {
             Some(what) => (plugin.name, "broken", format!("{path} ({what})")),
         });
     }
-    for KindFile { name, path, kind, clash, .. } in kind::enabled() {
+    let files = kind::enabled().iter().filter(|file| !file.is_kept);
+    for KindFile { name, path, kind, clash, .. } in files {
         let state = if kind.is_ok() { "enabled" } else { "broken" };
         let path = rc::tilde(path);
         let shown = match kind.as_ref().err().or(clash.as_ref()) {
@@ -246,22 +357,35 @@ fn enable(plugin: &OsStr, name: Option<String>) -> Result<String, String> {
         };
     }
     let (own, path) = locate(plugin)?;
-    let name = name.unwrap_or(own);
+    let name = name.unwrap_or_else(|| own.clone());
     check(&name)?;
     let link = link(&name)?;
     let shown = rc::tilde(&path);
+    let said = declared(&path);
+    if let Some(said) = said.as_ref().filter(|said| !said.is_empty()) {
+        kind::declared(&own, said, &others(&own))
+            .map_err(|e| format!("{shown}: its kind of note: {e}"))?;
+    }
+    let build = build_of(&path).map_err(|e| format!("{shown}: {e}"))?;
+    if let Some(said) = said {
+        keep(&own, &build, &said)?;
+    }
     replace_link(&path, &link)
         .map_err(|e| format!("{}: {e}", rc::tilde(&link)))?;
     Ok(format!("Enabled {name}: {shown}"))
 }
 
+/// The kinds one `name` is to be used beside: one enabled already may be
+/// read anew, or moved.
+fn others(name: &str) -> Vec<Kind> {
+    let stays = |k: &&Kind| k.name != name || kind::BUILT_IN.contains(k);
+    kind::kinds().iter().filter(stays).copied().collect()
+}
+
 fn enable_kind(name: &str, path: &Path) -> Result<String, String> {
     let path = std::path::absolute(path).map_err(|e| e.to_string())?;
     let shown = rc::tilde(&path);
-    // One enabled already may be read anew, or moved.
-    let stays = |k: &&Kind| k.name != name || kind::BUILT_IN.contains(k);
-    let others: Vec<_> = kind::kinds().iter().filter(stays).copied().collect();
-    let file = KindFile::read(name, path, &others);
+    let file = KindFile::read(name, path, &others(name));
     file.kind.map_err(|e| format!("{shown}: {e}"))?;
     if let Some(key) = file.unknown.first() {
         return Err(format!("{shown}: unknown key `{key}`"));
@@ -303,6 +427,9 @@ fn locate(plugin: &OsStr) -> Result<(String, PathBuf), String> {
 /// Point `link` at `path` in one step, so it always names a plugin. Only a
 /// link is replaced.
 fn replace_link(path: &Path, link: &Path) -> io::Result<()> {
+    if path == link {
+        return Err(io::Error::other("leads there already"));
+    }
     if let Some(dir) = link.parent() {
         fs::create_dir_all(dir)?;
     }
@@ -316,13 +443,35 @@ fn replace_link(path: &Path, link: &Path) -> io::Result<()> {
     })
 }
 
+/// Drop what plc keeps of the plugin `name`, no longer enabled, and say
+/// whether it was a kind of note.
+fn forget(name: &str) -> Result<bool, String> {
+    let is_it = |file: &&KindFile| file.is_kept && file.name == name;
+    let had = kind::enabled().iter().any(|file| is_it(&file));
+    if had {
+        let at = kept(name)?;
+        fs::remove_file(&at)
+            .map_err(|e| format!("{}: {e}", rc::tilde(&at)))?;
+    }
+    Ok(had)
+}
+
 fn disable(name: &str) -> Result<String, String> {
+    if !is_name(name) {
+        return Err(format!("{name} is not enabled"));
+    }
     let link = match find(name) {
         Some(_) => link(name)?,
         None => kind_link(name)?,
     };
-    if !is_name(name) || !link.is_symlink() {
-        return Err(format!("{name} is not enabled"));
+    if !link.is_symlink() {
+        // Once more, and plc forgets its notes too, but not those of a
+        // plugin enabled by another name.
+        let runs = running().iter().any(|plugin| plugin.own_name() == name);
+        return match !runs && forget(name)? {
+            true => Ok(format!("Forgot {name}: its notes are any others")),
+            false => Err(format!("{name} is not enabled")),
+        };
     }
     fs::remove_file(&link)
         .map_err(|e| format!("{}: {e}", rc::tilde(&link)))?;

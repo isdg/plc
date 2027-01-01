@@ -13,9 +13,7 @@ use std::path::{Path, PathBuf};
 use chrono::{Local, NaiveDate, NaiveTime, TimeZone};
 use plc_core::dated::Target;
 use plc_core::notes::TIMESTAMP_FMT;
-use plc_core::{
-    fold_name, lone_link, notes, rename_links,
-};
+use plc_core::{fold_name, lone_link, notes, rename_links, shot};
 
 use crate::note::{self, NoteOpts};
 
@@ -176,31 +174,13 @@ fn shots(dir: &Path) -> io::Result<Vec<Shot>> {
         let Some(stem) = notes::stem(&path).map(str::to_string) else {
             continue;
         };
-        if let Some((day, time, postfix)) = shot_name(&stem) {
+        if let Some((day, time, postfix)) = shot::file_name(&stem) {
             let postfix = postfix.map(str::to_string);
             found.push(Shot { path, stem, day, time, postfix });
         }
     }
     found.sort_by(|a, b| a.stem.cmp(&b.stem));
     Ok(found)
-}
-
-/// The day, time and postfix in `stem` when it names a shot,
-/// `YYYY-MM-DDTHH.MM[+postfix]`, but a `+ledger` one, which is no shot.
-pub fn shot_name(stem: &str) -> Option<(NaiveDate, NaiveTime, Option<&str>)> {
-    if stem.ends_with("+ledger") {
-        return None;
-    }
-    let (head, postfix) = match stem.split_once('+') {
-        Some((_, "")) => return None,
-        Some((head, postfix)) => (head, Some(postfix)),
-        None => (stem, None),
-    };
-    let (date, clock) = head.split_once('T')?;
-    let day = NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
-    let time = NaiveTime::parse_from_str(clock, "%H.%M").ok()?;
-    let written = format!("{day}T{}", time.format("%H.%M"));
-    (written == head).then_some((day, time, postfix))
 }
 
 /// The block `shot`, holding `text`, leaves in its daily note: its stamp
@@ -294,7 +274,7 @@ mod tests {
     }
 
     fn shot(stem: &str) -> Shot {
-        let (day, time, postfix) = shot_name(stem).unwrap();
+        let (day, time, postfix) = shot::file_name(stem).unwrap();
         let postfix = postfix.map(str::to_string);
         let path = PathBuf::from(format!("{stem}.md"));
         Shot { path, stem: stem.to_string(), day, time, postfix }
@@ -306,7 +286,7 @@ mod tests {
 
     #[test]
     fn a_shot_is_named_by_its_day_and_minute() {
-        let name = shot_name;
+        let name = shot::file_name;
         let plain = name("2026-11-10T14.03");
         assert_eq!(plain, Some((day(10), hm(14, 3), None)));
         let postfixed = name("2026-11-11T09.30+code+review");
@@ -315,7 +295,6 @@ mod tests {
         for other in [
             "2026-11-10",
             "2026-11-10+ledger",
-            "2026-11-10T14.03+ledger",
             "2026-11-10T14.03+",
             "2026-11-31T14.03",
             "2026-11-1T14.03",

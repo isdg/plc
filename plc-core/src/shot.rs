@@ -4,7 +4,7 @@
 use std::{fs, io};
 use std::path::{Path, PathBuf};
 
-use chrono::Local;
+use chrono::{Local, NaiveDate, NaiveTime};
 
 use crate::dated::{self, Target};
 use crate::kind::{Kind, NOTE};
@@ -136,6 +136,24 @@ pub fn file(
     let stamp = opts.stamp_line(SIGNATURE);
     let body = build_body(&stamp, opts.tag(), text, header);
     note::ensure_file(dir, "", &filename, &body, opts)
+}
+
+/// The day, time and postfix in `stem` when it names a shot file,
+/// `YYYY-MM-DDTHH.MM[+postfix]`, but a `+ledger` one, which is no shot.
+pub fn file_name(stem: &str) -> Option<(NaiveDate, NaiveTime, Option<&str>)> {
+    if stem.ends_with("+ledger") {
+        return None;
+    }
+    let (head, postfix) = match stem.split_once('+') {
+        Some((_, "")) => return None,
+        Some((head, postfix)) => (head, Some(postfix)),
+        None => (stem, None),
+    };
+    let (date, clock) = head.split_once('T')?;
+    let day = NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
+    let time = NaiveTime::parse_from_str(clock, "%H.%M").ok()?;
+    let written = format!("{day}T{}", time.format("%H.%M"));
+    (written == head).then_some((day, time, postfix))
 }
 
 /// Assemble the note body from a stamp, an optional tag and inline text, and

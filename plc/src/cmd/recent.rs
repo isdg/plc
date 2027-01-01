@@ -11,12 +11,12 @@ use std::time::SystemTime;
 use chrono::{DateTime, FixedOffset, Local, TimeDelta};
 use clap::builder::PossibleValue;
 use clap::{Args, ValueEnum};
-use plc_core::kind::{Kind, Naming, DAILY, NOTE, WEEKLY};
+use plc_core::kind::{Kind, Naming, NOTE};
 use plc_core::note::SIGNATURE;
-use plc_core::{lone_link, notes};
+use plc_core::{lone_link, notes, shot};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use crate::cmd::{fold, kind};
+use crate::cmd::kind;
 use crate::config::Palace;
 use crate::note::NoteOpts;
 
@@ -70,18 +70,17 @@ enum Format {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Type {
     Note(&'static Kind),
-    Shot,
-    WeeklyShot,
-    Top,
-    Ledger,
+    /// A shot beside or into a note of a kind that takes them.
+    Shot(&'static Kind),
     Other,
 }
 
 impl ValueEnum for Type {
     fn value_variants<'a>() -> &'a [Type] {
         static TYPES: LazyLock<Vec<Type>> = LazyLock::new(|| {
-            let own = [Type::Shot, Type::WeeklyShot, Type::Top, Type::Ledger];
-            kind::all().iter().map(Type::Note).chain(own).collect()
+            let notes = kind::all().iter().map(Type::Note);
+            let shots = notes.clone().filter_map(Type::shot);
+            notes.chain(shots).collect()
         });
         &TYPES
     }
@@ -95,10 +94,7 @@ impl Type {
     fn code(self) -> &'static str {
         match self {
             Type::Note(kind) => kind.code,
-            Type::Shot => "ds",
-            Type::WeeklyShot => "ws",
-            Type::Top => "pt",
-            Type::Ledger => "lr",
+            Type::Shot(kind) => kind.shots.unwrap_or(kind.code),
             Type::Other => "--",
         }
     }
@@ -106,14 +102,13 @@ impl Type {
     /// A shot into a note of this type, if it takes shots.
     fn shot(self) -> Option<Type> {
         match self {
-            Type::Note(&DAILY) => Some(Type::Shot),
-            Type::Note(&WEEKLY) => Some(Type::WeeklyShot),
+            Type::Note(kind) => kind.shots.map(|_| Type::Shot(kind)),
             _ => None,
         }
     }
 
     fn is_shot(self) -> bool {
-        matches!(self, Type::Shot | Type::WeeklyShot)
+        matches!(self, Type::Shot(_))
     }
 }
 
@@ -150,10 +145,9 @@ pub fn run(palace: &Palace, args: RecentArgs) -> Result<String, String> {
     })
 }
 
-/// The shots there are, the last first, weekly ones if `weekly`.
-pub fn shots(palace: &Palace, weekly: bool) -> Result<String, String> {
-    let kind = if weekly { Type::WeeklyShot } else { Type::Shot };
-    let found = find(palace, &NoteOpts::default(), &[kind])?;
+/// The shots there are into the notes of `kind`, the last first.
+pub fn shots(palace: &Palace, kind: &'static Kind) -> Result<String, String> {
+    let found = find(palace, &NoteOpts::default(), &[Type::Shot(kind)])?;
     Ok(list(&found, terminal_width()))
 }
 
@@ -246,23 +240,23 @@ pub(crate) fn classify(
         let rel = path.strip_prefix(dir).ok()?.with_extension("");
         Some(rel.display().to_string())
     };
-    if stem.ends_with("+ledger") {
-        return (Type::Ledger, stem.to_string());
-    }
-    if path == root.join("TOP.md") {
-        return (Type::Top, stem.to_string());
-    }
-    let (dated, named): (Vec<&Kind>, Vec<_>) =
-        kind::all().iter().partition(|k| k.naming == Naming::Dated);
-    for kind in dated {
-        if path.starts_with(root.join(kind.subdir)) {
-            let note = Type::Note(kind);
-            let shot = fold::shot_name(stem).and(note.shot());
-            return (shot.unwrap_or(note), stem.to_string());
-        }
+    let kinds = kind::all();
+    let is_it = |k: &&Kind| match k.naming {
+        Naming::One(file) => path == root.join(file),
+        _ => false,
+    };
+    let holds = |k: &&Kind| {
+        matches!(k.naming, Naming::Dated | Naming::Own)
+            && path.starts_with(root.join(k.subdir))
+    };
+    let found = kinds.iter().find(is_it);
+    if let Some(kind) = found.or_else(|| kinds.iter().find(holds)) {
+        let note = Type::Note(kind);
+        let shot = shot::file_name(stem).and(note.shot());
+        return (shot.unwrap_or(note), stem.to_string());
     }
     // The notes dir comes after the others: it may be one they are in.
-    let named = named.into_iter().filter(|kind| **kind != NOTE);
+    let named = kinds.iter().filter(|k| k.has_dir() && **k != NOTE);
     let own = named.map(|kind| (root.join(kind.subdir), Type::Note(kind)));
     let rest = [
         (triage.to_path_buf(), Type::Note(&NOTE)),
@@ -407,7 +401,8 @@ mod tests {
             (format!("{day}/2026-12-23.md"), "dl", "2026-12-23"),
             (format!("{day}/2026-12-23+x.md"), "dl", "2026-12-23+x"),
             (format!("{day}/2026-12-23T11.42.md"), "ds", "2026-12-23T11.42"),
-            (format!("{day}/2026-12-23+ledger.md"), "lr", "2026-12-23+ledger"),
+            (format!("{day}/2026-12-23T11.42+x.md"), "ds",
+             "2026-12-23T11.42+x"),
             (format!("{week}/2026-W52.md"), "wk", "2026-W52"),
             (format!("{week}/2026-12-22T17.05.md"), "ws", "2026-12-22T17.05"),
             ("notes/management/todo/t.md".into(), "td", "t"),

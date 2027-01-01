@@ -13,6 +13,15 @@ pub fn dir() -> Result<PathBuf, String> {
     Ok(rc::home()?.join(".plugins"))
 }
 
+/// What plc keeps of the kinds of note that plugins declare, a file for each
+/// plugin. All in it is plc's: a file of the user's is never here.
+pub fn kept_dir() -> Result<PathBuf, String> {
+    Ok(dir()?.join(KEPT))
+}
+
+/// The name of [`kept_dir`] in [`dir`].
+pub const KEPT: &str = ".kept";
+
 /// The kind a file is of, by its name: `recipe` for `recipe.kind`.
 pub fn kind_name(file: &Path) -> Option<&str> {
     if file.extension()? != KIND {

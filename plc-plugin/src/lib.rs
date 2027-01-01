@@ -22,7 +22,7 @@ use std::path::{absolute, Path, PathBuf};
 use std::process::ExitCode;
 use std::time::SystemTime;
 
-use plc_core::kind::{MURMUR, NOTE};
+use plc_core::kind::{self, MURMUR, NOTE};
 use plc_core::note::NoteOpts;
 use plc_core::rc::{self, Rc};
 use plc_core::vault::Palace;
@@ -36,7 +36,7 @@ pub use plc_core::wrap;
 /// The version of what plc and its plugins share. Raise it when the format
 /// of a note, or anything here, changes so that an older plugin would be
 /// wrong: plc then has each one rebuilt.
-pub const API: u32 = 1;
+pub const API: u32 = 2;
 
 /// The variable plc passes a plugin its own [`API`] in.
 pub const API_ENV: &str = "PLC_PLUGIN_API";
@@ -49,6 +49,12 @@ pub const PREFIX: &str = "plc-";
 /// and so writes nothing.
 pub fn doctor_api() -> String {
     format!("{API}+doctor")
+}
+
+/// What plc passes in [`API_ENV`] to have a plugin declare its kind of note,
+/// if it has one (see [`Plugin::kind`]), on stdout.
+pub fn kind_api() -> String {
+    format!("{API}+kind")
 }
 
 /// Run the plugin `name`, which has no checks, as [`Plugin::run`] does.
@@ -65,12 +71,13 @@ type Doctor = Box<dyn FnOnce(&Context, bool) -> Result<String, String>>;
 pub struct Plugin {
     context: Context,
     doctor: Option<Doctor>,
+    kind: String,
 }
 
 impl Plugin {
     pub fn new(name: &str) -> Plugin {
         let context = Context { name: name.to_string() };
-        Plugin { context, doctor: None }
+        Plugin { context, doctor: None, kind: String::new() }
     }
 
     /// Have `plc doctor` print the section `f` returns, nothing when it is
@@ -84,19 +91,28 @@ impl Plugin {
         self
     }
 
+    /// Have plc know the notes the plugin makes in `dir`, under the vault:
+    /// `plc recent` shows them as `code`, and `plc stat` leaves them out.
+    pub fn kind(mut self, dir: &str, code: &str) -> Plugin {
+        self.kind = format!("names = own\ndir = {dir}\ncode = {code}");
+        self
+    }
+
     /// Print what `f` returns on stdout, or its error, led by the plugin's
     /// name, on stderr with exit code 1. `f` is not run when plc speaks
-    /// another [`API`], or asks for the plugin's checks.
+    /// another [`API`], or asks for the plugin's checks or its kind.
     pub fn run<F>(self, f: F) -> ExitCode
     where
         F: FnOnce(&Context) -> Result<String, String>,
     {
-        let Plugin { context, doctor } = self;
+        let Plugin { context, doctor, kind } = self;
         let theirs = env::var_os(API_ENV);
         let theirs = theirs.as_ref().map(|v| v.to_string_lossy());
         let result = if theirs.as_deref() == Some(&doctor_api()) {
             let fix = env::args_os().skip(1).any(|arg| arg == "--fix");
             doctor.map_or(Ok(String::new()), |f| f(&context, fix))
+        } else if theirs.as_deref() == Some(&kind_api()) {
+            Ok(kind)
         } else {
             check(theirs.as_deref()).and_then(|()| f(&context))
         };
@@ -180,13 +196,17 @@ impl Context {
     /// Open the note at `path` to change its text: one of the vault's.
     pub fn open(&self, path: &Path) -> Result<Open, String> {
         let shown = path.display();
-        let real = |p: &Path| {
-            fs::canonicalize(p).map_err(|e| format!("{}: {e}", p.display()))
-        };
         if !notes::is_note(&real(&self.vault()?)?, &real(path)?) {
             return Err(format!("{shown}: not a note of the vault"));
         }
         Open::read(&absolute(path).map_err(|e| format!("{shown}: {e}"))?)
+    }
+
+    /// Whether `note` is one that a plugin makes, such as a ledger: its lines
+    /// have a format of their own, which [`wrap`] does not know.
+    pub fn is_own(&self, note: &Open) -> Result<bool, String> {
+        let (root, path) = (real(&self.vault()?)?, real(note.path())?);
+        Ok(kind::is_own(kind::kinds(), &root, &path))
     }
 
     /// The note `plc note` finds by this name, an empty one too.
@@ -237,6 +257,10 @@ impl Context {
     pub fn state_dir(&self) -> Result<PathBuf, String> {
         Ok(Palace::resolve()?.state_dir()?.join(&self.name))
     }
+}
+
+fn real(path: &Path) -> Result<PathBuf, String> {
+    fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn holds(path: &Path) -> bool {
@@ -336,7 +360,7 @@ mod tests {
     fn only_the_same_api_runs() {
         assert_eq!(check(None), Ok(()));
         assert_eq!(check(Some(&API.to_string())), Ok(()));
-        for other in ["0", "2", "", "1+other"] {
+        for other in ["0", "1", "", "2+other"] {
             let err = check(Some(other)).unwrap_err();
             assert!(err.ends_with("rebuild it"), "{err}");
         }

@@ -1,0 +1,8 @@
+Create {file} {place}, or find it, and print its path.
+
+    > plc {k}
+
+FLAGS
+
+    -x, --postfix     Add +TEXT to the new note's file name: {stem}+TEXT.md.
+    -t, --tag         Add a @TAG line under the new note's stamp.

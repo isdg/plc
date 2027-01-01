@@ -8,19 +8,20 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, FixedOffset, Local, NaiveDate};
 
+use crate::kind::{is_own, Kind};
 use crate::{lone_link, unspaced};
 use crate::notes::{self, TIMESTAMP_FMT};
 
 /// The notes of the vault at `root` with their bytes by day, leaving out
-/// `+ledger` notes: their lines are transactions, which `plc ledger stat`
-/// counts. Text above a note's first stamp is dated by its file name, else
-/// its mtime.
-pub fn per_note(
-    root: &Path,
-) -> impl Iterator<Item = (PathBuf, Vec<(NaiveDate, u64)>)> {
-    let ledger =
-        |p: &Path| notes::stem(p).is_some_and(|s| s.ends_with("+ledger"));
-    notes::walk(root).filter(move |p| !ledger(p)).filter_map(|path| {
+/// those that, of these `kinds`, a program makes: their lines are its data,
+/// which it counts itself. Text above a note's first stamp is dated by its
+/// file name, else its mtime.
+pub fn per_note<'a>(
+    root: &'a Path,
+    kinds: &'a [Kind],
+) -> impl Iterator<Item = (PathBuf, Vec<(NaiveDate, u64)>)> + 'a {
+    let written = notes::walk(root).filter(|p| !is_own(kinds, root, p));
+    written.filter_map(|path| {
         let text = fs::read_to_string(&path).ok()?;
         let stem = notes::stem(&path).unwrap_or_default();
         let undated = notes::name_date(stem).or_else(|| modified(&path));
@@ -30,17 +31,21 @@ pub fn per_note(
 }
 
 /// Bytes written per day across the vault at `root` (see [`per_note`]).
-pub fn by_day(root: &Path) -> HashMap<NaiveDate, u64> {
+pub fn by_day(root: &Path, kinds: &[Kind]) -> HashMap<NaiveDate, u64> {
     let mut days = HashMap::new();
-    for (day, bytes) in per_note(root).flat_map(|(_, bytes)| bytes) {
+    for (day, bytes) in per_note(root, kinds).flat_map(|(_, bytes)| bytes) {
         *days.entry(day).or_default() += bytes;
     }
     days
 }
 
 /// The notes written on `day` with the bytes each, most first.
-pub fn on_day(root: &Path, day: NaiveDate) -> Vec<(PathBuf, u64)> {
-    let mut found: Vec<(PathBuf, u64)> = per_note(root)
+pub fn on_day(
+    root: &Path,
+    kinds: &[Kind],
+    day: NaiveDate,
+) -> Vec<(PathBuf, u64)> {
+    let mut found: Vec<(PathBuf, u64)> = per_note(root, kinds)
         .filter_map(|(path, bytes)| {
             let on = bytes.iter().filter(|(d, _)| *d == day);
             let total: u64 = on.map(|(_, b)| b).sum();
@@ -177,6 +182,8 @@ fn tokens(line: &str) -> Vec<(usize, &str)> {
 
 #[cfg(test)]
 mod tests {
+    use crate::kind::declared;
+
     use super::*;
 
     fn day(d: u32) -> NaiveDate {
@@ -267,21 +274,25 @@ mod tests {
         fs::write(root.join("w.md"), weekly).unwrap();
         fs::write(root.join(".plc/hidden.md"), "zzzz").unwrap();
         let spend = "$ 2026-11-11 12:00:00 +0100 * 4.50 coffee -a cash\n";
-        fs::write(daily.join("2026-11+ledger.md"), spend).unwrap();
+        fs::create_dir_all(root.join("notes/money")).unwrap();
+        fs::write(root.join("notes/money/2026-11.md"), spend.repeat(2)).unwrap();
+        let text = "names = own\ndir = notes/money\ncode = mo\n";
+        let kinds = [declared("money", text, &[]).unwrap()];
 
-        let days = by_day(&root);
+        let days = by_day(&root, &kinds);
         assert_eq!(days.get(&day(9)), Some(&1));
         assert_eq!(days.get(&day(10)), Some(&(3 + 2 + 2)));
         assert_eq!(days.len(), 2);
 
-        let on = on_day(&root, day(10));
+        let on = on_day(&root, &kinds, day(10));
         let want = [
             (daily.join("2026-11-10.md"), 3),
             (daily.join("2026-11-10T21.00.md"), 2),
             (root.join("w.md"), 2),
         ];
         assert_eq!(on, want);
-        assert!(on_day(&root, day(11)).is_empty());
+        assert!(on_day(&root, &kinds, day(11)).is_empty());
+        assert_eq!(on_day(&root, &[], day(11)).len(), 1);
         fs::remove_dir_all(&root).ok();
     }
 }

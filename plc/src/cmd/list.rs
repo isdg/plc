@@ -76,7 +76,7 @@ pub fn changed(
     by_change(of_kind(root, dir, kind))
 }
 
-/// Every note in `dir`, `+ledger` ones too, the last changed first.
+/// Every note in `dir`, the last changed first.
 pub fn within(dir: &Path) -> Result<Vec<PathBuf>, String> {
     // The walk leaves out what it can't read, `dir` itself too.
     match fs::read_dir(dir) {

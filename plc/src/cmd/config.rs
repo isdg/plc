@@ -34,7 +34,8 @@ impl ValueEnum for Key {
     fn value_variants<'a>() -> &'a [Key] {
         static KEYS: LazyLock<Vec<Key>> = LazyLock::new(|| {
             let own = [Key::Vault, Key::Cats];
-            own.into_iter().chain(kind::all().iter().map(Key::Kind)).collect()
+            let kinds = kind::all().iter().filter(|kind| kind.has_dir());
+            own.into_iter().chain(kinds.map(Key::Kind)).collect()
         });
         &KEYS
     }

@@ -220,7 +220,8 @@ fn edit(
 ) -> Result<String, String> {
     let mut input = Input::holding(note.text());
     let details = details::of(ctx, note.path());
-    let mut page = Edit { note, details, refused: None };
+    let wraps = !ctx.is_own(&note)?;
+    let mut page = Edit { note, details, wraps, refused: None };
     let done = typed(&mut bar, &mut input, &mut page).map_err(terminal)?;
     drop(bar);
     if done {

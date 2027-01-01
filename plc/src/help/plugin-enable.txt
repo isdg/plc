@@ -16,7 +16,8 @@ FLAGS
 A KIND OF NOTE
 
     names = index     How its notes are named: given, by you; week, one a
-                      week; index, recipe0, recipe1 and on.
+                      week; index, recipe0, recipe1 and on; one, the
+                      note at file = PATH; own, by another program.
     dir = notes/cook  Where they are, in the vault.
     code = re         Its type in plc recent: two letters or digits.
     tag = food        The @tag a new one starts with, by default its name.

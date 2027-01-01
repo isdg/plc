@@ -40,8 +40,6 @@ enum Cmd {
     Weekly(cmd::weekly::WeeklyArgs),
     /// Create a timestamped snapshot note in the daily dir (or a chosen path).
     Shot(cmd::shot::ShotArgs),
-    /// Create/resolve TOP.md at the vault root (the palace landing page).
-    Top(NoteArgs),
     /// Render the bytes written each day as a calendar heatmap + stats.
     Stat(cmd::stat::StatArgs),
     /// List the notes changed and the shots taken last.
@@ -81,7 +79,9 @@ fn parse() -> Cli {
         .collect();
     let names = plugins.iter().map(|(name, _)| clap::Command::new(name));
     let plc = Cli::command().subcommands(names);
-    let kinds = kind::enabled().iter().filter(|file| file.kind.is_ok());
+    let has = |k: &kind::Kind| k.naming != kind::Naming::Own;
+    let kinds = kind::enabled().iter();
+    let kinds = kinds.filter(|file| file.kind.as_ref().is_ok_and(has));
     let kinds = kinds.map(|f| (f.name.clone(), rc::tilde(&f.path)));
     let mut rows: Vec<_> = plugins.iter().cloned().chain(kinds).collect();
     rows.sort();
@@ -106,6 +106,7 @@ fn parse() -> Cli {
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = env::args_os().skip(1).collect();
+    cmd::plugin::learn();
     if let Some(e) = cmd::plugin::dispatch(&args) {
         return cli::finish(Err(format!("plc: {e}")));
     }
@@ -116,7 +117,6 @@ fn main() -> ExitCode {
     let flags = match &cli.cmd {
         Cmd::Daily(a) => Some(&a.note),
         Cmd::Weekly(a) => Some(&a.note),
-        Cmd::Top(n) => Some(n),
         Cmd::Shot(a) => Some(&a.note),
         Cmd::Kind(k) => Some(k.note()),
         _ => None,
@@ -135,7 +135,6 @@ fn main() -> ExitCode {
         Cmd::Daily(args) => with_palace(|p| cmd::daily::run(p, args, &opts)),
         Cmd::Weekly(args) => with_palace(|p| cmd::weekly::run(p, args, &opts)),
         Cmd::Shot(args) => cmd::shot::run(args, &opts),
-        Cmd::Top(_) => with_palace(|p| cmd::top::run(p, &opts)),
         Cmd::Stat(args) => with_palace(|p| cmd::stat::run(p, args)),
         Cmd::Recent(args) => with_palace(|p| cmd::recent::run(p, args)),
         Cmd::Kind(kind) => kind.run(&opts),

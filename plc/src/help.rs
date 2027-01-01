@@ -1,11 +1,13 @@
 //! The help pages of plc, in `help/`. The kinds of note share one for each
 //! way they are named.
 
+use std::path::Path;
 use std::sync::LazyLock;
 
 use clap::Command;
 use plc_cli::help::{self, Pages};
-use plc_core::kind::{Kind, Naming};
+use plc_core::kind::{Kind, Naming, NOTE};
+use plc_core::notes;
 
 use crate::cmd::kind;
 
@@ -23,7 +25,6 @@ const PAGES: &Pages = pages! {
     "plc weekly": "weekly",
     "plc shot": "shot",
     "plc note": "note",
-    "plc top": "top",
     "plc stat": "stat",
     "plc recent": "recent",
     "plc config": "config",
@@ -38,7 +39,10 @@ const PAGES: &Pages = pages! {
 pub fn pages() -> &'static Pages {
     static ALL: LazyLock<Vec<(&str, &str)>> = LazyLock::new(|| {
         let leak = |text: String| -> &'static str { text.leak() };
-        let kinds: Vec<&Kind> = kind::named().collect();
+        let has = |kind: &&Kind| {
+            kind.naming != Naming::Dated && **kind != NOTE
+        };
+        let kinds: Vec<&Kind> = kind::all().iter().filter(has).collect();
         let own = PAGES.iter().map(|(command, page)| {
             let rows = match *command {
                 "plc recent" => types(&kinds),
@@ -61,11 +65,25 @@ fn of_kind(kind: &Kind) -> Option<String> {
         Naming::Given => include_str!("help/given.txt"),
         Naming::Week => include_str!("help/week.txt"),
         Naming::Index => include_str!("help/index.txt"),
-        Naming::Dated => return None,
+        Naming::One(_) => include_str!("help/one.txt"),
+        Naming::Dated | Naming::Own => return None,
     };
+    let file = match kind.naming {
+        Naming::One(file) => file,
+        _ => "",
+    };
+    let place = match file.contains('/') {
+        true => "in the vault",
+        false => "at the vault's root",
+    };
+    let stem = notes::stem(Path::new(file)).unwrap_or_default();
     let title = format!("PLC {}", kind.name.to_uppercase());
     let rule = "=".repeat(title.len());
-    let lines = page.replace("{k}", kind.name);
+    let lines = page
+        .replace("{k}", kind.name)
+        .replace("{file}", file)
+        .replace("{place}", place)
+        .replace("{stem}", stem);
     let lines = lines.lines().map(|line| match line.split_once(" # ") {
         Some((command, what)) => {
             let below = format!("{:32}# ", "");
@@ -90,9 +108,16 @@ fn fitted(line: &str, below: &str) -> String {
     }
 }
 
-/// The types of `plc recent` that `kinds` are, three to a line.
+/// The types of `plc recent` that `kinds` are, three to a line but for one
+/// of a single note, named by its file.
 fn types(kinds: &[&Kind]) -> String {
-    let rows = kinds.chunks(3).map(|kinds| {
+    let (many, one): (Vec<&Kind>, Vec<&Kind>) =
+        kinds.iter().partition(|kind| kind.has_dir());
+    let ones = one.iter().map(|kind| match kind.naming {
+        Naming::One(file) => format!("    {:<17} {file}.\n", kind.code),
+        _ => String::new(),
+    });
+    let rows = many.chunks(3).map(|kinds| {
         let codes: Vec<_> = kinds.iter().map(|kind| kind.code).collect();
         let names: Vec<_> = kinds.iter().map(|kind| kind.name).collect();
         let names = match names.split_last() {
@@ -107,12 +132,13 @@ fn types(kinds: &[&Kind]) -> String {
         };
         format!("    {:<17} {article} {names} note.\n", codes.join("  "))
     });
-    rows.collect()
+    rows.chain(ones).collect()
 }
 
 /// The keys of `plc config` that `kinds` are.
 fn keys(kinds: &[&Kind]) -> String {
-    let rows = kinds.iter().map(|Kind { name, .. }| {
+    let many = kinds.iter().filter(|kind| kind.has_dir());
+    let rows = many.map(|Kind { name, .. }| {
         let (first, rest) = name.split_at(1);
         let first = first.to_uppercase();
         format!("    {name:<17} {first}{rest} notes.\n")

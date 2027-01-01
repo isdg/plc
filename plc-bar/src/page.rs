@@ -504,6 +504,8 @@ impl Page for Name<'_> {
 pub struct Edit {
     pub note: Open,
     pub details: Vec<String>,
+    /// Whether long lines are broken: not in a note of a plugin's own.
+    pub wraps: bool,
     /// Why the last save was refused, if it was.
     pub refused: Option<String>,
 }
@@ -535,9 +537,9 @@ impl Page for Edit {
         if text.trim().is_empty() {
             return Ok(false);
         }
-        let saved = match self.note.is_ledger() {
-            true => self.note.save(text),
-            false => self.note.save(&wrap::text(text)),
+        let saved = match self.wraps {
+            true => self.note.save(&wrap::text(text)),
+            false => self.note.save(text),
         };
         self.refused = saved.clone().err();
         saved.map(|()| true)

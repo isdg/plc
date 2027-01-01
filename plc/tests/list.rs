@@ -38,6 +38,7 @@ fn dated_notes_are_listed_by_their_date() {
     let old = [
         "2020/03/2020-03-05.md",
         "2020/03/2020-03-05+call.md",
+        "2020/03/2020-03-05+ledger.md",
         "2020/03/2020-03-04.md",
         "2019/12/2019-12-31.md",
     ];
@@ -45,7 +46,7 @@ fn dated_notes_are_listed_by_their_date() {
     for (ago, rel) in (1..).zip(old.iter().rev()) {
         note(&home, &format!("{DAILY}/{rel}"), ago);
     }
-    let not = ["2020-03-05T10.00", "2020-03-05+ledger", "ideas"];
+    let not = ["2020-03-05T10.00", "ideas"];
     for name in not {
         note(&home, &format!("{DAILY}/2020/03/{name}.md"), 0);
     }

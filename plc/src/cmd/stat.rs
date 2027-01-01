@@ -18,6 +18,7 @@ use plc_core::activity;
 use plc_core::calendar::{self, MonthStats, RangeStats, YearStats};
 use plc_core::when::{self, Scope, Span};
 
+use crate::cmd::kind;
 use crate::config::Palace;
 
 /// Bytes written per day.
@@ -88,7 +89,7 @@ pub fn run(palace: &Palace, args: StatArgs) -> Result<String, String> {
     if format == Format::List {
         return Err("plc stat: -f list shows a day: DD MM YY".to_string());
     }
-    let days = activity::by_day(root);
+    let days = activity::by_day(root, kind::all());
     let values = calendar::year_values(&days, year);
     let heat = bytes_heat(&values, args.color.cells());
     Ok(match (scope, format) {
@@ -133,7 +134,7 @@ fn days_tsv(days: &Days, first: NaiveDate, last: NaiveDate) -> String {
 
 /// `path<TAB>bytes` for each note written on `day`, most bytes first.
 fn day_tsv(root: &Path, day: NaiveDate) -> String {
-    let lines: Vec<String> = activity::on_day(root, day)
+    let lines: Vec<String> = activity::on_day(root, kind::all(), day)
         .iter()
         .map(|(path, bytes)| {
             let rel = path.strip_prefix(root).unwrap_or(path);
@@ -145,7 +146,7 @@ fn day_tsv(root: &Path, day: NaiveDate) -> String {
 
 /// The notes written on `day`, most bytes first, under their total.
 fn render_day(root: &Path, day: NaiveDate) -> String {
-    let notes = activity::on_day(root, day);
+    let notes = activity::on_day(root, kind::all(), day);
     let total: u64 = notes.iter().map(|(_, bytes)| bytes).sum();
     let date = day.format("%a %Y-%m-%d");
     let size = calendar::fmt_bytes(total);
@@ -247,7 +248,7 @@ fn render_range(
     if format == Format::List {
         return Err("plc stat: -f list shows a day: DD MM YY".to_string());
     }
-    let days = activity::by_day(root);
+    let days = activity::by_day(root, kind::all());
     if format == Format::Tsv {
         return Ok(days_tsv(&days, first, last));
     }

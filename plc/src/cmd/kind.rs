@@ -1,5 +1,6 @@
 //! `plc <kind>` — a command for each kind of note but the dated ones, `plc
-//! daily` and `plc weekly`, whose commands read dates.
+//! daily` and `plc weekly`, whose commands read dates, and those a program
+//! makes, which has its own.
 
 use clap::error::ErrorKind;
 use clap::{ArgMatches, Args, Command, Error, FromArgMatches, Subcommand};
@@ -7,7 +8,8 @@ use plc_core::kind::{self, Kind, Naming, NOTE};
 
 use crate::cmd::made::{self, IndexArgs, MadeArgs};
 use crate::cmd::named::{self, NamedArgs};
-use crate::note::{NoteArgs, NoteOpts};
+use crate::config::Palace;
+use crate::note::{self, NoteArgs, NoteOpts};
 
 pub struct KindCmd {
     kind: &'static Kind,
@@ -18,6 +20,7 @@ enum KindArgs {
     Given(NamedArgs),
     Week(MadeArgs),
     Index(IndexArgs),
+    One(&'static str, NoteArgs),
 }
 
 impl KindCmd {
@@ -26,6 +29,7 @@ impl KindCmd {
             KindArgs::Given(args) => &args.note,
             KindArgs::Week(args) => &args.note,
             KindArgs::Index(args) => &args.made.note,
+            KindArgs::One(_, args) => args,
         }
     }
 
@@ -36,8 +40,20 @@ impl KindCmd {
             KindArgs::Index(args) => {
                 made::run(self.kind, args.made, args.follow, opts)
             }
+            KindArgs::One(file, _) => one(self.kind, file, opts),
         }
     }
+}
+
+/// Create/resolve the one note of `kind`, at `file` in the vault, and print
+/// its path.
+fn one(kind: &Kind, file: &str, opts: &NoteOpts) -> Result<String, String> {
+    let palace = Palace::resolve()?;
+    let (dir, name) = file.rsplit_once('/').unwrap_or(("", file));
+    let (root, sign) = (palace.root(), note::SIGNATURE);
+    note::ensure_note(root, dir, name, kind.tag, None, sign, opts)
+        .map(|p| p.display().to_string())
+        .map_err(|e| format!("{}: {e}", kind.name))
 }
 
 /// Every kind: in unit tests those in plc alone, whatever is enabled.
@@ -50,12 +66,8 @@ pub fn all() -> &'static [Kind] {
 
 /// The kinds with a command here.
 fn kinds() -> impl Iterator<Item = &'static Kind> {
-    all().iter().filter(|kind| kind.naming != Naming::Dated)
-}
-
-/// Those but [`NOTE`].
-pub fn named() -> impl Iterator<Item = &'static Kind> {
-    kinds().filter(|kind| **kind != NOTE)
+    let others = [Naming::Dated, Naming::Own];
+    all().iter().filter(move |kind| !others.contains(&kind.naming))
 }
 
 fn command(kind: &'static Kind) -> Command {
@@ -65,7 +77,8 @@ fn command(kind: &'static Kind) -> Command {
         Naming::Given => NamedArgs::augment_args(command),
         Naming::Week => MadeArgs::augment_args(command),
         Naming::Index => IndexArgs::augment_args(command),
-        Naming::Dated => command,
+        Naming::One(_) => NoteArgs::augment_args(command),
+        Naming::Dated | Naming::Own => command,
     };
     if *kind != NOTE {
         return command;
@@ -103,7 +116,10 @@ impl FromArgMatches for KindCmd {
             Naming::Index => {
                 KindArgs::Index(IndexArgs::from_arg_matches(matches)?)
             }
-            Naming::Dated => return Err(unknown()),
+            Naming::One(file) => {
+                KindArgs::One(file, NoteArgs::from_arg_matches(matches)?)
+            }
+            Naming::Dated | Naming::Own => return Err(unknown()),
         };
         Ok(KindCmd { kind, args })
     }

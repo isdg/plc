@@ -31,6 +31,8 @@ pub struct Kind {
     pub tag: &'static str,
     /// What `plc recent` shows one as.
     pub code: &'static str,
+    /// What it shows a shot into one as, if they take shots.
+    pub shots: Option<&'static str>,
     pub naming: Naming,
 }
 
@@ -45,6 +47,11 @@ pub enum Naming {
     Index,
     /// By the day or week they are for: see [`dated`].
     Dated,
+    /// Not at all: there is one, at this path in the vault.
+    One(&'static str),
+    /// By the program that makes them, so plc has no command for them. What
+    /// they say is the program's too: no prose to count or to wrap.
+    Own,
 }
 
 pub const NOTE: Kind = Kind {
@@ -53,6 +60,7 @@ pub const NOTE: Kind = Kind {
     subdir: NOTES,
     tag: "triage",
     code: "nt",
+    shots: None,
     naming: Naming::Given,
 };
 
@@ -62,6 +70,7 @@ pub const MURMUR: Kind = Kind {
     subdir: "notes/me/writing/murmur",
     tag: "murmur",
     code: "mm",
+    shots: None,
     naming: Naming::Given,
 };
 
@@ -71,6 +80,7 @@ pub const TODO: Kind = Kind {
     subdir: "notes/management/todo",
     tag: "todo",
     code: "td",
+    shots: None,
     naming: Naming::Week,
 };
 
@@ -80,7 +90,18 @@ pub const ISG: Kind = Kind {
     subdir: "notes/me/writing/isg",
     tag: "isg",
     code: "ig",
+    shots: None,
     naming: Naming::Index,
+};
+
+pub const TOP: Kind = Kind {
+    name: "top",
+    aliases: &[],
+    subdir: "",
+    tag: "top",
+    code: "pt",
+    shots: None,
+    naming: Naming::One("TOP.md"),
 };
 
 pub const DAILY: Kind = Kind {
@@ -89,6 +110,7 @@ pub const DAILY: Kind = Kind {
     subdir: dated::DAILY,
     tag: "daily",
     code: "dl",
+    shots: Some("ds"),
     naming: Naming::Dated,
 };
 
@@ -98,21 +120,19 @@ pub const WEEKLY: Kind = Kind {
     subdir: dated::WEEKLY,
     tag: "weekly",
     code: "wk",
+    shots: Some("ws"),
     naming: Naming::Dated,
 };
 
 /// The kinds in plc itself.
-pub static BUILT_IN: &[Kind] = &[DAILY, WEEKLY, TODO, MURMUR, ISG, NOTE];
+pub static BUILT_IN: &[Kind] = &[DAILY, WEEKLY, TODO, MURMUR, ISG, TOP, NOTE];
 
 /// The names in use that are no kind's: plc's commands, the keys of `plc
 /// config`, and what else has a `last-<name>` file beside those of kinds.
 pub const RESERVED: &[&str] = &[
-    "shot", "top", "stat", "recent", "doctor", "config", "init", "plugin",
-    "help", "vault", "cats", "notes", "weekly-shot", "transactions",
+    "shot", "stat", "recent", "doctor", "config", "init", "plugin", "help",
+    "vault", "cats", "notes", "weekly-shot", "transactions",
 ];
-
-/// The codes `plc recent` shows what is no kind of note as.
-pub const OTHER_CODES: &[&str] = &["ds", "ws", "pt", "lr"];
 
 /// Every kind: those in plc, then the enabled ones that can be used.
 pub fn kinds() -> &'static [Kind] {
@@ -137,6 +157,9 @@ pub fn enabled() -> &'static [KindFile] {
 pub struct KindFile {
     pub name: String,
     pub path: PathBuf,
+    /// Whether a plugin declared it, not a file the user enabled: plc keeps
+    /// what it said.
+    pub is_kept: bool,
     /// The kind it declares, or why plc can't use it.
     pub kind: Result<Kind, String>,
     /// How it clashes with another enabled one, if it does. Both are used:
@@ -160,8 +183,18 @@ impl KindFile {
             check(&kind, others).map(|()| kind)
         });
         let (name, clash) = (name.to_string(), None);
-        KindFile { name, path, kind, clash, unknown }
+        KindFile { name, path, is_kept: false, kind, clash, unknown }
     }
+}
+
+/// The kind `name` that `text` declares, to be used beside `others`.
+pub fn declared(
+    name: &str,
+    text: &str,
+    others: &[Kind],
+) -> Result<Kind, String> {
+    let kind = parse(leak(name), leak(text), &mut Vec::new())?;
+    check(&kind, others).map(|()| kind)
 }
 
 /// A kind lasts as long as the process: each file is read once.
@@ -169,19 +202,22 @@ fn leak(text: &str) -> &'static str {
     Box::leak(text.into())
 }
 
-/// The kind files linked in `dir`, by name.
+/// The kind files linked in `dir`, by name, then those kept there of plugins.
+/// The user's comes before a plugin's of the same name.
 fn load(dir: &Path) -> Vec<KindFile> {
-    let entries = fs::read_dir(dir).into_iter().flatten().flatten();
-    let mut links: Vec<PathBuf> = entries.map(|e| e.path()).collect();
-    links.sort();
-    let mut files = Vec::new();
-    for link in links {
+    let mut files: Vec<KindFile> = Vec::new();
+    for link in listed(dir) {
         let Some(name) = plugins::kind_name(&link) else { continue };
-        let path = match fs::read_link(&link) {
-            Ok(path) => dir.join(path),
-            Err(_) => link.clone(),
-        };
+        let leads_to = fs::read_link(&link).map(|path| dir.join(path));
+        let path = leads_to.unwrap_or(link.clone());
         files.push(KindFile::read(name, path, BUILT_IN));
+    }
+    for path in listed(&dir.join(plugins::KEPT)) {
+        let Some(name) = plugins::kind_name(&path) else { continue };
+        if declares(&path) && files.iter().all(|file| file.name != name) {
+            let file = KindFile::read(name, path.clone(), BUILT_IN);
+            files.push(KindFile { is_kept: true, ..file });
+        }
     }
     let kinds: Vec<Kind> =
         files.iter().filter_map(|file| file.kind.clone().ok()).collect();
@@ -194,16 +230,33 @@ fn load(dir: &Path) -> Vec<KindFile> {
     files
 }
 
+/// What is in `dir`, by name.
+fn listed(dir: &Path) -> Vec<PathBuf> {
+    let entries = fs::read_dir(dir).into_iter().flatten().flatten();
+    let mut paths: Vec<PathBuf> = entries.map(|e| e.path()).collect();
+    paths.sort();
+    paths
+}
+
+/// Whether the file plc keeps for a plugin at `path` has a kind of note:
+/// there is one too for a plugin that has none, to know that it was asked.
+fn declares(path: &Path) -> bool {
+    let text = fs::read_to_string(path).unwrap_or_default();
+    let mut entries = rc::entries(&text);
+    entries.next().is_some()
+}
+
 fn parse(
     name: &'static str,
     text: &'static str,
     unknown: &mut Vec<&'static str>,
 ) -> Result<Kind, String> {
-    let (mut names, mut dir, mut code, mut tag) = (None, None, None, None);
+    let [mut names, mut dir, mut file, mut code, mut tag] = [None; 5];
     for (key, value) in rc::entries(text) {
         let slot = match key {
             "names" => &mut names,
             "dir" => &mut dir,
+            "file" => &mut file,
             "code" => &mut code,
             "tag" => &mut tag,
             _ => {
@@ -216,21 +269,30 @@ fn parse(
     let set = |key: &str, value: Option<&'static str>| {
         value.ok_or_else(|| format!("{key} is not set"))
     };
+    let naming = match set("names", names)? {
+        "given" => Naming::Given,
+        "week" => Naming::Week,
+        "index" => Naming::Index,
+        "one" => Naming::One(set("file", file)?),
+        "own" => Naming::Own,
+        other => {
+            let what = "is not given, week, index, one or own";
+            return Err(format!("names: `{other}` {what}"));
+        }
+    };
+    let is_one = matches!(naming, Naming::One(_));
+    if is_one && dir.is_some() || !is_one && file.is_some() {
+        return Err("names = one goes with file, the others with dir".into());
+    }
+    let subdir = if is_one { "" } else { set("dir", dir)? };
     Ok(Kind {
         name,
         aliases: &[],
-        subdir: set("dir", dir)?.trim_end_matches('/'),
+        subdir: subdir.trim_end_matches('/'),
         tag: tag.unwrap_or(name),
         code: set("code", code)?,
-        naming: match set("names", names)? {
-            "given" => Naming::Given,
-            "week" => Naming::Week,
-            "index" => Naming::Index,
-            other => {
-                let what = "is not given, week or index";
-                return Err(format!("names: `{other}` {what}"));
-            }
-        },
+        shots: None,
+        naming,
     })
 }
 
@@ -254,14 +316,28 @@ fn check(kind: &Kind, others: &[Kind]) -> Result<(), String> {
         let what = "is not two lowercase letters or digits";
         return Err(format!("code: `{code}` {what}"));
     }
-    if OTHER_CODES.contains(&code) {
-        return Err(format!("code: `{code}` is taken"));
-    }
-    if let Some(other) = others.iter().find(|k| k.code == code) {
+    let has = |k: &&Kind| k.code == code || k.shots == Some(code);
+    if let Some(other) = others.iter().find(has) {
         return Err(format!("code: `{code}` is that of {}", other.name));
     }
     if !note::is_tag(tag) {
         return Err(format!("tag: `{tag}` must not contain brackets"));
+    }
+    if let Naming::One(file) = naming {
+        if !is_inside(file) || !file.ends_with(".md") {
+            return Err(format!("file: `{file}` is not a note in the vault"));
+        }
+        let is_same = |k: &&Kind| {
+            let theirs = match k.naming {
+                Naming::One(theirs) => theirs,
+                _ => return false,
+            };
+            fold_name(theirs) == fold_name(file)
+        };
+        return match others.iter().find(is_same) {
+            Some(k) => Err(format!("file: `{file}` is that of {}", k.name)),
+            None => Ok(()),
+        };
     }
     if !is_inside(subdir) {
         return Err(format!("dir: `{subdir}` is not a dir in the vault"));
@@ -290,6 +366,9 @@ fn is_inside(subdir: &str) -> bool {
 /// too, which some file systems ignore. The dir of [`NOTE`] may hold that of
 /// another: see `plc recent`.
 fn meets(kind: &Kind, other: &Kind) -> bool {
+    if !other.has_dir() {
+        return false;
+    }
     let [ours, theirs] =
         [kind, other].map(|k| PathBuf::from(fold_name(k.subdir)));
     (theirs.starts_with(&ours) && *kind != NOTE)
@@ -297,7 +376,19 @@ fn meets(kind: &Kind, other: &Kind) -> bool {
         || ours == theirs
 }
 
+/// Whether the note at `path` of the vault at `root` is one that a program
+/// makes: see [`Naming::Own`].
+pub fn is_own(kinds: &[Kind], root: &Path, path: &Path) -> bool {
+    let mut own = kinds.iter().filter(|kind| kind.naming == Naming::Own);
+    own.any(|kind| path.starts_with(root.join(kind.subdir)))
+}
+
 impl Kind {
+    /// Whether its notes are in a dir of theirs.
+    pub fn has_dir(&self) -> bool {
+        !matches!(self.naming, Naming::One(_))
+    }
+
     /// Where its notes are: for [`NOTE`] the notes dir of `.plcrc`, which
     /// may be outside any vault, so `root` is resolved only when needed.
     pub fn dir<F>(&self, root: F) -> Result<PathBuf, String>
@@ -363,6 +454,7 @@ mod tests {
             subdir: "notes/cooking",
             tag: "recipe",
             code: "re",
+            shots: None,
             naming: Naming::Index,
         };
         assert_eq!(read("recipe", RECIPE).kind, Ok(recipe));
@@ -371,6 +463,13 @@ mod tests {
         let food = Kind { tag: "food", naming: Naming::Given, ..recipe };
         assert_eq!(file.kind, Ok(food));
         assert_eq!(file.unknown, ["x"]);
+        let text = "names = one\nfile = notes/a.md\ncode = re\n";
+        let naming = Naming::One("notes/a.md");
+        let one = Kind { subdir: "", naming, ..recipe };
+        assert_eq!(read("recipe", text).kind, Ok(one));
+        let own = Kind { naming: Naming::Own, ..recipe };
+        let text = format!("{RECIPE}names = own\n");
+        assert_eq!(declared("recipe", &text, BUILT_IN), Ok(own));
     }
 
     #[test]
@@ -397,7 +496,7 @@ mod tests {
             let text = format!("{RECIPE}{key} = {value}\n");
             read("recipe", &text).kind.map(drop)
         };
-        for code in ["r", "rec", "RE", "r-", "é", "td", "ds", "lr"] {
+        for code in ["r", "rec", "RE", "r-", "é", "td", "ds", "pt"] {
             assert!(with("code", code).is_err(), "{code}");
         }
         for dir in [
@@ -412,6 +511,21 @@ mod tests {
         for dir in ["a", "notes/triage/a", "notes/management/todos"] {
             assert_eq!(with("dir", dir), Ok(()), "{dir}");
         }
+        let both = "names = one goes with file";
+        assert!(with("file", "a.md").unwrap_err().starts_with(both));
+        assert!(with("names", "one").unwrap_err() == "file is not set");
+        for (file, want) in [
+            ("../a.md", "file: `../a.md` is not a note in the vault"),
+            ("a", "file: `a` is not a note in the vault"),
+            ("top.md", "file: `top.md` is that of top"),
+            ("notes/management/daily/a.md", ""),
+        ] {
+            let text = format!("names = one\nfile = {file}\ncode = re\n");
+            let err = read("recipe", &text).kind.err().unwrap_or_default();
+            assert_eq!(err, want);
+        }
+        let text = "names = one\nfile = a.md\ncode = re\ndir = a";
+        assert!(read("recipe", text).kind.unwrap_err().starts_with(both));
         assert!(with("tag", "[a]").unwrap_err().starts_with("tag: "));
         let digit = with("names", "given").and(
             read("mp3", &format!("{RECIPE}names = given")).kind.map(drop),

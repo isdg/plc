@@ -33,6 +33,7 @@ const PAGES: &Pages = &[
 
 fn main() -> ExitCode {
     let ledger = Plugin::new("ledger")
+        .kind(place::LEDGER, "lr")
         .doctor(|_, fix| commands::doctor(&Palace::resolve()?, fix));
     ledger.run(|_| {
         let matches =

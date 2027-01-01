@@ -8,6 +8,7 @@ use std::io::Write as _;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use common::{display, fail, ok, stderr, stdout, Home};
 
@@ -42,11 +43,11 @@ fn an_enabled_plugin_gets_the_arguments_as_they_are() {
 
     let args = ["echo", "a b", "--help", "--", "-x", ""];
     let out = ok(&mut plc(&home, &args));
-    assert_eq!(out, "api 1\n<a b>\n<--help>\n<-->\n<-x>\n<>");
+    assert_eq!(out, "api 2\n<a b>\n<--help>\n<-->\n<-x>\n<>");
     let out = ok(&mut plc(&home, &["help", "echo"]));
-    assert_eq!(out, "api 1\n<--help>");
+    assert_eq!(out, "api 2\n<--help>");
     let out = ok(&mut plc(&home, &["help", "echo", "a", "b"]));
-    assert_eq!(out, "api 1\n<a>\n<b>\n<--help>");
+    assert_eq!(out, "api 2\n<a>\n<b>\n<--help>");
 }
 
 #[test]
@@ -57,7 +58,7 @@ fn a_plugin_can_have_another_name() {
     let short = ["plugin", "enable", "echo", "--as", "e"];
     assert_eq!(ok(&mut plc(&home, &short)), "Enabled e: ~/bin/plc-echo");
     for name in ["echo", "e"] {
-        assert_eq!(ok(&mut plc(&home, &[name, "a"])), "api 1\n<a>");
+        assert_eq!(ok(&mut plc(&home, &[name, "a"])), "api 2\n<a>");
     }
     for (name, want) in [("no", "a plc command already"), ("E", "lowercase")] {
         let args = ["plugin", "enable", "echo", "--as", name];
@@ -65,7 +66,7 @@ fn a_plugin_can_have_another_name() {
         assert!(err.contains(want), "{err}");
     }
     ok(&mut plc(&home, &["plugin", "disable", "e"]));
-    assert_eq!(ok(&mut plc(&home, &["echo"])), "api 1");
+    assert_eq!(ok(&mut plc(&home, &["echo"])), "api 2");
 }
 
 #[test]
@@ -80,7 +81,7 @@ fn a_plugin_has_plcs_stdin_and_exit_code() {
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped());
     let mut child = cmd.spawn().unwrap();
     child.stdin.take().unwrap().write_all(b"hi\n").unwrap();
-    assert_eq!(stdout(&child.wait_with_output().unwrap()), "api 1\nhi");
+    assert_eq!(stdout(&child.wait_with_output().unwrap()), "api 2\nhi");
 
     let out = plc(&home, &["three"]).output().unwrap();
     assert_eq!((out.status.code(), stderr(&out)), (Some(3), "no".into()));
@@ -131,8 +132,9 @@ fn a_path_enables_a_plugin_too() {
     let mut cmd = plc(&home, &["plugin", "enable", "./plc-echo"]);
     cmd.current_dir(there.parent().unwrap());
     ok(&mut cmd);
-    assert_eq!(ok(&mut plc(&home, &["echo"])), "api 1");
+    assert_eq!(ok(&mut plc(&home, &["echo"])), "api 2");
     let links = fs::read_dir(home.path(".plc/.plugins")).unwrap();
+    let links = links.filter(|e| e.as_ref().unwrap().path().is_symlink());
     assert_eq!(links.count(), 1);
 }
 
@@ -241,10 +243,242 @@ fn doctor_asks_each_plugin_once() {
         ok(&mut plc(&home, &["plugin", "enable", "echo", "--as", name]));
     }
     let doctor = ok(&mut plc(&home, &["doctor"]));
-    let want = "api 1+doctor\n\n  ! plugin old: rebuild";
+    let want = "api 2+doctor\n\n  ! plugin old: rebuild";
     assert!(doctor.ends_with(want), "{doctor}");
     assert_eq!(doctor.matches("api").count(), 1, "{doctor}");
     assert!(!doctor.contains("no plugin echo"), "{doctor}");
     let fixed = ok(&mut plc(&home, &["doctor", "--fix"]));
-    assert!(fixed.contains("api 1+doctor\n<--fix>\n"), "{fixed}");
+    assert!(fixed.contains("api 2+doctor\n<--fix>\n"), "{fixed}");
+}
+
+/// Makes notes of its own, and says so.
+const MONEY: &str = "#!/bin/sh\n\
+    case \"$PLC_PLUGIN_API\" in\n\
+    *+kind) printf 'names = own\\ndir = notes/money\\ncode = mo\\n' ;;\n\
+    *+doctor) ;;\n\
+    *) echo ran ;;\n\
+    esac\n";
+
+/// A home with the plugin `money` enabled, and a note it made.
+fn with_money(tag: &str) -> Home {
+    let home = Home::new(tag);
+    home.vault("palace");
+    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    script(&home, "bin/plc-money", MONEY);
+    ok(&mut plc(&home, &["plugin", "enable", "money"]));
+    let note = "palace/notes/money/2026/2026-07-19+money.md";
+    home.write(note, "isg 2026-07-19 09:00:00 +0200\n\n$ 5\n$ 6\n");
+    home
+}
+
+#[test]
+fn a_plugin_can_have_a_kind_of_note() {
+    let home = with_money("plugin-kind");
+    let run = |args: &[&str]| ok(&mut plc(&home, args));
+    assert_eq!(run(&["money"]), "ran");
+    let list = run(&["plugin"]);
+    assert_eq!(list, "  money  enabled    ~/bin/plc-money");
+
+    let recent = run(&["recent", "-k", "mo"]);
+    assert!(recent.ends_with("  mo  2026-07-19+money"), "{recent}");
+    let types = run(&["recent", "-h"]);
+    assert!(types.contains("    mo                A money note."), "{types}");
+    let dir = display(&home.path("palace/notes/money"));
+    assert_eq!(run(&["config", "money"]), dir);
+    let stat = run(&["stat", "19", "07", "26"]);
+    assert!(!stat.contains("money"), "{stat}");
+    fs::remove_dir_all(&dir).unwrap();
+    run(&["init"]);
+    assert!(home.path("palace/notes/money").is_dir());
+}
+
+#[test]
+fn the_kind_of_a_plugin_outlives_it() {
+    let home = with_money("plugin-kind-off");
+    ok(&mut plc(&home, &["plugin", "enable", "money", "--as", "m"]));
+    let kept = fs::read_dir(home.path(".plc/.plugins/.kept")).unwrap();
+    assert_eq!(kept.count(), 1);
+    for name in ["money", "m"] {
+        ok(&mut plc(&home, &["plugin", "disable", name]));
+    }
+    let recent = ok(&mut plc(&home, &["recent"]));
+    assert!(recent.contains("  mo  "), "{recent}");
+    let out = plc(&home, &["money"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let list = ok(&mut plc(&home, &["plugin"]));
+    assert_eq!(list, "  money  available  ~/bin/plc-money");
+    let disable = ["plugin", "disable", "money"];
+    let out = ok(&mut plc(&home, &disable));
+    assert_eq!(out, "Forgot money: its notes are any others");
+    let recent = ok(&mut plc(&home, &["recent"]));
+    assert!(recent.contains("  --  money/2026/"), "{recent}");
+    let err = fail(&mut plc(&home, &disable));
+    assert_eq!(err, "plugin: money is not enabled");
+}
+
+#[test]
+fn a_kind_of_the_users_takes_the_place_of_one_kept() {
+    let home = with_money("plugin-kind-own");
+    let kind = "names = given\ndir = notes/money\ncode = mo\n";
+    let kind = display(&home.write("kinds/money.kind", kind));
+    let enable = ["plugin", "enable", kind.as_str()];
+    let err = fail(&mut plc(&home, &enable));
+    assert_eq!(err, "plugin: money is a plugin already");
+    ok(&mut plc(&home, &["plugin", "disable", "money"]));
+    ok(&mut plc(&home, &enable));
+    let made = ok(&mut plc(&home, &["money", "rent"]));
+    assert!(made.ends_with("/notes/money/rent.md"), "{made}");
+}
+
+#[test]
+fn a_new_build_of_a_plugin_is_asked_again() {
+    let home = Home::new("plugin-kind-build");
+    home.vault("palace");
+    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    home.write("palace/notes/money/a.md", "isg 1\n");
+    // As enabled before plugins had kinds.
+    let log = home.path("log");
+    let counted = |text: &str| {
+        let logs = format!("#!/bin/sh\\necho x >> '{}'\\n", log.display());
+        text.replacen("#!/bin/sh\n", &logs.replace("\\n", "\n"), 1)
+    };
+    let asked = || fs::read_to_string(&log).unwrap_or_default().len() / 2;
+    script(&home, "bin/plc-money", "#!/bin/sh\n");
+    ok(&mut plc(&home, &["plugin", "enable", "money"]));
+    let recent = || ok(&mut plc(&home, &["recent"]));
+    assert!(recent().contains("  --  money/a"));
+
+    script(&home, "bin/plc-money", &counted(MONEY));
+    for _ in 0..3 {
+        assert!(recent().contains("  mo  a"));
+        assert_eq!(asked(), 1);
+    }
+    let moved = MONEY.replace("code = mo", "code = my");
+    script(&home, "bin/plc-money", &counted(&moved));
+    assert!(recent().contains("  my  a"));
+    // One that can't answer, as built for another plc, takes nothing away.
+    script(&home, "bin/plc-money", "#!/bin/sh\n# PLC_PLUGIN_API\nexit 1\n");
+    assert!(recent().contains("  my  a"));
+    // One that has none any more does.
+    script(&home, "bin/plc-money", "#!/bin/sh\n# PLC_PLUGIN_API\n");
+    assert!(recent().contains("  --  money/a"));
+}
+
+#[test]
+fn a_program_that_knows_no_plc_is_not_run_to_be_asked() {
+    let home = Home::new("plugin-stranger");
+    home.vault("palace");
+    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    let log = home.path("log");
+    let text = format!("#!/bin/sh\necho x >> '{}'\n", log.display());
+    script(&home, "bin/plc-stranger", &text);
+    ok(&mut plc(&home, &["plugin", "enable", "stranger"]));
+    ok(&mut plc(&home, &["daily"]));
+    assert!(!log.exists());
+    // One that runs plc whatever it is asked does not set off another.
+    let bin = env!("CARGO_BIN_EXE_plc");
+    let text = format!(
+        "#!/bin/sh\necho \"$PLC_PLUGIN_API\" >> '{}'\n'{bin}' daily\n",
+        log.display()
+    );
+    script(&home, "bin/plc-loop", &text);
+    ok(&mut plc(&home, &["plugin", "enable", "loop"]));
+    ok(&mut plc(&home, &["daily"]));
+    let asked = fs::read_to_string(&log).unwrap();
+    assert!(asked.lines().count() <= 2, "{asked}");
+}
+
+#[test]
+fn a_plugin_whose_kind_clashes_is_refused() {
+    let home = Home::new("plugin-kind-clash");
+    script(&home, "bin/plc-money", &MONEY.replace("mo\\n", "dl\\n"));
+    let err = fail(&mut plc(&home, &["plugin", "enable", "money"]));
+    let want = "plugin: ~/bin/plc-money: its kind of note: \
+                code: `dl` is that of daily";
+    assert_eq!(err, want);
+    assert!(!home.path(".plc/.plugins").exists());
+}
+
+#[test]
+fn a_file_of_the_users_is_never_plcs_to_change() {
+    let home = with_money("plugin-users-file");
+    let run = |args: &[&str]| plc(&home, args).output().unwrap();
+    // One made from what plc keeps, and one that reads like it.
+    let kept = home.path(".plc/.plugins/.kept/money.kind");
+    let text = fs::read_to_string(kept).unwrap();
+    let copy = home.write("kinds/money.kind", &text);
+    let text = "# /notes/cooking\nnames = given\ndir = notes/c\ncode = re\n";
+    let recipe = home.write("kinds/recipe.kind", text);
+    for file in [&copy, &recipe] {
+        let path = display(&file.with_extension(""));
+        for name in [&path, "./../../kinds/recipe", "../../kinds/money"] {
+            let out = run(&["plugin", "disable", name]);
+            assert_eq!(out.status.code(), Some(1));
+        }
+    }
+    assert!(copy.exists() && recipe.exists());
+
+    // A kind put there by hand, beside a program of its name.
+    let soup = MONEY.replace("money", "soup").replace("= mo", "= so");
+    script(&home, "bin/plc-soup", &soup);
+    ok(&mut plc(&home, &["plugin", "enable", "soup", "--as", "s"]));
+    let by_hand = home.write(".plc/.plugins/soup.kind", text);
+    let made = ok(&mut plc(&home, &["soup", "leek"]));
+    assert!(made.ends_with("/notes/c/leek.md"), "{made}");
+    for _ in 0..2 {
+        run(&["plugin", "disable", "soup"]);
+        run(&["plugin", "disable", "s"]);
+    }
+    assert_eq!(fs::read_to_string(&by_hand).unwrap(), text);
+    fs::remove_file(by_hand).unwrap();
+
+    // Enabling a link by its own path would have it lead to itself.
+    let path = display(&recipe);
+    ok(&mut plc(&home, &["plugin", "enable", &path]));
+    let link = home.path(".plc/.plugins/recipe.kind");
+    fail(&mut plc(&home, &["plugin", "enable", &display(&link)]));
+    assert_eq!(fs::read_link(&link).unwrap(), recipe);
+}
+
+#[test]
+fn a_plugin_that_hangs_is_waited_for_once() {
+    let home = Home::new("plugin-hang");
+    home.vault("palace");
+    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    let hang = "#!/bin/sh\n\
+                case $PLC_PLUGIN_API in *+kind) exec sleep 60 ;; esac\n";
+    script(&home, "bin/plc-hang", "#!/bin/sh\n");
+    ok(&mut plc(&home, &["plugin", "enable", "hang"]));
+    script(&home, "bin/plc-hang", hang);
+    let start = Instant::now();
+    ok(&mut plc(&home, &["daily"]));
+    assert!(start.elapsed() < Duration::from_secs(30));
+    let start = Instant::now();
+    ok(&mut plc(&home, &["daily"]));
+    ok(&mut plc(&home, &["plugin", "disable", "hang"]));
+    assert!(start.elapsed() < Duration::from_secs(4));
+}
+
+#[test]
+fn two_builds_of_a_plugin_are_not_asked_in_turn() {
+    let home = Home::new("plugin-two-builds");
+    home.vault("palace");
+    home.write(".plc/.plcrc", "vault = ~/palace\n");
+    let log = home.path("log");
+    let text = format!(
+        "#!/bin/sh\necho \"$PLC_PLUGIN_API\" >> '{}'\n",
+        log.display()
+    );
+    script(&home, "bin/plc-two", &text);
+    let other = script(&home, "other/plc-two", &format!("{text}#\n"));
+    ok(&mut plc(&home, &["plugin", "enable", "two"]));
+    let other = display(&other);
+    ok(&mut plc(&home, &["plugin", "enable", &other, "--as", "t"]));
+    ok(&mut plc(&home, &["daily"]));
+    let asked = || fs::read_to_string(&log).unwrap().lines().count();
+    let once = asked();
+    for _ in 0..3 {
+        ok(&mut plc(&home, &["daily"]));
+    }
+    assert_eq!(asked(), once);
 }

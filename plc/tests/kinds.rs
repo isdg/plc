@@ -191,3 +191,35 @@ fn a_kind_that_breaks_later_stops_nothing_else() {
     assert!(list.contains("~/kinds/recipe.kind (missing)"), "{list}");
     ok(&mut home.plc(&["plugin", "disable", "recipe"]));
 }
+
+#[test]
+fn a_kind_can_be_a_single_note() {
+    let text = "names = one\nfile = notes/menu.md\ncode = re\n";
+    let home = enabled("kinds-one", text);
+    let menu = home.path("palace/notes/menu.md");
+    assert_eq!(ok(&mut home.plc(&["recipe"])), display(&menu));
+    let text = fs::read_to_string(&menu).unwrap();
+    assert!(text.ends_with("\n\n@recipe\n"), "{text}");
+    let recent = ok(&mut home.plc(&["recent", "-k", "re"]));
+    assert!(recent.ends_with("  re  menu"), "{recent}");
+    let help = ok(&mut home.plc(&["recipe", "-h"]));
+    assert!(help.contains("Create notes/menu.md in the vault, or find it"));
+    assert!(help.contains("menu+TEXT.md"), "{help}");
+    let types = ok(&mut home.plc(&["recent", "-h"]));
+    assert!(types.contains("    re                notes/menu.md.\n"));
+    fail(&mut home.plc(&["config", "recipe"]));
+}
+
+#[test]
+fn a_kind_another_program_makes_has_no_command() {
+    let home = enabled("kinds-own", &format!("{RECIPE}names = own\n"));
+    home.write("palace/notes/cooking/a/soup.md", "1 onion\n");
+    let recent = ok(&mut home.plc(&["recent", "-k", "re"]));
+    assert!(recent.ends_with("  re  soup"), "{recent}");
+    assert!(!ok(&mut home.plc(&["stat"])).contains("soup"));
+    let out = home.plc(&["recipe"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(!ok(&mut home.plc(&["-h"])).contains("recipe"));
+    assert!(plugins(&home).contains("recipe  enabled    ~/kinds/recipe.kind"));
+    ok(&mut home.plc(&["plugin", "disable", "recipe"]));
+}

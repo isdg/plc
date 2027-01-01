@@ -25,7 +25,6 @@ TYPES
     ds  ws            A shot, or a weekly one, with its first line of text.
 {kinds}
     nt                A note where plc note puts them.
-    pt  lr            TOP.md, or a +ledger note.
 
 Any other note has the type -- and is named by its path.
 
