@@ -1063,10 +1063,12 @@ plc_plugin::Plugin::new("ledger")
 ```
 
 plc asks for it when the plugin is enabled, and again when its binary has
-changed, by running it with no argument and PLC_PLUGIN_API ending in +kind.
-It keeps the answer in ~/.plc/.plugins/.kept, so the notes are still known
-once the plugin is disabled; a second plc plugin disable has plc forget them. On a
-machine where the plugin was never enabled they are notes like any other.
+changed, by running it with no argument and PLC_PLUGIN_API ending in +kind;
+plc doctor asks each plugin anew. An answer that takes over 5 seconds is none.
+It is kept in ~/.plc/.plugins/.kept, so the notes are still known once the
+plugin is disabled; a second plc plugin disable has plc forget them. On a
+machine where the plugin was never enabled, or not since 0.1.50, they are
+notes like any other.
 
 A program that does not name PLC_PLUGIN_API can't answer, and is not run.
 

@@ -104,7 +104,8 @@ fn parse() -> Cli {
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = env::args_os().skip(1).collect();
-    cmd::plugin::learn();
+    // One that could not answer gets another try from doctor.
+    cmd::plugin::learn(args.first().is_some_and(|arg| arg == "doctor"));
     if let Some(e) = cmd::plugin::dispatch(&args) {
         return cli::finish(Err(format!("plc: {e}")));
     }

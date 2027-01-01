@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use clap::{Args, Subcommand};
 use plc_core::kind::{self, Kind, KindFile};
@@ -35,6 +35,9 @@ const NOT_PLUGINS: &[&str] = &["lsp"];
 
 /// How long a plugin has to say what its kind of note is.
 const PATIENCE: Duration = Duration::from_secs(5);
+
+/// How many bytes of it plc reads.
+const LONGEST: u64 = 64 * 1024;
 
 #[derive(Args)]
 pub struct PluginArgs {
@@ -147,10 +150,10 @@ fn running() -> Vec<Plugin> {
     plugins
 }
 
-/// Ask each enabled plugin that is not the build it was for its kind of
-/// note, before anything reads [`kind::kinds`]: they are read once. One that
-/// runs plc is not asked by that, which would be without end.
-pub fn learn() {
+/// Ask each enabled plugin that is not the build it was, or `all` of them,
+/// for its kind of note, before anything reads [`kind::kinds`]: they are read
+/// once. One that runs plc is not asked by that, which would be without end.
+pub fn learn(all: bool) {
     if env::var_os(API_ENV).is_some() {
         return;
     }
@@ -166,7 +169,7 @@ pub fn learn() {
         });
         let held = held.unwrap_or_default();
         let (by, known) = held.split_once('\n').unwrap_or_default();
-        if by != build {
+        if all || by != build {
             let said = declared(&plugin.path);
             // What can't be kept is asked for again the next time.
             let _ = keep(name, &build, said.as_deref().unwrap_or(known));
@@ -207,23 +210,33 @@ fn declared(path: &Path) -> Option<String> {
     Some(if declares { text } else { String::new() })
 }
 
-/// What `command` prints, unless it fails or takes over [`PATIENCE`]: every
-/// command of plc waits for it.
+/// What `command` prints, unless it fails or takes over [`PATIENCE`] to end,
+/// its output closed or not: every command of plc waits for it.
 fn answer(command: &mut Command) -> Option<String> {
+    let until = Instant::now() + PATIENCE;
     let quiet = command.stdin(Stdio::null()).stderr(Stdio::null());
     let mut child = quiet.stdout(Stdio::piped()).spawn().ok()?;
-    let mut out = child.stdout.take()?;
+    let out = child.stdout.take()?;
     let (send, said) = mpsc::channel();
     thread::spawn(move || {
         let mut text = Vec::new();
-        let read = out.read_to_end(&mut text);
+        let read = out.take(LONGEST).read_to_end(&mut text);
         let _ = send.send(read.map(|_| text));
     });
     let said = said.recv_timeout(PATIENCE);
-    if said.is_err() {
-        let _ = child.kill();
-    }
-    let status = child.wait().ok()?;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if said.is_ok() && Instant::now() < until => {
+                thread::sleep(Duration::from_millis(1));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
     let text = said.ok()?.ok().filter(|_| status.success())?;
     Some(String::from_utf8_lossy(&text).into_owned())
 }
@@ -466,11 +479,15 @@ fn locate(plugin: &OsStr) -> Result<(String, PathBuf), String> {
 /// Point `link` at `path` in one step, so it always names a plugin. Only a
 /// link is replaced.
 fn replace_link(path: &Path, link: &Path) -> io::Result<()> {
-    if path == link {
-        return Err(io::Error::other("leads there already"));
-    }
     if let Some(dir) = link.parent() {
         fs::create_dir_all(dir)?;
+    }
+    let place = |path: &Path| {
+        let dir = fs::canonicalize(path.parent()?).ok()?;
+        Some(dir.join(path.file_name()?))
+    };
+    if place(path) == place(link) {
+        return Err(io::Error::other("leads there already"));
     }
     if link.symlink_metadata().is_ok_and(|m| !m.is_symlink()) {
         return Err(io::Error::other("in the way, and not a link"));

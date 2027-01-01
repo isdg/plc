@@ -436,27 +436,60 @@ fn a_file_of_the_users_is_never_plcs_to_change() {
     let path = display(&recipe);
     ok(&mut plc(&home, &["plugin", "enable", &path]));
     let link = home.path(".plc/.plugins/recipe.kind");
-    fail(&mut plc(&home, &["plugin", "enable", &display(&link)]));
-    assert_eq!(fs::read_link(&link).unwrap(), recipe);
+    let dir = display(&home.path(".plc/../.plc/.plugins"));
+    for path in [display(&link), format!("{dir}/recipe.kind")] {
+        fail(&mut plc(&home, &["plugin", "enable", &path]));
+        assert_eq!(fs::read_link(&link).unwrap(), recipe);
+    }
 }
 
 #[test]
 fn a_plugin_that_hangs_is_waited_for_once() {
-    let home = Home::new("plugin-hang");
+    // With its output open, closed, and held by another program.
+    for (n, hang) in [
+        "exec sleep 60",
+        "exec sleep 60 >/dev/null",
+        "sleep 60 & exit 0",
+        "while :; do echo x; done",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let home = Home::new(&format!("plugin-hang-{n}"));
+        home.vault("palace");
+        home.write(".plc/.plcrc", "vault = ~/palace\n");
+        script(&home, "bin/plc-hang", "#!/bin/sh\n");
+        ok(&mut plc(&home, &["plugin", "enable", "hang"]));
+        let text = format!(
+            "#!/bin/sh\ncase $PLC_PLUGIN_API in *+kind) {hang} ;; esac\n"
+        );
+        script(&home, "bin/plc-hang", &text);
+        let start = Instant::now();
+        ok(&mut plc(&home, &["daily"]));
+        assert!(start.elapsed() < Duration::from_secs(30), "{hang}");
+        let start = Instant::now();
+        ok(&mut plc(&home, &["daily"]));
+        ok(&mut plc(&home, &["plugin", "disable", "hang"]));
+        assert!(start.elapsed() < Duration::from_secs(4), "{hang}");
+    }
+}
+
+#[test]
+fn doctor_asks_one_that_could_not_answer_again() {
+    let home = Home::new("plugin-again");
     home.vault("palace");
     home.write(".plc/.plcrc", "vault = ~/palace\n");
-    let hang = "#!/bin/sh\n\
-                case $PLC_PLUGIN_API in *+kind) exec sleep 60 ;; esac\n";
-    script(&home, "bin/plc-hang", "#!/bin/sh\n");
-    ok(&mut plc(&home, &["plugin", "enable", "hang"]));
-    script(&home, "bin/plc-hang", hang);
-    let start = Instant::now();
-    ok(&mut plc(&home, &["daily"]));
-    assert!(start.elapsed() < Duration::from_secs(30));
-    let start = Instant::now();
-    ok(&mut plc(&home, &["daily"]));
-    ok(&mut plc(&home, &["plugin", "disable", "hang"]));
-    assert!(start.elapsed() < Duration::from_secs(4));
+    home.write("palace/notes/money/a.md", "isg 1\n");
+    let fails = "#!/bin/sh\n[ -e \"$HOME/well\" ] || exit 1\n";
+    let text = MONEY.replacen("#!/bin/sh\n", fails, 1);
+    script(&home, "bin/plc-money", &text);
+    ok(&mut plc(&home, &["plugin", "enable", "money"]));
+    let recent = || ok(&mut plc(&home, &["recent"]));
+    assert!(recent().contains("  --  money/a"));
+    home.write("well", "");
+    assert!(recent().contains("  --  money/a"));
+    ok(&mut plc(&home, &["doctor"]));
+    assert!(recent().contains("  mo  a"));
 }
 
 #[test]
