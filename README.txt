@@ -185,7 +185,6 @@ alone):
     <PALACE_DIR>/
       .plc/                   # travels with the vault: config
       notes/
-        archive/
         management/
           daily/YYYY/MM/…     # plc daily, plc shot
           ledger/YYYY/MM/…    # plc ledger, once it is used

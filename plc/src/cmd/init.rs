@@ -18,7 +18,7 @@ use crate::cmd::kind;
 use crate::config;
 
 /// The dirs of a vault that no kind of note goes to.
-const DIRS: &[&str] = &["notes/archive", "notes/projects", "notes/sensible"];
+const DIRS: &[&str] = &["notes/projects", "notes/sensible"];
 
 /// Canonical leaf directories of a palace vault. Parents are created implicitly
 /// by `create_dir_all`, so only the deepest path of each branch is listed.
@@ -83,7 +83,7 @@ mod tests {
         // Representative paths exist.
         assert!(root.join("notes/triage").is_dir());
         assert!(root.join("notes/management/daily").is_dir());
-        assert!(root.join("notes/archive").is_dir());
+        assert!(root.join("notes/projects").is_dir());
 
         // Second run is a no-op.
         let (created2, existed2) = scaffold(&root).unwrap();
