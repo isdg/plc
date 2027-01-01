@@ -222,6 +222,30 @@ impl Context {
         Ok(kind::is_own(kind::kinds(), &root, &path))
     }
 
+    /// The notes of the vault but those a program makes, or all those of
+    /// `kind`, in no order. A shot's file is a note, but of no kind.
+    pub fn notes(&self, kind: Option<&str>) -> Result<Vec<PathBuf>, String> {
+        let kind = kind.map(known).transpose()?;
+        let root = self.vault()?;
+        let triage = NOTE.dir(|| Ok(root.clone()))?;
+        let within = match kind {
+            Some(kind) if kind.has_dir() => kind.dir(|| Ok(root.clone()))?,
+            _ => root.clone(),
+        };
+        let is_wanted = |path: &PathBuf| {
+            let of = kind::of(kind::kinds(), &root, &triage, path);
+            let Some(kind) = kind else {
+                return of.is_none_or(|k| k.naming != Naming::Own);
+            };
+            let is_shot = || {
+                let stem = notes::stem(path).unwrap_or_default();
+                kind.shots.is_some() && shot::file_name(stem).is_some()
+            };
+            of == Some(kind) && !is_shot()
+        };
+        Ok(notes::walk(&within).filter(is_wanted).collect())
+    }
+
     /// The note `plc note` finds by this name, an empty one too.
     pub fn find(&self, name: &str) -> Result<Option<PathBuf>, String> {
         let path = shot::named(&Palace::resolve()?, &NOTE, name)?;
@@ -308,13 +332,18 @@ impl Context {
     }
 }
 
+/// The kind of note `name`, or one with that alias.
+fn known(name: &str) -> Result<&'static kind::Kind, String> {
+    let is_it = |k: &&kind::Kind| k.name == name || k.aliases.contains(&name);
+    let found = kind::kinds().iter().find(is_it);
+    found.ok_or_else(|| format!("no kind of note is named {name}"))
+}
+
 /// The kind of note `name`, whose notes are named by hand.
 fn given(name: &str) -> Result<&'static kind::Kind, String> {
-    let is_it = |k: &&kind::Kind| k.name == name || k.aliases.contains(&name);
-    match kind::kinds().iter().find(is_it) {
-        Some(kind) if kind.naming == Naming::Given => Ok(kind),
-        Some(_) => Err(format!("{name} notes are not named by hand")),
-        None => Err(format!("no kind of note is named {name}")),
+    match known(name)? {
+        kind if kind.naming == Naming::Given => Ok(kind),
+        _ => Err(format!("{name} notes are not named by hand")),
     }
 }
 

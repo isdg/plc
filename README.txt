@@ -34,6 +34,7 @@ PLC PLUGIN):
     plc ledger     plain-text double-entry ledger
     plc graph      draw the notes and their links like git log --graph
     plc orphans    list notes with no links in or out
+    plc random     pick a note at random
     plc bar        type a shot in a bar in the terminal, or edit a note
     plc voice      leave what you say in today's note
     plc earth      the date, the Sun and daylight in a few cities
@@ -402,6 +403,28 @@ take part in this graph.
 
     -r, --root DIR   search root (default: <PALACE_DIR>/notes)
     -v, --verbose    show mtime + size beside each path
+
+-------------------------------------------------------------------------------
+PLC RANDOM
+-------------------------------------------------------------------------------
+
+Usage: plc random [-k KIND]
+
+A plugin, in this repo:
+
+    > cargo install --path plc-random && plc plugin enable random
+
+Pick a note at random and print its path: any note of the vault, each as
+likely as any other, a shot with a file of its own too. Those a program
+makes, such as ledgers, are left out.
+
+    -k, --kind KIND  only a note of this kind: note, daily, weekly or one
+                     you enabled, a program's too
+
+To read it in your editor, or change its text in a bar in the terminal:
+
+    > ${EDITOR:-vim} "$(plc random)"
+    > plc bar -e "$(plc random)"
 
 -------------------------------------------------------------------------------
 PLC STAT
@@ -1024,8 +1047,8 @@ fn main() -> std::process::ExitCode {
 What it returns is printed on stdout, an error on stderr with exit code 1.
 plc_plugin::wrap::text breaks long lines as the notes have them.
 ctx.open gives it the text of a note to change, and saves it if the note is
-still as it was. ctx also gives it the vault's root, its own settings
-(jot.KEY in .plcrc) and a dir for its state on this machine,
+still as it was; ctx.notes lists them. ctx also gives it the vault's root,
+its own settings (jot.KEY in .plcrc) and a dir for its state on this machine,
 ~/.plc/<vault>/jot.
 plc-plugin/examples/plc-jot.rs is a whole plugin.
 

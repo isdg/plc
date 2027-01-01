@@ -1,0 +1,16 @@
+[package]
+name = "plc-random"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "plc-random"
+path = "src/main.rs"
+
+[dependencies]
+plc-plugin.workspace = true
+clap.workspace = true
+fastrand = "2"
+
+[dev-dependencies]
+plc-cli.workspace = true

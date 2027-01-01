@@ -1,0 +1,19 @@
+PLC RANDOM
+==========
+
+Pick a note of the vault at random and print its path.
+
+    > plc random                   # any note
+    > plc random -k daily          # a daily note
+    > plc bar -e "$(plc random)"   # change the text of one in the bar
+
+FLAGS
+
+    -k, --kind        Only a note of this KIND: note, daily, or one you
+                      enabled.
+
+    -h, --help        This page.
+    -V, --version     Print the version.
+
+Each note is as likely as any other. The notes a program makes, such as
+ledgers, are picked only when -k names their kind.
