@@ -21,6 +21,7 @@ LOOKING BACK
 
     stat [DATE]       What you wrote: a day's notes, or a heatmap.
     recent            The notes changed and the shots taken last.
+    links NAME        Where a note or a tag is linked from.
 
 THE VAULT
 

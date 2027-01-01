@@ -124,6 +124,22 @@ pub(crate) fn title(text: &str, stem: &str) -> Option<Range<usize>> {
     names(line, stem).then(|| start..start + name.len())
 }
 
+/// The time of the last stamp before the byte `at` of `text`, the one what
+/// is there belongs to.
+pub fn stamp_before(text: &str, at: usize) -> Option<DateTime<FixedOffset>> {
+    let line_end = text[at..].find('\n').map_or(text.len(), |n| at + n);
+    let mut end = line_end;
+    loop {
+        let start = text[..end].rfind('\n').map_or(0, |n| n + 1);
+        let stamps = inline_stamps(&text[start..end]);
+        let before = |(_, e, _): &&(usize, usize, _)| start + e <= at;
+        if let Some((_, _, time)) = stamps.iter().rev().find(before) {
+            return Some(*time);
+        }
+        end = start.checked_sub(1)?;
+    }
+}
+
 /// The time of `line` when its one stamp is all it holds, a `*` marker
 /// aside, as the line plc seeds a note with.
 fn stamp_line(
@@ -270,6 +286,23 @@ mod tests {
         let text = "2026-11-07 10:00:00 Z\n2026-11-07 x +0100\n";
         assert_eq!(note_bytes(text, "n", None), []);
         assert_eq!(note_bytes(text, "n", Some(day(1))), [(day(1), 21 + 18)]);
+    }
+
+    #[test]
+    fn a_place_is_dated_by_the_stamp_before_it() {
+        let text = format!(
+            "x @a\n{HEAD}b\n$ 2026-11-12 20:00:00 +0100 @c\nd"
+        );
+        let on = |what: &str| {
+            let at = stamp_before(&text, text.find(what).unwrap());
+            at.map(|at| at.date_naive())
+        };
+        assert_eq!(on("@a"), None);
+        assert_eq!(on("@daily"), Some(day(10)));
+        assert_eq!(on("$"), Some(day(10)));
+        assert_eq!(on("@c"), Some(day(12)));
+        let last = stamp_before(&text, text.len()).unwrap();
+        assert_eq!(last.date_naive(), day(12));
     }
 
     #[test]

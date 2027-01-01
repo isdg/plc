@@ -90,7 +90,7 @@ impl ValueEnum for Type {
 }
 
 impl Type {
-    fn code(self) -> &'static str {
+    pub(crate) fn code(self) -> &'static str {
         match self {
             Type::Note(kind) => kind.code,
             Type::Shot(kind) => kind.shots.map_or(kind.code, |s| s.code),

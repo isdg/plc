@@ -29,6 +29,7 @@ const PAGES: &Pages = pages! {
     "plc note": "note",
     "plc stat": "stat",
     "plc recent": "recent",
+    "plc links": "links",
     "plc mv": "mv",
     "plc config": "config",
     "plc doctor": "doctor",

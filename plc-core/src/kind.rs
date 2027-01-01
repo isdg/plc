@@ -127,7 +127,7 @@ pub static BUILT_IN: &[Kind] = &[DAILY, WEEKLY, NOTE];
 /// config`, and what else has a `last-<name>` file beside those of kinds.
 pub const RESERVED: &[&str] = &[
     "shot", "stat", "recent", "doctor", "config", "init", "plugin", "help",
-    "mv", "vault", "cats", "notes", "weekly-shot", "transactions",
+    "mv", "links", "vault", "cats", "notes", "weekly-shot", "transactions",
 ];
 
 /// Every kind: those in plc that are not off, then the enabled ones that can

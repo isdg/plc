@@ -1,0 +1,19 @@
+PLC LINKS
+=========
+
+List where the vault links to a note or a tag, with what it says there, the
+last written first.
+
+    > plc links idea            # every passage with @idea
+    > plc links review          # a tag: what each note under it starts with
+
+FLAGS
+
+    -f, --format      How they are shown:
+                        list        the time, type and note, then the passage
+                                    (default)
+                        tsv         time, type, name, path, line and the
+                                    passage, for scripts
+
+The types are those of plc recent. A passage is a paragraph or an item of a
+list, dated by the stamp above it.

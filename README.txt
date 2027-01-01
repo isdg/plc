@@ -18,6 +18,7 @@ are shared across every note type — including ledgers.
     plc shot       a timestamped snapshot note
     plc note       a named note in the notes dir (aliases: plc add, plc no)
     plc mv         rename a note, and each link to it
+    plc links      where a note or a tag is linked from
     plc stat       calendar heatmap + stats of the bytes written
     plc recent     the notes changed and the shots taken last
     plc doctor     check vault health and propose repairs
@@ -419,6 +420,32 @@ printed, and on stderr how many links changed:
   - Refused: a NAME another note has, a note whose name two notes share,
     and a note plc named itself (a day, a week, a number), as plc finds it
     by that name.
+
+-------------------------------------------------------------------------------
+PLC LINKS
+-------------------------------------------------------------------------------
+
+Usage: plc links NAME [-f list|tsv]
+
+List each passage that links to a note or a tag, the last written first,
+with when, the type and name of the note it is in, as in plc recent:
+
+    > plc links idea
+    2026-12-23 11:42  dl  2026-12-23
+        Ada likes @idea, and wants
+        it by May
+
+    2026-12-01        --  projects/garden
+        - ask about @idea
+
+A passage is a paragraph, or an item of a list. A tag alone under a stamp
+shows the text it stands over, so plc links review reads what you tagged
+@review. A passage is dated by the stamp above it, else by the day in the
+file's name, else by when the file changed. A note nothing links to prints
+nothing; a name that is no note and no link is an error.
+
+    -f, --format     list (default), or tsv: the columns of plc recent -f
+                     tsv, the passage on one line, for scripts
 
 -------------------------------------------------------------------------------
 PLC ORPHANS
