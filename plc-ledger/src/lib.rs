@@ -34,7 +34,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use chrono::{DateTime, Datelike, FixedOffset, NaiveDate};
-use plc_core::ascii_lower;
+use plc_core::{ascii_lower, fold_name};
 use plc_core::at::fits_ledger;
 use plc_core::calendar::last_day_of_month;
 use plc_core::notes::TIMESTAMP_FMT;
@@ -671,21 +671,57 @@ pub fn parse_entries(content: &str, default_currency: &str) -> Vec<Transaction> 
 struct Span {
     lines: std::ops::Range<usize>,
     txn: Transaction,
-    /// Whether its lines say something `txn` does not, which writing it back
-    /// would lose.
-    is_lossy: bool,
 }
 
-/// Whether `line` is meant as an entry, even one that can't be read.
-fn is_entry(line: &str) -> bool {
+/// Whether `line` ends the entry above it: it is meant as an entry, even one
+/// that can't be read, or declares a name.
+fn ends_entry(line: &str) -> bool {
+    let amount = |c: char| c.is_ascii_digit() || "+-".contains(c);
     let rest = line.trim_start().strip_prefix('$');
-    rest.is_some_and(|r| r.is_empty() || r.starts_with(char::is_whitespace))
+    rest.is_some_and(|r| {
+        r.is_empty() || r.starts_with(|c: char| c.is_whitespace() || amount(c))
+    }) || DIRECTIVES.iter().any(|word| line.starts_with(word))
 }
 
-/// Whether nothing follows an amount but, if anything, its `currency`.
-fn ends_in(rest: &str, currency: &str) -> bool {
-    let mut words = rest.split_whitespace();
-    words.next().is_none_or(|word| word == currency) && words.next().is_none()
+/// What a line that declares a name starts with.
+const DIRECTIVES: [&str; 3] = ["account ", "category ", "commodity "];
+
+/// Whether `written` has all that `text` says: each word, and each amount with
+/// its sign. Brackets, `_`, case and escapes are how it is said, a zero says
+/// nothing, and a currency is said once for all.
+fn says_all(written: &str, text: &str) -> bool {
+    let words = |text: &str| -> Vec<String> {
+        let text = text.replace("[[", "").replace("]]", "").replace('_', " ");
+        text.split_whitespace().map(str::to_string).collect()
+    };
+    let mut left: Vec<String> = words(written);
+    let codes = left.clone();
+    words(text).iter().all(|word| {
+        if is_currency_code(word) {
+            return codes.contains(word);
+        }
+        let escaped = word.strip_prefix('\\');
+        let word = escaped
+            .filter(|rest| rest.starts_with(['$', '#', '~', '=', '@', '\\']))
+            .unwrap_or(word);
+        let same = |other: &String| match parse_amount(word) {
+            None => {
+                let other = other.trim_start_matches('\\');
+                fold_name(other) == fold_name(word)
+            }
+            Some((_, minor)) => parse_amount(other).is_some_and(|(neg, m)| {
+                let sign = word.chars().next().filter(|c| "+-".contains(*c));
+                m == minor && sign.is_none_or(|sign| neg == (sign == '-'))
+            }),
+        };
+        match left.iter().position(same) {
+            Some(at) => {
+                left.swap_remove(at);
+                true
+            }
+            None => parse_amount(word).is_some_and(|(_, minor)| minor == 0),
+        }
+    })
 }
 
 fn parse_spans(content: &str, default_currency: &str) -> Vec<Span> {
@@ -700,7 +736,6 @@ fn parse_spans(content: &str, default_currency: &str) -> Vec<Span> {
         let bare = is_bare_entry(lines[i]);
         let start = i;
         i += 1;
-        let mut is_lossy = false;
         let mut memo_parts: Vec<String> = Vec::new();
         if !txn.memo.is_empty() {
             memo_parts.push(std::mem::take(&mut txn.memo));
@@ -709,7 +744,7 @@ fn parse_spans(content: &str, default_currency: &str) -> Vec<Span> {
         // then memo) until a blank line or the next `$` transaction.
         while i < lines.len()
             && !lines[i].trim().is_empty()
-            && !is_entry(lines[i])
+            && !ends_entry(lines[i])
             && parse_line(lines[i], default_currency).is_none()
         {
             let line = lines[i].trim();
@@ -720,9 +755,8 @@ fn parse_spans(content: &str, default_currency: &str) -> Vec<Span> {
             }
             // Balance-assertion continuation: `= <±amount> [cur]`.
             if let Some(rest) = line.strip_prefix('=') {
-                if let Some((tok, rest)) = next_token(rest) {
+                if let Some((tok, _)) = next_token(rest) {
                     if let Some((neg, mag)) = parse_amount(tok) {
-                        is_lossy |= !ends_in(rest, &txn.currency);
                         txn.assert = Some(if neg { -mag } else { mag });
                         i += 1;
                         continue;
@@ -732,18 +766,6 @@ fn parse_spans(content: &str, default_currency: &str) -> Vec<Span> {
             // Category continuation: `#cat amount` (a split leg) or a lone
             // `#cat` (the single category of an overflow-wrapped expense).
             if let Some((cat_raw, after)) = take_split_leg(line, bare) {
-                let signed = match txn.kind {
-                    Kind::Income => '-',
-                    _ => '+',
-                };
-                is_lossy |= match next_token(after) {
-                    Some((amount, rest)) => {
-                        amount.starts_with(signed)
-                            || parse_amount(amount).is_none()
-                            || !ends_in(rest, &txn.currency)
-                    }
-                    None => false,
-                };
                 match next_token(after).and_then(|(tok, _)| parse_amount(tok)) {
                     Some((_, mag)) => txn.split.push((normalize_name(cat_raw), mag)),
                     None => txn.other = Some(normalize_name(cat_raw)),
@@ -774,7 +796,7 @@ fn parse_spans(content: &str, default_currency: &str) -> Vec<Span> {
         {
             txn.kind = Kind::Assertion;
         }
-        out.push(Span { lines: start..i, txn, is_lossy });
+        out.push(Span { lines: start..i, txn });
     }
     out
 }
@@ -800,8 +822,12 @@ fn survives(t: &Transaction, default_currency: &str) -> bool {
     }
 }
 
-fn can_write(span: &Span, default_currency: &str) -> bool {
-    !span.is_lossy && survives(&span.txn, default_currency)
+/// Whether the entry at `span` of `lines` can be written back, and nothing it
+/// says be lost: what was read of it is not all there may be.
+fn can_write(lines: &[&str], span: &Span, default_currency: &str) -> bool {
+    let text = lines[span.lines.clone()].join("\n");
+    survives(&span.txn, default_currency)
+        && says_all(&format_entry(&span.txn), &text)
 }
 
 /// Whether the entry `id` of the ledger at `path` can be written anew as `t`,
@@ -814,9 +840,10 @@ pub fn can_replace(
 ) -> Result<bool, String> {
     let content = fs::read_to_string(path)
         .map_err(|e| format!("ledger: {}: {e}", path.display()))?;
+    let lines: Vec<&str> = content.lines().collect();
     let spans = parse_spans(&content, default_currency);
     let old = spans.iter().find(|s| s.txn.id.as_deref() == Some(id));
-    Ok(old.is_some_and(|old| can_write(old, default_currency))
+    Ok(old.is_some_and(|old| can_write(&lines, old, default_currency))
         && survives(t, default_currency))
 }
 
@@ -833,7 +860,7 @@ fn rewrite_entries(
     let mut cursor = 0;
     for span in parse_spans(content, default_currency) {
         out.extend(lines[cursor..span.lines.start].iter().map(|l| l.to_string()));
-        let can = can_write(&span, default_currency);
+        let can = can_write(&lines, &span, default_currency);
         match f(&span.txn, can) {
             Rewrite::Replace(t) if can && survives(&t, default_currency) => {
                 out.push(format_entry(&t));
@@ -849,7 +876,11 @@ fn rewrite_entries(
     while out.last().is_some_and(|l| l.trim().is_empty()) {
         out.pop();
     }
-    format!("{}\n", out.join("\n"))
+    let text = format!("{}\n", out.join("\n"));
+    match content.contains("\r\n") {
+        true => text.replace('\n', "\r\n"),
+        false => text,
+    }
 }
 
 /// Replace `path` with `content` via a sibling temp file and a rename, so a

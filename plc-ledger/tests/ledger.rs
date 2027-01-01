@@ -277,6 +277,10 @@ fn no_rewrite_loses_what_was_written() {
         "    #food 20.00\n    #refund +5.00\n",
         "    #food 20.00 USD\n    #taxi 10.00\n",
         "    #food 20.00\n    #taxi 10.00\n    = 70.00 counted by hand\n",
+        "    #food\n    #birthday\n",
+        "    #food 20.00\n    #taxi 10.00\n    = 70.00\n    = 80.00\n",
+        "    #food\n    = 70.00 USD\n",
+        "    \\\\o/\n",
     ]
     .iter()
     .enumerate()
@@ -301,4 +305,22 @@ fn no_rewrite_loses_what_was_written() {
         ok(&mut home.ledger(&["rm", "aaaaaaaaaaaa"]));
         assert_eq!(held(), typo);
     }
+}
+
+#[test]
+fn a_rewrite_keeps_what_is_beside_an_entry() {
+    let home = Home::with_vault("beside");
+    let at = "2026-07-19 09:00:00 +0200";
+    let entry = format!("$ ^aaaaaaaaaaaa {at} -5.00 EUR  @cash #food");
+    let rest = format!("account cash\r\n$-4.00 EUR @cash #x\r\n$ -2,00 @y\r\n");
+    let rel = "palace/notes/management/ledger/2026/07/2026-07-19+ledger.md";
+    let file = home.write(rel, &format!("{entry}\r\n{rest}"));
+    ok(&mut home.ledger(&["fmt"]));
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.starts_with(&format!("{entry}\r\naccount cash\r\n")));
+    assert!(!text.replace("\r\n", "").contains('\n'), "{text:?}");
+    ok(&mut home.ledger(&["rm", "aaaaaaaaaaaa"]));
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.starts_with("account cash\r\n$-4.00 EUR"), "{text:?}");
+    assert!(text.ends_with("$ -2,00 @y\r\n"), "{text:?}");
 }
