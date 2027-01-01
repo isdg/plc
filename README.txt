@@ -17,6 +17,7 @@ are shared across every note type — including ledgers.
     plc weekly     this week's (or +N/-N weeks') note
     plc shot       a timestamped snapshot note
     plc note       a named note in the notes dir (aliases: plc add, plc no)
+    plc mv         rename a note, and each link to it
     plc stat       calendar heatmap + stats of the bytes written
     plc recent     the notes changed and the shots taken last
     plc doctor     check vault health and propose repairs
@@ -386,6 +387,38 @@ absolute, the vault must validate.
     -l, --list        list the notes in the notes dir, newest first, by
                       their paths in it
     --last            print the one of them changed last, making none
+
+-------------------------------------------------------------------------------
+PLC MV
+-------------------------------------------------------------------------------
+
+Usage: plc mv [-n] NOTE NAME
+
+Rename a note to NAME.md in the dir it is in, and each link to it in the
+vault: @idea, [[idea|alias]] and [[idea#Heading]] get the new name and keep
+the rest. NOTE is a name, as links match names, or a path: from here, the
+vault or its notes/. Spaces in NAME become _, as in plc note, and the title
+plc note seeded follows while it is still the old name. The new path is
+printed, and on stderr how many links changed:
+
+    > plc mv -n idea "a plan"    # only say what would change
+    notes/triage/idea.md → notes/triage/a_plan.md
+         2  notes/management/daily/2026/12/2026-12-23.md
+    > plc mv idea "a plan"
+    2 link(s) in 1 note(s)
+    /home/ada/vault/notes/triage/a_plan.md
+
+    -n, --dry-run    change nothing, list the notes that would change
+
+  - Every note is written or none: if one can't be, or changed meanwhile,
+    those before it are put back. Each keeps its modified time.
+  - The accounts, categories and tags of ledger entries stay, even one
+    named like the note: plc ledger account -r renames those. Links in
+    code stay too. -n lists both by line.
+  - Links that say NAME already will lead to the note, and are counted.
+  - Refused: a NAME another note has, a note whose name two notes share,
+    and a note plc named itself (a day, a week, a number), as plc finds it
+    by that name.
 
 -------------------------------------------------------------------------------
 PLC ORPHANS

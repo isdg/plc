@@ -16,7 +16,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 
 use crate::rc::{self, Rc, NOTES};
-use crate::{dated, fold_name, note, plugins};
+use crate::{dated, fold_name, index, note, notes, plugins};
 
 /// A kind of note.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,7 +127,7 @@ pub static BUILT_IN: &[Kind] = &[DAILY, WEEKLY, NOTE];
 /// config`, and what else has a `last-<name>` file beside those of kinds.
 pub const RESERVED: &[&str] = &[
     "shot", "stat", "recent", "doctor", "config", "init", "plugin", "help",
-    "vault", "cats", "notes", "weekly-shot", "transactions",
+    "mv", "vault", "cats", "notes", "weekly-shot", "transactions",
 ];
 
 /// Every kind: those in plc that are not off, then the enabled ones that can
@@ -406,6 +406,32 @@ pub fn of<'a>(
 pub fn is_own(kinds: &[Kind], root: &Path, path: &Path) -> bool {
     let mut own = kinds.iter().filter(|kind| kind.naming == Naming::Own);
     own.any(|kind| path.starts_with(root.join(kind.subdir)))
+}
+
+/// The kind, of `kinds`, that gave the note at `path` its name, which plc
+/// then finds it by. One named by hand has none, in whatever dir it is.
+pub fn names<'a>(
+    kinds: &'a [Kind],
+    root: &Path,
+    path: &Path,
+) -> Option<&'a Kind> {
+    let stem = notes::stem(path)?;
+    let file = path.file_name()?.to_str()?;
+    kinds.iter().find(|kind| {
+        let within = path.starts_with(root.join(kind.subdir));
+        match kind.naming {
+            Naming::Given => false,
+            Naming::One(one) => path == root.join(one),
+            Naming::Dated(_) | Naming::Own => within,
+            Naming::Index => {
+                within && index::base_of(kind.name, file).is_some()
+            }
+            Naming::Week => {
+                let week = stem.strip_prefix(kind.name);
+                within && week.is_some_and(|w| w.starts_with('-'))
+            }
+        }
+    })
 }
 
 impl Kind {

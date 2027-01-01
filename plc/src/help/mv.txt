@@ -1,0 +1,17 @@
+PLC MV
+======
+
+Rename a note, and each link to it in the vault. It stays in its dir.
+
+    > plc mv idea plan          # @idea is @plan in every note
+    > plc mv idea "a plan"      # a_plan.md
+    > plc mv -n idea plan       # only say what would change
+
+FLAGS
+
+    -n, --dry-run     Change nothing: list the notes that would change.
+
+The note is named as links name it, or by a path. The names of accounts and
+categories in ledger entries stay: plc ledger account -r renames those.
+
+A note plc names itself, such as a daily one, keeps its name.

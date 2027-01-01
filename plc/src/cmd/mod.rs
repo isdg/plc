@@ -8,6 +8,7 @@ pub mod kind;
 pub mod links;
 pub mod list;
 pub mod made;
+pub mod mv;
 pub mod named;
 pub mod plugin;
 pub mod recent;

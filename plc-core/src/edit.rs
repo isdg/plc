@@ -72,6 +72,21 @@ fn header(text: &str) -> usize {
     first.len() + rest.map(str::len).sum::<usize>()
 }
 
+/// Have the file at `path` hold `new`, if it still holds `old`. It keeps its
+/// modified time, which dates a note with no stamp.
+pub(crate) fn rewrite(path: &Path, old: &str, new: &str) -> Result<(), String> {
+    let shown = path.display();
+    let err = |e: io::Error| format!("{shown}: {e}");
+    let modified =
+        fs::metadata(path).and_then(|m| m.modified()).map_err(err)?;
+    if fs::read(path).map_err(err)? != old.as_bytes() {
+        return Err(format!("{shown} changed meanwhile"));
+    }
+    replace(path, new).map_err(err)?;
+    let file = fs::File::options().write(true).open(path);
+    file.and_then(|f| f.set_modified(modified)).map_err(err)
+}
+
 /// Replace the file at `path`, or the one it links to, by a rename: a crash
 /// leaves either text whole.
 fn replace(path: &Path, text: &str) -> io::Result<()> {

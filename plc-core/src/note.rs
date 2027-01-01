@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf, MAIN_SEPARATOR};
 use chrono::{DateTime, Local};
 use crate::at::link;
 use crate::vault::Palace;
-use crate::{fold_name, normalize_target, notes, rc, unspaced};
+use crate::{fold_name, kind, normalize_target, notes, rc, unspaced};
 
 /// What a run adds to the notes it writes: a postfix, which joins their file
 /// names and stamps, and an extra `@tag` line. The default adds nothing.
@@ -176,10 +176,21 @@ pub fn named_like(
     if target.exists() {
         return Ok(None);
     }
+    let name = target.file_name().and_then(|name| name.to_str());
+    only(root, name.map_or_else(Vec::new, |name| sharing(root, name)))
+}
+
+/// The notes of the vault at `root` named `file`, as links match names.
+fn sharing(root: &Path, file: &str) -> Vec<PathBuf> {
     let name = |p: &Path| p.file_name()?.to_str().map(fold_name);
-    let want = name(target);
-    let mut found: Vec<PathBuf> =
-        notes::walk(root).filter(|p| name(p) == want).collect();
+    let want = Some(fold_name(file));
+    notes::walk(root).filter(|p| name(p) == want).collect()
+}
+
+fn only(
+    root: &Path,
+    mut found: Vec<PathBuf>,
+) -> Result<Option<PathBuf>, String> {
     if found.len() < 2 {
         return Ok(found.pop());
     }
@@ -190,6 +201,32 @@ pub fn named_like(
         .collect();
     let n = found.len();
     Err(format!("{n} notes share the name: {}", shown.join(", ")))
+}
+
+/// The note of the vault at `root` that `given` names: a path to it, from
+/// here, the vault or its `notes`, else its name, as links match names.
+pub fn named(root: &Path, given: &str) -> Result<Option<PathBuf>, String> {
+    let given = given.trim();
+    let real = fs::canonicalize(root).map_err(|e| e.to_string())?;
+    let file = with_md(given);
+    let here = [PathBuf::from(&file), root.join("notes").join(&file)];
+    for path in here.into_iter().chain([root.join(&file)]) {
+        let Ok(path) = fs::canonicalize(path) else {
+            continue;
+        };
+        if let Ok(rel) = path.strip_prefix(&real) {
+            if path.is_file() && notes::is_note(&real, &path) {
+                return Ok(Some(root.join(rel)));
+            }
+        }
+    }
+    for name in [typed_md_name(given)?, md_name(given)?] {
+        let found = sharing(root, &name);
+        if !found.is_empty() {
+            return only(root, found);
+        }
+    }
+    Ok(None)
 }
 
 /// The path under `dir` that `name` is, if it is one a note there can have.
@@ -595,6 +632,34 @@ pub fn pointer(palace: &Palace, name: &str) -> std::io::Result<PathBuf> {
         fs::remove_file(&from)?;
     }
     Ok(dir.join(name))
+}
+
+/// Have each pointer that says `from`, a note in the vault, say `to`.
+pub fn repoint(palace: &Palace, from: &Path, to: &Path) -> std::io::Result<()> {
+    let root = palace.root();
+    let kinds = kind::kinds().iter();
+    let own = kinds.clone().filter_map(|kind| kind.shots?.last);
+    let shots = [LAST_SHOT].into_iter().chain(own);
+    let shots = shots.map(|name| (name.to_string(), root.to_path_buf()));
+    let kinds = kinds
+        .map(|k| (format!("last-{}", k.name), root.join(k.subdir)));
+    for (name, dir) in shots.chain(kinds) {
+        let path = pointer(palace, &name)?;
+        let (Some(mark), Ok(from), Ok(to)) = (
+            read_pointer(&path),
+            from.strip_prefix(&dir),
+            to.strip_prefix(&dir),
+        ) else {
+            continue;
+        };
+        // A shot's stamp line follows the path.
+        if let Some(rest) = mark.strip_prefix(&from.display().to_string()) {
+            if rest.is_empty() || rest.starts_with('\n') {
+                write_pointer(&path, &format!("{}{rest}", to.display()))?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Read a pointer file's basename, trimming the trailing newline; `None` if

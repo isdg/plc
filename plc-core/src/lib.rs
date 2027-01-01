@@ -15,6 +15,7 @@ pub mod note;
 pub mod notes;
 pub mod plugins;
 pub mod rc;
+pub mod rename;
 pub mod settings;
 pub mod shot;
 pub mod vault;
@@ -142,6 +143,29 @@ pub fn lone_link(line: &str) -> Option<&str> {
     (!inner.contains("[[")).then_some(inner)
 }
 
+/// Where a link's `inner` text holds its target's name.
+fn name_range(inner: &str) -> Range<usize> {
+    let path = &inner[..inner.find(['|', '#', '^']).unwrap_or(inner.len())];
+    let base_at = path.rfind('/').map_or(0, |s| s + 1);
+    let base = &path[base_at..];
+    let from = base_at + base.len() - base.trim_start().len();
+    from..from + base.trim().len()
+}
+
+/// `link`, one of `content`'s, as written once its target is named `new`:
+/// see [`rename_links`].
+pub(crate) fn rewritten(content: &str, link: &Link, new: &str) -> String {
+    let (inner, name) = (link.inner, name_range(link.inner));
+    let inner = [&inner[..name.start], new, &inner[name.end..]].concat();
+    let sigil = &content[link.range.start..][..1];
+    match sigil {
+        "[" => format!("[[{inner}]]"),
+        "@" => at::link(&inner),
+        _ if at::fits_ledger(&inner) => format!("{sigil}{inner}"),
+        _ => format!("{sigil}[[{inner}]]"),
+    }
+}
+
 /// Rename the targets of `content`'s links: `rename` gets each link and its
 /// target's name as written (compare it with [`fold_name`]) and may return a new one,
 /// which replaces it, keeping any path, `|alias`, `#heading` or `^block`.
@@ -154,26 +178,12 @@ where
     let mut out = String::with_capacity(content.len());
     let (mut at, mut renamed) = (0, 0);
     for link in links(content) {
-        let inner = link.inner;
-        let path = &inner[..inner.find(['|', '#', '^']).unwrap_or(inner.len())];
-        let base_at = path.rfind('/').map_or(0, |s| s + 1);
-        let base = &path[base_at..];
-        let name = base.trim();
+        let name = &link.inner[name_range(link.inner)];
         let Some(new) = rename(&link, name) else {
             continue;
         };
-        let lead = base.len() - base.trim_start().len();
-        let from = base_at + lead;
-        let inner = [&inner[..from], &new, &inner[from + name.len()..]];
-        let inner = inner.concat();
         out.push_str(&content[at..link.range.start]);
-        let sigil = &content[link.range.start..][..1];
-        out.push_str(&match sigil {
-            "[" => format!("[[{inner}]]"),
-            "@" => at::link(&inner),
-            _ if at::fits_ledger(&inner) => format!("{sigil}{inner}"),
-            _ => format!("{sigil}[[{inner}]]"),
-        });
+        out.push_str(&rewritten(content, &link, &new));
         at = link.range.end;
         renamed += 1;
     }

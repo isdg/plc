@@ -131,6 +131,35 @@ fn head_sigils(line: &str) -> Option<Vec<Range<usize>>> {
     Some(out)
 }
 
+/// Whether `link` of `content` names an account, a category or a tag of a
+/// ledger entry, rather than a note. `before` are the links ahead of it.
+pub(crate) fn is_of_ledger(
+    content: &str,
+    before: &[Link],
+    link: &Link,
+) -> bool {
+    let start = link.range.start;
+    let sigil = |at: usize| content[at..].starts_with(['#', '~']);
+    if sigil(start) || content[..start].ends_with(['#', '~']) {
+        return true;
+    }
+    let line_at = content[..start].rfind('\n').map_or(0, |n| n + 1);
+    if !is_entry_head(&content[line_at..]) {
+        return false;
+    }
+    // Past the links, only figures and signs stand before the memo.
+    let mut ahead = content[line_at..start].to_string();
+    let on_line = before.iter().filter(|l| l.range.start >= line_at);
+    for link in on_line.rev() {
+        let Range { start, end } = link.range;
+        ahead.replace_range(start - line_at..end - line_at, " ");
+    }
+    let sign = |t: &str| t.chars().all(|c| "$@#~>=".contains(c));
+    ahead
+        .split_whitespace()
+        .all(|t| sign(t) || is_code(t) || t.starts_with(is_figure))
+}
+
 /// The links of an entry's further `line`: a split leg's `#category`, alone
 /// or before its amount, or the `~tag`s it starts with.
 fn leg_sigils(line: &str) -> Vec<Range<usize>> {

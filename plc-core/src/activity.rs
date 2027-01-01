@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, FixedOffset, Local, NaiveDate};
@@ -110,6 +111,17 @@ pub fn note_bytes(
         add(day, &line[from..]);
     }
     out
+}
+
+/// Where `text`, the note `stem`, holds the name plc seeded it with, below
+/// its stamp and tags.
+pub(crate) fn title(text: &str, stem: &str) -> Option<Range<usize>> {
+    let mut lines = text.split_inclusive('\n');
+    notes::stamp(lines.next()?)?;
+    let line = lines.find(|line| !seeded(line))?;
+    let name = line.trim();
+    let start = name.as_ptr() as usize - text.as_ptr() as usize;
+    names(line, stem).then(|| start..start + name.len())
 }
 
 /// The time of `line` when its one stamp is all it holds, a `*` marker

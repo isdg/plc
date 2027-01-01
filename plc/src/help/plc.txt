@@ -15,6 +15,7 @@ NOTES BY DATE
 NOTES BY NAME
 
     note NAME         A note in the notes dir; add and no do the same.
+    mv NOTE NAME      Rename a note, and each link to it.
 
 LOOKING BACK
 

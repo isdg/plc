@@ -42,6 +42,8 @@ enum Cmd {
     Stat(cmd::stat::StatArgs),
     /// List the notes changed and the shots taken last.
     Recent(cmd::recent::RecentArgs),
+    /// Rename a note and the links to it.
+    Mv(cmd::mv::MvArgs),
     /// The kinds of note there are.
     #[command(flatten)]
     Kind(cmd::kind::KindCmd),
@@ -132,6 +134,7 @@ fn main() -> ExitCode {
         Cmd::BuiltIn(built_in) => built_in.run(&opts),
         Cmd::Stat(args) => with_palace(|p| cmd::stat::run(p, args)),
         Cmd::Recent(args) => with_palace(|p| cmd::recent::run(p, args)),
+        Cmd::Mv(args) => with_palace(|p| cmd::mv::run(p, args)),
         Cmd::Kind(kind) => kind.run(&opts),
         Cmd::Doctor(args) => cmd::doctor::run(args),
         Cmd::Config(args) => cmd::config::run(args),
