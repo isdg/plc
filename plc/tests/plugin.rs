@@ -43,11 +43,11 @@ fn an_enabled_plugin_gets_the_arguments_as_they_are() {
 
     let args = ["echo", "a b", "--help", "--", "-x", ""];
     let out = ok(&mut plc(&home, &args));
-    assert_eq!(out, "api 2\n<a b>\n<--help>\n<-->\n<-x>\n<>");
+    assert_eq!(out, "api 3\n<a b>\n<--help>\n<-->\n<-x>\n<>");
     let out = ok(&mut plc(&home, &["help", "echo"]));
-    assert_eq!(out, "api 2\n<--help>");
+    assert_eq!(out, "api 3\n<--help>");
     let out = ok(&mut plc(&home, &["help", "echo", "a", "b"]));
-    assert_eq!(out, "api 2\n<a>\n<b>\n<--help>");
+    assert_eq!(out, "api 3\n<a>\n<b>\n<--help>");
 }
 
 #[test]
@@ -58,7 +58,7 @@ fn a_plugin_can_have_another_name() {
     let short = ["plugin", "enable", "echo", "--as", "e"];
     assert_eq!(ok(&mut plc(&home, &short)), "Enabled e: ~/bin/plc-echo");
     for name in ["echo", "e"] {
-        assert_eq!(ok(&mut plc(&home, &[name, "a"])), "api 2\n<a>");
+        assert_eq!(ok(&mut plc(&home, &[name, "a"])), "api 3\n<a>");
     }
     for (name, want) in [("no", "a plc command already"), ("E", "lowercase")] {
         let args = ["plugin", "enable", "echo", "--as", name];
@@ -66,7 +66,7 @@ fn a_plugin_can_have_another_name() {
         assert!(err.contains(want), "{err}");
     }
     ok(&mut plc(&home, &["plugin", "disable", "e"]));
-    assert_eq!(ok(&mut plc(&home, &["echo"])), "api 2");
+    assert_eq!(ok(&mut plc(&home, &["echo"])), "api 3");
 }
 
 #[test]
@@ -81,7 +81,7 @@ fn a_plugin_has_plcs_stdin_and_exit_code() {
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped());
     let mut child = cmd.spawn().unwrap();
     child.stdin.take().unwrap().write_all(b"hi\n").unwrap();
-    assert_eq!(stdout(&child.wait_with_output().unwrap()), "api 2\nhi");
+    assert_eq!(stdout(&child.wait_with_output().unwrap()), "api 3\nhi");
 
     let out = plc(&home, &["three"]).output().unwrap();
     assert_eq!((out.status.code(), stderr(&out)), (Some(3), "no".into()));
@@ -132,7 +132,7 @@ fn a_path_enables_a_plugin_too() {
     let mut cmd = plc(&home, &["plugin", "enable", "./plc-echo"]);
     cmd.current_dir(there.parent().unwrap());
     ok(&mut cmd);
-    assert_eq!(ok(&mut plc(&home, &["echo"])), "api 2");
+    assert_eq!(ok(&mut plc(&home, &["echo"])), "api 3");
     let links = fs::read_dir(home.path(".plc/.plugins")).unwrap();
     let links = links.filter(|e| e.as_ref().unwrap().path().is_symlink());
     assert_eq!(links.count(), 1);
@@ -147,7 +147,7 @@ fn what_is_no_plugin_is_refused() {
     home.write("bin/plc-text", "no program\n");
     let path = |rel: &str| display(&home.path(rel));
     let cases = [
-        ("daily".to_string(), "daily is a plc command already"),
+        ("stat".to_string(), "stat is a plc command already"),
         ("no".to_string(), "no is a plc command already"),
         ("lsp".to_string(), "plc-lsp is not a plugin"),
         ("Voice".to_string(), "lowercase letters, digits and -"),
@@ -174,10 +174,6 @@ fn what_is_no_plugin_is_refused() {
 #[test]
 fn the_list_shows_what_is_wrong() {
     let home = Home::new("plugin-list");
-    let none = "  no plugins: none enabled, no plc-NAME on PATH";
-    let out = plc(&home, &["plugin"]).output().unwrap();
-    assert_eq!(stdout(&out), none);
-
     home.vault("palace");
     home.write(".plc/.plcrc", "vault = ~/palace\n");
     for name in ["voice", "todoist", "mail", "lsp"] {
@@ -192,7 +188,10 @@ fn the_list_shows_what_is_wrong() {
     let out = plc(&home, &["plugin"]).output().unwrap();
     let hidden = "hidden by the plc command of that name";
     let want = format!(
-        "  daily    broken     ~/bin/plc-voice ({hidden})\n  \
+        "  daily    enabled    built in\n  \
+         weekly   enabled    built in\n  \
+         shot     enabled    built in\n  \
+         daily    broken     ~/bin/plc-voice ({hidden})\n  \
          todoist  broken     ~/bin/plc-todoist (missing)\n  \
          voice    enabled    ~/bin/plc-voice\n  \
          mail     available  ~/bin/plc-mail"
@@ -243,12 +242,12 @@ fn doctor_asks_each_plugin_once() {
         ok(&mut plc(&home, &["plugin", "enable", "echo", "--as", name]));
     }
     let doctor = ok(&mut plc(&home, &["doctor"]));
-    let want = "api 2+doctor\n\n  ! plugin old: rebuild";
+    let want = "api 3+doctor\n\n  ! plugin old: rebuild";
     assert!(doctor.ends_with(want), "{doctor}");
     assert_eq!(doctor.matches("api").count(), 1, "{doctor}");
     assert!(!doctor.contains("no plugin echo"), "{doctor}");
     let fixed = ok(&mut plc(&home, &["doctor", "--fix"]));
-    assert!(fixed.contains("api 2+doctor\n<--fix>\n"), "{fixed}");
+    assert!(fixed.contains("api 3+doctor\n<--fix>\n"), "{fixed}");
 }
 
 /// Makes notes of its own, and says so.
@@ -277,7 +276,8 @@ fn a_plugin_can_have_a_kind_of_note() {
     let run = |args: &[&str]| ok(&mut plc(&home, args));
     assert_eq!(run(&["money"]), "ran");
     let list = run(&["plugin"]);
-    assert_eq!(list, "  money  enabled    ~/bin/plc-money");
+    let rows = list.lines().skip(3).collect::<Vec<_>>();
+    assert_eq!(rows, ["  money   enabled    ~/bin/plc-money"]);
 
     let recent = run(&["recent", "-k", "mo"]);
     assert!(recent.ends_with("  mo  2026-07-19+money"), "{recent}");
@@ -306,7 +306,7 @@ fn the_kind_of_a_plugin_outlives_it() {
     let out = plc(&home, &["money"]).output().unwrap();
     assert_eq!(out.status.code(), Some(2));
     let list = ok(&mut plc(&home, &["plugin"]));
-    assert_eq!(list, "  money  available  ~/bin/plc-money");
+    assert!(list.ends_with("\n  money   available  ~/bin/plc-money"), "{list}");
     let disable = ["plugin", "disable", "money"];
     let out = ok(&mut plc(&home, &disable));
     assert_eq!(out, "Forgot money: its notes are any others");

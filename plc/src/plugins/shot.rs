@@ -23,9 +23,10 @@ use clap::Args;
 use plc_core::kind::{DAILY, WEEKLY};
 use plc_core::{dated, shot};
 
-use crate::cmd::{daily, fold, recent};
+use crate::cmd::recent;
 use crate::config::Palace;
 use crate::note::{self, NoteOpts};
+use crate::plugins::{daily, fold};
 
 #[derive(Args)]
 pub struct ShotArgs {
@@ -88,6 +89,7 @@ pub fn run(args: ShotArgs, opts: &NoteOpts) -> Result<String, String> {
     }
     let palace = Palace::resolve()?;
     if args.list {
+        shot::check(args.weekly).map_err(|e| format!("shot: {e}"))?;
         let kind = if args.weekly { &WEEKLY } else { &DAILY };
         return recent::shots(&palace, kind)
             .map_err(|e| format!("shot: {e}"));

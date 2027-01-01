@@ -8,6 +8,7 @@
 mod cmd;
 mod help;
 mod note;
+mod plugins;
 
 use std::env;
 use std::ffi::OsString;
@@ -34,12 +35,9 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Create/resolve today's (or a given date's) daily note.
-    Daily(cmd::daily::DailyArgs),
-    /// Create/resolve this week's (or +N/-N weeks') note.
-    Weekly(cmd::weekly::WeeklyArgs),
-    /// Create a timestamped snapshot note in the daily dir (or a chosen path).
-    Shot(cmd::shot::ShotArgs),
+    /// The plugins that are in plc.
+    #[command(flatten)]
+    BuiltIn(plugins::BuiltInCmd),
     /// Render the bytes written each day as a calendar heatmap + stats.
     Stat(cmd::stat::StatArgs),
     /// List the notes changed and the shots taken last.
@@ -115,9 +113,7 @@ fn main() -> ExitCode {
     // A postfix ends up in a filename, and a tag in a `[[…]]` wikilink, so
     // validate both before they reach the note layer.
     let flags = match &cli.cmd {
-        Cmd::Daily(a) => Some(&a.note),
-        Cmd::Weekly(a) => Some(&a.note),
-        Cmd::Shot(a) => Some(&a.note),
+        Cmd::BuiltIn(b) => Some(b.note()),
         Cmd::Kind(k) => Some(k.note()),
         _ => None,
     };
@@ -132,9 +128,7 @@ fn main() -> ExitCode {
     // Note commands need a validated vault; those that can run without one
     // resolve it themselves.
     let result = match cli.cmd {
-        Cmd::Daily(args) => with_palace(|p| cmd::daily::run(p, args, &opts)),
-        Cmd::Weekly(args) => with_palace(|p| cmd::weekly::run(p, args, &opts)),
-        Cmd::Shot(args) => cmd::shot::run(args, &opts),
+        Cmd::BuiltIn(built_in) => built_in.run(&opts),
         Cmd::Stat(args) => with_palace(|p| cmd::stat::run(p, args)),
         Cmd::Recent(args) => with_palace(|p| cmd::recent::run(p, args)),
         Cmd::Kind(kind) => kind.run(&opts),

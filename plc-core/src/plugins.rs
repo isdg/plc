@@ -13,6 +13,18 @@ pub fn dir() -> Result<PathBuf, String> {
     Ok(rc::home()?.join(".plugins"))
 }
 
+/// The plugins that are in plc itself, on unless turned off.
+pub const BUILT_IN: &[&str] = &["daily", "weekly", "shot"];
+
+/// The file that says that the plugin `name`, one of [`BUILT_IN`], is off.
+pub fn off_mark(name: &str) -> Result<PathBuf, String> {
+    Ok(dir()?.join(format!("{name}.off")))
+}
+
+pub fn is_off(name: &str) -> bool {
+    BUILT_IN.contains(&name) && off_mark(name).is_ok_and(|at| at.exists())
+}
+
 /// What plc keeps of the kinds of note that plugins declare, a file for each
 /// plugin. All in it is plc's: a file of the user's is never here.
 pub fn kept_dir() -> Result<PathBuf, String> {

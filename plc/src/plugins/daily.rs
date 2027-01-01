@@ -14,10 +14,10 @@ use plc_core::dated::{self, Target, DAILY};
 use plc_core::kind;
 use plc_core::when::{self, Scope, Span};
 
-use crate::cmd::fold;
 use crate::cmd::list::{self, ListArgs};
 use crate::config::Palace;
 use crate::note::{self, NoteOpts};
+use crate::plugins::fold;
 
 #[derive(Args)]
 pub struct DailyArgs {

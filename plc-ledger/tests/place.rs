@@ -279,3 +279,12 @@ fn plc_is_told_of_the_tree() {
     assert_eq!(ok(&mut asked), want);
     assert!(!home.path(LEDGER).exists());
 }
+
+#[test]
+fn the_ledger_does_without_daily_notes() {
+    let home = Home::with_vault("place-off");
+    home.write(".plc/.plugins/daily.off", "");
+    let args = ["add", "4", "-a", "cash", "-c", "food", "-n"];
+    ok(&mut home.ledger(&args));
+    assert!(ok(&mut home.ledger(&["reg"])).contains("1 transaction(s)"));
+}

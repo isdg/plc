@@ -134,12 +134,14 @@ pub const RESERVED: &[&str] = &[
     "vault", "cats", "notes", "weekly-shot", "transactions",
 ];
 
-/// Every kind: those in plc, then the enabled ones that can be used.
+/// Every kind: those in plc that are not off, then the enabled ones that can
+/// be used.
 pub fn kinds() -> &'static [Kind] {
     static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
         let files = enabled().iter();
         let usable = files.filter_map(|file| file.kind.as_ref().ok());
-        BUILT_IN.iter().chain(usable).copied().collect()
+        let on = BUILT_IN.iter().filter(|k| !plugins::is_off(k.name));
+        on.chain(usable).copied().collect()
     });
     &KINDS
 }

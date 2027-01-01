@@ -136,6 +136,21 @@ fn what_is_no_text_writes_nothing() {
 }
 
 #[test]
+fn a_note_that_is_off_is_refused_before_a_word_is_said() {
+    let home = Home::new("off");
+    home.write(".plc/.plugins/daily.off", "");
+    let memo = home.write("memo.m4a", "sound");
+    let memo = memo.to_str().unwrap();
+    let off = "voice: daily is off: use -w, or run plc plugin enable daily";
+    for args in [&[][..], &["-n"]] {
+        assert_eq!(fail(pipe(home.voice(args), b"x")), off, "{args:?}");
+    }
+    assert_eq!(fail(home.voice(&["-f", memo]).output().unwrap()), off);
+    ok(pipe(home.voice(&["-w"]), b"x"));
+    ok(pipe(home.voice(&["idea"]), b"x"));
+}
+
+#[test]
 fn help_needs_no_vault() {
     let home = Home::new("help");
     home.write(".plc/.plcrc", "");

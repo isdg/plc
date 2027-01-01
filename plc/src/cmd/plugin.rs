@@ -3,7 +3,8 @@
 //! A plugin is a binary named `plc-<name>`, or the file of a kind of note,
 //! `<name>.kind` (see [`kind`]). Enabled, it is a link in [`plugins::dir`]:
 //! `plc <name> …` then runs the binary (see [`dispatch`]), or is a command
-//! of plc for the notes of that kind.
+//! of plc for the notes of that kind. Some are in plc itself, and on until
+//! they are turned off: [`plugins::BUILT_IN`].
 //!
 //!   `plc plugin`                 list the plugins enabled or on PATH
 //!   `plc plugin enable PLUGIN`   link the one on PATH, or at a path,
@@ -277,6 +278,9 @@ pub fn enabled() -> Vec<Plugin> {
 
 /// Whether a plugin `name`, not enabled, is there to be.
 pub fn is_available(name: &str) -> bool {
+    if plugins::is_off(name) {
+        return true;
+    }
     check(name).is_ok() && find(name).is_none() && on_path(name).is_some()
 }
 
@@ -297,6 +301,10 @@ fn find(name: &str) -> Option<Plugin> {
 }
 
 fn list() -> Result<String, String> {
+    let built_in = plugins::BUILT_IN.iter().map(|name| {
+        let state = if plugins::is_off(name) { "available" } else { "enabled" };
+        (name.to_string(), state, "built in".to_string())
+    });
     let mut rows: Vec<(String, &str, String)> = Vec::new();
     for plugin in enabled() {
         let path = rc::tilde(&plugin.path);
@@ -319,9 +327,7 @@ fn list() -> Result<String, String> {
     for (name, path) in available() {
         rows.push((name, "available", rc::tilde(&path)));
     }
-    if rows.is_empty() {
-        return Ok("  no plugins: none enabled, no plc-NAME on PATH".into());
-    }
+    let rows: Vec<_> = built_in.chain(rows).collect();
     let width = rows.iter().map(|(name, ..)| name.len()).max().unwrap_or(0);
     let lines: Vec<String> = rows
         .iter()
@@ -350,6 +356,12 @@ fn available() -> Vec<(String, PathBuf)> {
 }
 
 fn enable(plugin: &OsStr, name: Option<String>) -> Result<String, String> {
+    if let Some(built_in) = built_in(plugin) {
+        return match name {
+            None => turn_on(built_in),
+            Some(_) => Err(format!("{built_in} is in plc, by that name")),
+        };
+    }
     if let Some(kind) = plugins::kind_name(Path::new(plugin)) {
         return match name {
             None => enable_kind(kind, Path::new(plugin)),
@@ -375,11 +387,38 @@ fn enable(plugin: &OsStr, name: Option<String>) -> Result<String, String> {
     Ok(format!("Enabled {name}: {shown}"))
 }
 
-/// The kinds one `name` is to be used beside: one enabled already may be
-/// read anew, or moved.
+/// The plugin in plc itself that `plugin` names, if it is one's name.
+fn built_in(plugin: &OsStr) -> Option<&'static str> {
+    plugins::BUILT_IN.iter().copied().find(|name| plugin == *name)
+}
+
+fn turn_on(name: &str) -> Result<String, String> {
+    let mark = plugins::off_mark(name)?;
+    match fs::remove_file(&mark) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => {
+            Err(format!("{}: {e}", rc::tilde(&mark)))
+        }
+        _ => Ok(format!("Enabled {name}: built in")),
+    }
+}
+
+fn turn_off(name: &str) -> Result<String, String> {
+    if plugins::is_off(name) {
+        return Err(format!("{name} is not enabled"));
+    }
+    let mark = plugins::off_mark(name)?;
+    fs::create_dir_all(plugins::dir()?)
+        .and_then(|()| fs::write(&mark, ""))
+        .map_err(|e| format!("{}: {e}", rc::tilde(&mark)))?;
+    Ok(format!("Disabled {name}"))
+}
+
+/// The kinds one `name` is to be used beside: those in plc, off or not, and
+/// the enabled ones but itself, which may be read anew, or moved.
 fn others(name: &str) -> Vec<Kind> {
-    let stays = |k: &&Kind| k.name != name || kind::BUILT_IN.contains(k);
-    kind::kinds().iter().filter(stays).copied().collect()
+    let in_plc = kind::BUILT_IN;
+    let enabled = kind::kinds().iter().filter(|k| !in_plc.contains(k));
+    in_plc.iter().chain(enabled.filter(|k| k.name != name)).copied().collect()
 }
 
 fn enable_kind(name: &str, path: &Path) -> Result<String, String> {
@@ -457,6 +496,9 @@ fn forget(name: &str) -> Result<bool, String> {
 }
 
 fn disable(name: &str) -> Result<String, String> {
+    if let Some(built_in) = built_in(OsStr::new(name)) {
+        return turn_off(built_in);
+    }
     if !is_name(name) {
         return Err(format!("{name} is not enabled"));
     }
@@ -493,8 +535,10 @@ fn check(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether plc itself has a command `name`, one that is off too.
 fn is_reserved(name: &str) -> bool {
-    crate::builtins().iter().any(|builtin| builtin == name)
+    plugins::BUILT_IN.contains(&name)
+        || crate::builtins().iter().any(|builtin| builtin == name)
 }
 
 /// The plugin a file is the binary of, by its name.

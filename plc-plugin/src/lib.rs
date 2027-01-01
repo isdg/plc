@@ -36,7 +36,7 @@ pub use plc_core::wrap;
 /// The version of what plc and its plugins share. Raise it when the format
 /// of a note, or anything here, changes so that an older plugin would be
 /// wrong: plc then has each one rebuilt.
-pub const API: u32 = 2;
+pub const API: u32 = 3;
 
 /// The variable plc passes a plugin its own [`API`] in.
 pub const API_ENV: &str = "PLC_PLUGIN_API";
@@ -154,7 +154,7 @@ impl Context {
 
     /// Whether `shot` can be taken, to find out before the work it is for.
     pub fn check(&self, shot: &Shot) -> Result<(), String> {
-        shot.opts()?;
+        self.check_marks(shot)?;
         let palace = Palace::resolve()?;
         match &shot.target {
             Target::Note(name) => {
@@ -163,8 +163,16 @@ impl Context {
             Target::Murmur(name) => {
                 shot::named(&palace, &MURMUR, name).map(drop)
             }
-            Target::Daily | Target::Weekly => Ok(()),
+            Target::Daily => shot::check(false),
+            Target::Weekly => shot::check(true),
         }
+    }
+
+    /// [`Context::check`] but for where `shot` goes, when that is still to be
+    /// asked: its postfix and its tag, and that there is a vault.
+    pub fn check_marks(&self, shot: &Shot) -> Result<(), String> {
+        shot.opts()?;
+        Palace::resolve().map(drop)
     }
 
     /// Take a shot, as `plc shot` does, and return the path of its note.
@@ -357,7 +365,7 @@ mod tests {
     fn only_the_same_api_runs() {
         assert_eq!(check(None), Ok(()));
         assert_eq!(check(Some(&API.to_string())), Ok(()));
-        for other in ["0", "1", "", "2+other"] {
+        for other in ["0", "2", "", "3+other"] {
             let err = check(Some(other)).unwrap_err();
             assert!(err.ends_with("rebuild it"), "{err}");
         }

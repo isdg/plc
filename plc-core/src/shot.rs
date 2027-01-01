@@ -7,20 +7,41 @@ use std::path::{Path, PathBuf};
 use chrono::{Local, NaiveDate, NaiveTime};
 
 use crate::dated::{self, Target};
-use crate::kind::{Kind, NOTE};
+use crate::kind::{Kind, DAILY, NOTE, WEEKLY};
 use crate::note::{
     self, NoteOpts, LAST_SHOT, LAST_WEEKLY_SHOT, SIGNATURE,
 };
 use crate::notes;
+use crate::plugins::is_off;
 use crate::rc;
 use crate::vault::Palace;
 
 /// The tag of a shot file with no text yet.
 const SHOTS: &str = "shots";
 
+/// Whether the daily notes take a shot, or the weekly ones if `weekly`: not
+/// when they are off.
+pub fn check(weekly: bool) -> Result<(), String> {
+    let name = if weekly { WEEKLY.name } else { DAILY.name };
+    if !is_off(name) {
+        return Ok(());
+    }
+    let or = match weekly || is_off(WEEKLY.name) {
+        true => "",
+        false => "use -w, or ",
+    };
+    Err(format!("{name} is off: {or}run plc plugin enable {name}"))
+}
+
+/// [`note_of`] the day or week, when those notes are on.
+fn target(weekly: bool, opts: &NoteOpts) -> Result<Target, String> {
+    check(weekly)?;
+    note_of(weekly, opts)
+}
+
 /// The note a shot with `opts` goes to, or beside as a file: that of the
 /// day it is taken, today unless `opts` say, or of its week if `weekly`.
-fn target(weekly: bool, opts: &NoteOpts) -> Result<Target, String> {
+fn note_of(weekly: bool, opts: &NoteOpts) -> Result<Target, String> {
     let (day, today) = (opts.time().date_naive(), Local::now().date_naive());
     if !weekly {
         return Ok(dated::daily(day, today));
@@ -214,7 +235,7 @@ mod tests {
         let at = notes::stamp("x 2020-02-03 12:05:06 +0000").unwrap();
         let sign = Some("voice".to_string());
         let opts = NoteOpts::new(sign, None).unwrap().stamped(at.into());
-        let day = target(false, &opts).unwrap();
+        let day = note_of(false, &opts).unwrap();
         assert_eq!(day.filename, "2020-02-03.md");
         assert_eq!(day.marker, Some("*"));
         let note = root.join("day.md");

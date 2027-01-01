@@ -14,10 +14,10 @@ use clap::Args;
 use plc_core::dated::{self, Target, WEEKLY};
 use plc_core::{kind, rc, week, when};
 
-use crate::cmd::fold;
 use crate::cmd::list::{self, ListArgs};
 use crate::config::Palace;
 use crate::note::{self, NoteOpts};
+use crate::plugins::fold;
 
 #[derive(Args)]
 pub struct WeeklyArgs {

@@ -21,8 +21,7 @@ FLAGS
 
 TYPES
 
-    dl  wk            A daily or weekly note.
-    ds  ws            A shot, or a weekly one, with its first line of text.
+{dated}
 {kinds}
     nt                A note where plc note puts them.
 

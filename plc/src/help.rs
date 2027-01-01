@@ -8,6 +8,7 @@ use clap::Command;
 use plc_cli::help::{self, Pages};
 use plc_core::kind::{Kind, Naming, NOTE};
 use plc_core::notes;
+use plc_core::plugins::is_off;
 
 use crate::cmd::kind;
 
@@ -19,6 +20,7 @@ macro_rules! pages {
 
 /// Each command that is no kind of note, as typed, with its page; `{kinds}`
 /// in one is a line of its own.
+/// What is of a plugin that is off is left out of them.
 const PAGES: &Pages = pages! {
     "plc": "plc",
     "plc daily": "daily",
@@ -43,13 +45,22 @@ pub fn pages() -> &'static Pages {
             kind.naming != Naming::Dated && **kind != NOTE
         };
         let kinds: Vec<&Kind> = kind::all().iter().filter(has).collect();
+        let dated: Vec<&Kind> = kind::all()
+            .iter()
+            .filter(|kind| kind.naming == Naming::Dated)
+            .collect();
         let own = PAGES.iter().map(|(command, page)| {
-            let rows = match *command {
-                "plc recent" => types(&kinds),
-                "plc config" => keys(&kinds),
+            let page = match *command {
+                "plc" => of_those_on(page),
+                "plc recent" => page
+                    .replace("{dated}\n", &(types(&dated) + &shots(&dated)))
+                    .replace("{kinds}\n", &types(&kinds)),
+                "plc config" => {
+                    of_those_on(page).replace("{kinds}\n", &keys(&kinds))
+                }
                 _ => return (*command, *page),
             };
-            (*command, leak(page.replace("{kinds}\n", &rows)))
+            (*command, leak(page))
         });
         let of_kinds = kinds.iter().filter_map(|kind| {
             Some((leak(format!("plc {}", kind.name)), leak(of_kind(kind)?)))
@@ -133,6 +144,26 @@ fn types(kinds: &[&Kind]) -> String {
         format!("    {:<17} {article} {names} note.\n", codes.join("  "))
     });
     rows.chain(ones).collect()
+}
+
+/// The types of `plc recent` that the shots into notes of `kinds` are.
+fn shots(kinds: &[&Kind]) -> String {
+    let codes: Vec<_> = kinds.iter().filter_map(|kind| kind.shots).collect();
+    let what = match codes.len() {
+        0 => return String::new(),
+        1 => "A shot into one, with its first line of text.",
+        _ => "A shot, or a weekly one, with its first line of text.",
+    };
+    format!("    {:<17} {what}\n", codes.join("  "))
+}
+
+/// `page` less the lines that start with a plugin that is off.
+fn of_those_on(page: &str) -> String {
+    let is_on = |line: &&str| {
+        let first = line.split_whitespace().next().unwrap_or_default();
+        cfg!(test) || !(line.starts_with("    ") && is_off(first))
+    };
+    page.split_inclusive('\n').filter(is_on).collect()
 }
 
 /// The keys of `plc config` that `kinds` are.
