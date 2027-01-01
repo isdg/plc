@@ -193,7 +193,6 @@ alone):
         projects/
         sensible/
         triage/               # plc note
-      templates/
 
 and the dir of each kind of note you enabled.
 

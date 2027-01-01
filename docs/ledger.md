@@ -48,7 +48,7 @@ Point `plc` at a vault and scaffold it (skip if you already have one):
 
     $ export PALACE_DIR=~/vault
     $ plc init
-    init: ~/vault — 7 created, 0 already present (7 dirs)
+    init: ~/vault — 6 created, 0 already present (6 dirs)
 
 Record a few transactions. `plc ledger add` formats the line, writes it into
 today's ledger, and prints the file's path:
