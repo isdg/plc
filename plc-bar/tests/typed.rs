@@ -493,3 +493,32 @@ fn a_jump_goes_to_its_label_and_saves_nothing() {
     );
     assert!(note.ends_with("the lease if he leaves\n"), "{note}");
 }
+
+#[test]
+fn a_link_is_completed_from_the_vault() {
+    let home = Home::new("typed-link");
+    let notes = home.0.join("palace/notes");
+    for name in ["lease_paris", "lease_renewal", "idea"] {
+        fs::write(notes.join(name).with_extension("md"), "one\n").unwrap();
+    }
+    fs::create_dir_all(home.0.join("palace/.plc")).unwrap();
+    let config = home.0.join("palace/.plc/config");
+    fs::write(config, "[accounts]\nbank\n").unwrap();
+    let note = home.typed(
+        &[],
+        &[
+            (DAILY, "ask @lea"),
+            ("> ask @lea", "\t"),
+            ("lease_renewal   notes/lease_renewal.md", "\t"),
+            ("2/2", "\r"),
+            ("> ask @lease_renewal", " @id\t"),
+            ("@idea", " @zz\t"),
+            ("nothing to link named zz", "\x7f\x7fba\t"),
+            // Away from a link, Tab switches notes as before.
+            ("@bank", " \t"),
+            (WEEKLY, "\r"),
+        ],
+    );
+    let want = "ask @lease_renewal @idea @bank\n";
+    assert!(note.ends_with(want), "{note}");
+}

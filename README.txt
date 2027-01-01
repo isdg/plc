@@ -778,6 +778,20 @@ and in .plcrc, if you like, how the bar looks, in plc voice too:
   - Tab switches between today's note and this week's, and the status line
     says which, then the postfix and the @TAG; with -n, -m or -e it does
     nothing.
+  - Right after a link being typed, Tab completes it instead, with what
+    plc-lsp would: a note after @ or [[, an account or a category too, and
+    on a ledger entry after # and ~. The only name goes in at once; of more,
+    those that start with what is typed come first:
+
+        > call Anna about @lea
+        ────────────────────────────────────────────────────────────────
+          lease_paris     notes/home/lease_paris.md
+        ▌ lease_renewal   notes/home/lease_renewal.md
+          2/2                  enter accept   tab next   esc close
+
+    Typing on narrows them. Tab, Ctrl-J or Ctrl-N goes down and Shift-Tab,
+    Ctrl-K or Ctrl-P up; Enter or Ctrl-Y puts the name in, and Esc or Ctrl-E
+    closes the list. To switch notes right after a link, type a space first.
   - Alt-X, Alt-T, Alt-N and Alt-W turn the flag of that letter on or off
     while you type. The first three ask for what the flag takes in the
     status line, under the text, and begin with what it had last. Enter sets

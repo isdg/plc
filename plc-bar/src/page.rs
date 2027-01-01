@@ -2,15 +2,16 @@
 
 use std::io;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Duration;
 
-use plc_bar::event::{Event, KeyCode, KeyEventKind};
-use plc_bar::input::{latin, Asked, Input, Spot};
+use plc_bar::input::{Asked, Input, Spot};
 use plc_bar::jump::Jump;
+use plc_bar::menu::Menu;
 use plc_bar::search::Search;
 use plc_bar::style::Stylize as _;
 use plc_bar::{Bar, Prompt, Span, View};
-use plc_plugin::{wrap, Context, Open, Shot};
+use plc_plugin::{wrap, Context, Linked, Open, Shot};
 
 use crate::details;
 use crate::stash::Stash;
@@ -19,6 +20,7 @@ use crate::Cli;
 const STASHED: &str = "1 stashed (ctrl-shift-s)";
 const SEARCHING: &[&str] = &["enter stay", "esc back"];
 const JUMPING: &[&str] = &["enter nearest", "esc back"];
+const CHOOSING: &[&str] = &["enter accept", "tab next", "esc close"];
 const ASKING: &[&str] = &["enter set", "esc back"];
 /// How long to wait for a key; the bar only changes on one.
 const WAIT: Duration = Duration::from_secs(3600);
@@ -48,6 +50,11 @@ pub trait Page {
     fn on_text(&mut self, _text: &str) {}
 
     fn tab(&mut self) {}
+
+    /// What a link in the text can name, if it can have links.
+    fn links(&self) -> Option<Result<Vec<Linked>, String>> {
+        None
+    }
 
     /// Whether leaving `text` would lose something.
     fn is_dirty(&self, text: &str) -> bool {
@@ -90,13 +97,11 @@ pub fn typed<P: Page>(
 ) -> io::Result<bool> {
     let mut leaving = false;
     let mut alert = None;
+    let mut names: Option<Rc<[Linked]>> = None;
     page.on_text(input.text());
     let done = loop {
         show(bar, input, page, alert.take())?;
         let Some(event) = bar.event(WAIT)? else { continue };
-        if is_tab(&event) {
-            page.tab();
-        }
         let width = plc_bar::text_width()?;
         let asked = input.on(&event, width);
         page.on_text(input.text());
@@ -115,6 +120,22 @@ pub fn typed<P: Page>(
             // The rows in view are not those of what is typed.
             Some(Asked::Window(_) | Asked::Jump)
                 if page.under().is_some() => {}
+            Some(Asked::Tab) => page.tab(),
+            Some(Asked::Complete) => {
+                let found = match &names {
+                    Some(names) => Some(Ok(names.clone())),
+                    None => page.links().map(|l| l.map(Rc::from)),
+                };
+                match found {
+                    Some(Ok(found)) => {
+                        names = Some(found.clone());
+                        alert = input.complete(found).err();
+                        page.on_text(input.text());
+                    }
+                    Some(Err(why)) => alert = Some(why),
+                    None => page.tab(),
+                }
+            }
             Some(Asked::Jump) => input.jump_in(bar.rows(), width),
             Some(Asked::Window(spot)) => {
                 let rows = bar.rows();
@@ -146,6 +167,9 @@ fn show<P: Page>(
     let labels = jump.map(Jump::labels).unwrap_or_default();
     let finding = search.map(|search| (search.label(), SEARCHING));
     let finding = finding.or(jump.map(|jump| (jump.label(), JUMPING)));
+    let menu = input.menu();
+    let choosing = menu.map(|menu| (Menu::label(menu), CHOOSING));
+    let finding = finding.or(choosing);
     let under = page.under();
     let prompt = under.map(|(label, _)| {
         Prompt { label, text: input.text(), cursor: input.cursor() }
@@ -161,12 +185,14 @@ fn show<P: Page>(
         (_, Some((label, keys))) => (parts([label]), keys, page.details()),
         _ => (page.status(), page.keys(), page.details()),
     };
+    let details = if menu.is_some() { &[] } else { details };
     let text = under.map_or(input, |(_, text)| text);
     bar.draw(&View {
         text: text.text(),
         cursor: Some(text.cursor()),
         mark: search.and_then(Search::found).filter(|_| prompt.is_none()),
         labels: &labels,
+        menu,
         prompt,
         status,
         name,
@@ -284,6 +310,10 @@ impl Page for NewShot<'_> {
             return Ok(false);
         }
         self.ctx.check(&self.cli.shot()).map(|()| true)
+    }
+
+    fn links(&self) -> Option<Result<Vec<Linked>, String>> {
+        Some(self.ctx.links())
     }
 
     fn stash(&mut self, input: &mut Input) -> Result<(), String> {
@@ -516,7 +546,8 @@ impl Page for Name<'_> {
 }
 
 /// The text of a note there already, saved on Enter.
-pub struct Edit {
+pub struct Edit<'a> {
+    pub ctx: &'a Context,
     pub note: Open,
     pub details: Vec<String>,
     /// Whether long lines are broken: not in a note of a plugin's own.
@@ -525,8 +556,12 @@ pub struct Edit {
     pub refused: Option<String>,
 }
 
-impl Page for Edit {
+impl Page for Edit<'_> {
     const AGAIN: &str = "esc again to discard the changes";
+
+    fn links(&self) -> Option<Result<Vec<Linked>, String>> {
+        Some(self.ctx.links())
+    }
 
     fn status(&self) -> Vec<Vec<Span>> {
         let name = self.note.path().file_stem().unwrap_or_default();
@@ -563,9 +598,4 @@ impl Page for Edit {
 
 fn parts(of: impl IntoIterator<Item = String>) -> Vec<Vec<Span>> {
     of.into_iter().map(|part| vec![part.dim()]).collect()
-}
-
-fn is_tab(event: &Event) -> bool {
-    matches!(event, Event::Key(key)
-        if latin(key) == KeyCode::Tab && key.kind == KeyEventKind::Press)
 }

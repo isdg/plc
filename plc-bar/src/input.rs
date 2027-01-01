@@ -1,14 +1,18 @@
 //! A text being typed: its cursor, and the keys that edit it.
 
 use std::ops::Range;
+use std::rc::Rc;
 
 use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers,
 };
+use plc_plugin::complete::Opened;
 use plc_plugin::wrap::columns;
+use plc_plugin::Linked;
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::jump::Jump;
+use crate::menu::{typed, Menu};
 use crate::search::Search;
 use crate::{place, wrap};
 
@@ -24,6 +28,7 @@ pub struct Input {
     step: Step,
     search: Option<Search>,
     jump: Option<Jump>,
+    menu: Option<Menu>,
     /// What was searched for last.
     sought: String,
 }
@@ -58,6 +63,10 @@ pub enum Asked {
     Clear,
     /// To go to the start of this row, with `go_to_row`.
     Window(Spot),
+    /// What Tab is for, away from a link.
+    Tab,
+    /// To complete the link being typed, with `complete`.
+    Complete,
     /// To jump among the rows in view, with `jump_in`.
     Jump,
     /// What Alt and this letter are for: nothing in a text.
@@ -144,6 +153,40 @@ impl Input {
         }
     }
 
+    /// The names open to complete a link in it.
+    pub fn menu(&self) -> Option<&Menu> {
+        self.menu.as_ref()
+    }
+
+    /// Complete the link being typed with one of `names`: the only one that
+    /// matches, or one to choose. Why, when there is none.
+    pub fn complete(&mut self, names: Rc<[Linked]>) -> Result<(), String> {
+        let Some(open) = Opened::at(&self.text, self.cursor) else {
+            return Ok(());
+        };
+        let menu = Menu::new(names, open, &self.text, self.cursor);
+        let typed = typed(&open, &self.text, self.cursor);
+        let Some(menu) = menu else {
+            return Err(format!("nothing to link named {typed}"));
+        };
+        if menu.len() > 1 {
+            self.menu = Some(menu);
+            return Ok(());
+        }
+        if menu.taken().1 == self.text[open.start..self.cursor] {
+            return Err(format!("nothing else to link named {typed}"));
+        }
+        self.past.push((self.text.clone(), self.cursor));
+        self.take(&menu);
+        Ok(())
+    }
+
+    fn take(&mut self, menu: &Menu) {
+        let (from, written) = menu.taken();
+        self.cut_to(from);
+        self.insert(&written);
+    }
+
     /// Start over with `text`, its cursor at the end. Undo can't go back
     /// past it: the text there may by now be elsewhere.
     pub fn replace(&mut self, text: &str) {
@@ -183,6 +226,14 @@ impl Input {
             }
             _ => return None,
         };
+        // One thing is open at a time.
+        let alone = asked.is_none() && self.search.is_none();
+        let menu = self.menu.take().filter(|_| alone);
+        let same = self.text == before.0 && self.cursor == before.1;
+        self.menu = match same {
+            true => menu,
+            false => menu.and_then(|m| m.after(&self.text, self.cursor)),
+        };
         let typing = matches!(self.step, Step::Word | Step::Space);
         let joins = was == Step::Word && typing;
         if self.text != before.0 && self.step != Step::Undo && !joins {
@@ -197,7 +248,10 @@ impl Input {
         let alt = has(KeyModifiers::ALT);
         let by_word = ctrl || alt;
         let was = std::mem::take(&mut self.step);
-        if self.search_key(key) || self.jump_key(key) {
+        if self.search_key(key)
+            || self.jump_key(key)
+            || self.menu_key(key)
+        {
             return None;
         }
         match latin(key) {
@@ -209,6 +263,10 @@ impl Input {
             }
             KeyCode::Enter => return Some(Asked::Enter),
             KeyCode::Esc => return Some(Asked::Cancel),
+            KeyCode::Tab if key.kind == KeyEventKind::Press => {
+                let link = Opened::at(&self.text, self.cursor).is_some();
+                return Some(if link { Asked::Complete } else { Asked::Tab });
+            }
             KeyCode::Left if by_word => self.cursor = self.word_left(),
             KeyCode::Right if by_word => self.cursor = self.word_right(),
             KeyCode::Left => self.cursor = self.left(),
@@ -326,6 +384,38 @@ impl Input {
             _ => return false,
         }
         self.jump = Some(jump);
+        true
+    }
+
+    /// Take `key` in the menu, if one is open; false when it is for the
+    /// text, which narrows the menu or closes it.
+    fn menu_key(&mut self, key: &KeyEvent) -> bool {
+        let Some(mut menu) = self.menu.take() else { return false };
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let by = match latin(key) {
+            KeyCode::BackTab | KeyCode::Up => -1,
+            KeyCode::Tab if is_shifted(key) => -1,
+            KeyCode::Tab | KeyCode::Down => 1,
+            KeyCode::Char('k' | 'p') if ctrl => -1,
+            KeyCode::Char('j' | 'n') if ctrl => 1,
+            KeyCode::Enter if !alt && !is_shifted(key) => {
+                self.take(&menu);
+                return true;
+            }
+            KeyCode::Char('y') if ctrl => {
+                self.take(&menu);
+                return true;
+            }
+            KeyCode::Esc => return true,
+            KeyCode::Char('e' | 'c' | 'g') if ctrl => return true,
+            _ => {
+                self.menu = Some(menu);
+                return false;
+            }
+        };
+        menu.step(by);
+        self.menu = Some(menu);
         true
     }
 
@@ -788,6 +878,90 @@ mod tests {
         ] {
             assert_eq!(after(text, &keys(typed)), want, "{text} {typed}");
         }
+    }
+
+    /// The text and what is under it after `typed`, where Tab is `>`, when
+    /// Tab was asked to complete it with these names.
+    fn completed(text: &str, typed: &str) -> (String, String) {
+        let names = ["bank", "lease_paris", "Lease_old", "my lease", "release"];
+        let named = |name: &str| Linked { name: name.into(), of: "".into() };
+        let names: Rc<[Linked]> = names.map(named).into();
+        let cursor = text.find('|').unwrap();
+        let text = text.replacen('|', "", 1);
+        let mut input = Input { text, cursor, ..Input::default() };
+        let mut under = String::new();
+        for (code, mods) in keys(typed) {
+            let code = match code {
+                KeyCode::Char('>') => KeyCode::Tab,
+                code => code,
+            };
+            let event = Event::Key(KeyEvent::new(code, mods));
+            under = match input.on(&event, 80) {
+                Some(Asked::Complete) => {
+                    input.complete(names.clone()).err().unwrap_or_default()
+                }
+                Some(asked) => format!("{asked:?}"),
+                None => String::new(),
+            };
+        }
+        if let Some(menu) = input.menu() {
+            under = menu.label();
+        }
+        let mut text = input.text;
+        text.insert(input.cursor, '|');
+        (text, under)
+    }
+
+    #[test]
+    fn tab_completes_the_link_being_typed() {
+        for (text, typed, want, under) in [
+            // The only name goes in at once.
+            ("see @ba| x", ">", "see @bank| x", ""),
+            ("[[REL|", ">", "[[release]]|", ""),
+            ("@my|", ">", "[[my lease]]|", ""),
+            // Of more, those that start with it come first.
+            ("@lea|", ">", "@lea|", "1/4"),
+            ("@lea|", ">$", "@lease_paris|", ""),
+            ("@lea|", ">>$", "@Lease_old|", ""),
+            ("@lea|", ">^n^j^p^y", "@Lease_old|", ""),
+            ("@lea|", ">^k$", "@release|", ""),
+            ("@lea|", ">>>>>$", "@lease_paris|", ""),
+            ("[[lea|]]", ">$", "[[lease_paris|]]", ""),
+            // It narrows as the name is typed, and closes past it.
+            ("@lea|", ">>se_", "@lease_|", "1/2"),
+            ("@lea|", ">se_p$", "@lease_paris|", ""),
+            ("@lea|", ">se_<<", "@leas|", "1/4"),
+            ("@lea|", "> ", "@lea |", ""),
+            ("@lea|", ">zz", "@leazz|", ""),
+            ("a @lea|", ">^a", "|a @lea", ""),
+            // Esc and its like close it, and no more.
+            ("@lea|", ">!", "@lea|", ""),
+            ("@lea|", ">^e", "@lea|", ""),
+            ("@lea|", ">^c", "@lea|", ""),
+            ("@lea|", ">!!", "@lea|", "Cancel"),
+            ("@lea|", ">^r", "@lea|", ""),
+            // Undone as one.
+            ("@lea|", ">$^_", "@lea|", ""),
+            ("@ba|", ">^_", "@ba|", ""),
+            // No name, or no link.
+            ("@zz|", ">", "@zz|", "nothing to link named zz"),
+            ("@bank|", ">", "@bank|", "nothing else to link named bank"),
+            ("bank|", ">", "bank|", "Tab"),
+            ("@bank |", ">", "@bank |", "Tab"),
+            ("|", ">", "|", "Tab"),
+        ] {
+            let want = (want.to_string(), under.to_string());
+            assert_eq!(completed(text, typed), want, "{text} {typed}");
+        }
+    }
+
+    #[test]
+    fn a_key_held_asks_for_one_tab() {
+        let mut input = Input::default();
+        let mut key = KeyEvent::new(KeyCode::Tab, NONE);
+        assert_eq!(input.on(&Event::Key(key), 80), Some(Asked::Tab));
+        key.kind = KeyEventKind::Repeat;
+        assert_eq!(input.on(&Event::Key(key), 80), None);
     }
 
     /// The text after Alt-j among its `rows`, and then what is `typed`.

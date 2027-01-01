@@ -4,6 +4,7 @@
 
 pub mod input;
 pub mod jump;
+pub mod menu;
 pub mod search;
 
 use std::fs::File;
@@ -25,10 +26,12 @@ use crossterm::event::{
 use crossterm::style::{Print, StyledContent, Stylize as _};
 use crossterm::{cursor, execute, queue, terminal};
 use plc_plugin::wrap::{columns, TAB};
-use plc_plugin::Context;
+use plc_plugin::{Context, Linked};
 use rustix::event::{PollFd, PollFlags, Timespec};
 use unicode_segmentation::UnicodeSegmentation as _;
 use unicode_width::UnicodeWidthStr as _;
+
+use crate::menu::Menu;
 
 /// plc's own too: the workspace has one version.
 const VERSION: &str = concat!(" v", env!("CARGO_PKG_VERSION"));
@@ -42,6 +45,8 @@ const LEAD: usize = 2;
 const BETWEEN: &str = "   ";
 /// What a long name in the status is cut to at least, to show the first key.
 const NAME: usize = 12;
+/// The most names of a menu shown at once.
+const NAMES: usize = 5;
 /// The widest the text gets: that of its lines once saved.
 const TEXT: usize = plc_plugin::wrap::WIDTH;
 
@@ -137,6 +142,8 @@ pub struct View<'a> {
     pub labels: &'a [(usize, char)],
     /// Shown dim after `text`: a guess, or what to do when there is none.
     pub dim: &'a str,
+    /// The names to choose from, over the status.
+    pub menu: Option<&'a Menu>,
     /// Has the cursor when there is one; that of `text` only keeps its row
     /// in view.
     pub prompt: Option<Prompt<'a>>,
@@ -412,7 +419,10 @@ fn lines(
     // The status, the details and the row the cursor ends on take one each.
     let details = details(look, view, width).filter(|_| height >= SHORT);
     let taken = above + below.len() + 2 + usize::from(details.is_some());
-    let tall = height.saturating_sub(taken).max(1);
+    let names = view.menu.map_or(0, |menu| {
+        menu.len().min(NAMES).min(height.saturating_sub(taken + 1))
+    });
+    let tall = height.saturating_sub(taken + names).max(1);
     // The end of the text, unless the cursor is above it: then the rows
     // around the cursor, once it has left those in view.
     let end = rows.len().saturating_sub(tall);
@@ -455,6 +465,7 @@ fn lines(
         lines.push(line);
     }
     lines.extend(below);
+    lines.extend(view.menu.into_iter().flat_map(|m| menu(m, names, framed)));
     let at = at.map(|(row, column)| {
         let edge = width.saturating_sub(1).min(LEAD + TEXT);
         (row - first + above, (column + LEAD).min(edge))
@@ -652,6 +663,28 @@ fn squeezed(look: Look, view: &View, width: usize) -> Vec<Vec<Span>> {
         *name = StyledContent::new(*name.style(), cut(name.content(), kept));
     }
     parts
+}
+
+/// `rows` of the menu's names, each with what it is where there is room.
+fn menu(menu: &Menu, rows: usize, width: usize) -> Vec<Vec<Span>> {
+    let room = width.saturating_sub(LEAD);
+    let shown: Vec<_> = menu.rows(rows).collect();
+    let wide = shown.iter().map(|(_, l)| l.name.width()).max();
+    let wide = wide.unwrap_or_default().min(room);
+    let row = |(here, link): &(bool, &Linked)| {
+        let name = cut(&link.name, wide);
+        let gap = " ".repeat(wide - name.width() + BETWEEN.len());
+        let of = cut(&link.of, room.saturating_sub(wide + BETWEEN.len()));
+        let mut line = match here {
+            true => vec!["▌ ".to_string().blue(), name.bold()],
+            false => vec![" ".repeat(LEAD).stylize(), name.stylize()],
+        };
+        if !of.is_empty() {
+            line.push(format!("{gap}{of}").dim());
+        }
+        line
+    };
+    shown.iter().map(row).collect()
 }
 
 fn details(look: Look, view: &View, width: usize) -> Option<Vec<Span>> {
@@ -1053,6 +1086,45 @@ mod tests {
         assert_eq!(shown("one two", &[(4, 's')], 6), "┃ one |┃ swo");
         // With no room after it.
         assert_eq!(shown("abcd", &[(4, 's')], 6), "┃ abcs");
+    }
+
+    #[test]
+    fn a_menu_is_between_the_text_and_the_status() {
+        let link = |i: usize| Linked {
+            name: format!("name{}", "e".repeat(i)),
+            of: format!("notes/{i}.md"),
+        };
+        let names: std::rc::Rc<[Linked]> = (0..7).map(link).collect();
+        let open = plc_plugin::complete::Opened::at("@na", 3).unwrap();
+        let mut menu = Menu::new(names, open, "@na", 3).unwrap();
+        let shown = |menu: &Menu, look, width, height| {
+            let cursor = Some(3);
+            let view = View { cursor, menu: Some(menu), ..view("@na", "") };
+            let (lines, at) = lines(look, &view, width, height);
+            let lines = plain(&lines);
+            assert!(lines.len() < height, "{height}: {lines:?}");
+            assert!(lines.iter().all(|l| l.width() <= width), "{lines:?}");
+            assert!(lines[at.unwrap().0].contains("@na"), "{lines:?}");
+            let from = lines.iter().position(|l| l.contains("name"));
+            from.map_or(vec![], |i| lines[i..lines.len() - 1].to_vec())
+        };
+        menu.step(1);
+        let all = shown(&menu, Look::Claude, 40, 24);
+        assert_eq!(all.len(), NAMES);
+        assert_eq!(all[0], "  name       notes/0.md");
+        assert_eq!(all[1], "▌ namee      notes/1.md");
+        // The one gone to is in view, and a low terminal has fewer.
+        menu.step(-2);
+        for look in [Look::Claude, Look::Fx] {
+            for width in [12, 40, 200] {
+                for height in 6..24 {
+                    let rows = shown(&menu, look, width, height);
+                    assert!(rows.iter().any(|r| r.starts_with('▌')));
+                }
+            }
+        }
+        assert_eq!(shown(&menu, Look::Claude, 40, 7).len(), 2);
+        assert_eq!(shown(&menu, Look::Claude, 40, 5).len(), 0);
     }
 
     #[test]

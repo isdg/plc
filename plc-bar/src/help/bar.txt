@@ -43,8 +43,14 @@ KEYS
     enter             Save the shot.
     shift-enter       Start a new line; alt-enter and ctrl-j do too, in a
                       terminal that can't tell shift-enter from enter.
-    tab               Switch between today's note and this week's; only
-                      for those two.
+    tab               Right after a link being typed, as @lea or [[lea:
+                      complete it with a note, an account or a category, and
+                      so after # or ~ on a ledger entry. Of more than one,
+                      type on, or go down with tab, ctrl-j or ctrl-n and up
+                      with shift-tab, ctrl-k or ctrl-p; enter or ctrl-y puts
+                      it in, esc or ctrl-e closes the list.
+                      Elsewhere, switch between today's note and this
+                      week's; only for those two.
     alt-x, alt-t      Turn -x or -t on or off under the text. On, it asks for
                       what it takes, to begin with what it had last: enter
                       sets it, or leaves it off when blank, and esc goes
