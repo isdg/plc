@@ -518,3 +518,34 @@ fn a_rename_off_a_link_is_of_the_note_and_may_be_refused() {
     let ready = lsp.at("textDocument/prepareRename", &a, on_none);
     assert_eq!(ready, Value::Null);
 }
+
+#[test]
+fn a_rename_edits_what_is_open_however_its_uri_is_spelled() {
+    let vault = Vault::new("rename-uri");
+    let link = Vault(vault.0.with_extension("link"));
+    let _ = fs::remove_file(&link.0);
+    std::os::unix::fs::symlink(&vault.0, &link.0).unwrap();
+    for name in ["a+b.md", "a [b].md", "n.md"] {
+        fs::write(vault.0.join("notes").join(name), "@дар\n").unwrap();
+    }
+    let dir = vault.uri("notes");
+    let uris = [
+        format!("{dir}/a%2Bb.md"),
+        format!("{dir}/a%20%5b%62%5d.md"),
+        link.uri("notes/n.md"),
+    ];
+    let mut lsp = Lsp::start(&vault, false, false);
+    for uri in &uris {
+        lsp.open(uri, "unsaved\n@дар\n");
+    }
+    let got = rename(&mut lsp, &uris[0], (1, 2), "речь");
+    let changes = got["result"]["documentChanges"].as_array().unwrap();
+    for uri in &uris {
+        let of = |c: &&Value| c["textDocument"]["uri"] == json!(uri);
+        let change = changes.iter().find(of).unwrap_or_else(|| {
+            panic!("no {uri}: {got}")
+        });
+        assert_eq!(change["edits"][0]["range"]["start"]["line"], 1, "{uri}");
+    }
+    let _ = fs::remove_file(&link.0);
+}
