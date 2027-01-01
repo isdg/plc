@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{OnceLock, RwLock};
 
 use dashmap::DashMap;
-use plc_core::at;
+use plc_core::complete::Opened;
 use plc_core::settings::Kind;
 use plc_core::{fold_name, links, normalize_target, vault::palace_dir};
 use serde_json::Value;
@@ -239,34 +239,17 @@ fn link_tokens(
     out
 }
 
-/// How a completed link is written.
-#[derive(Clone, Copy)]
-enum Form {
-    /// After `[[`, up to `close`.
-    Bracketed { close: &'static str },
-    /// In place of its sigil and what is typed after it.
-    Bare(char),
-}
-
 fn completion_items(
     v: &Vault,
     range: Range,
-    form: Form,
+    open: Opened,
 ) -> Vec<CompletionItem> {
     let edit = |name: &str| {
-        let text = match form {
-            Form::Bracketed { close } => format!("{name}{close}"),
-            Form::Bare('@') => at::link(name),
-            Form::Bare(c) if at::fits_ledger(name) => format!("{c}{name}"),
-            Form::Bare(c) => format!("{c}[[{name}]]"),
-        };
+        let text = open.written(name);
         Some(CompletionTextEdit::Edit(TextEdit::new(range, text)))
     };
     // Clients match it against the text replaced, which holds the sigil.
-    let filter = |name: &str| match form {
-        Form::Bracketed { .. } => None,
-        Form::Bare(c) => Some(format!("{c}{name}")),
-    };
+    let filter = |name: &str| open.sigil().map(|c| format!("{c}{name}"));
     let notes = v.notes().map(|(path, note)| {
         let rel = path.strip_prefix(v.root()).unwrap_or(path);
         CompletionItem {
@@ -294,42 +277,6 @@ fn completion_items(
         }
     });
     notes.chain(ledger).collect()
-}
-
-/// The open `[[` before `col` in `line`: the byte where the typed name
-/// starts. `None` once the link is closed or has reached its alias/anchor.
-fn open_link(line: &str, col: usize) -> Option<usize> {
-    let before = &line[..col];
-    let start = before.rfind("[[")? + 2;
-    let typed = &before[start..];
-    (!typed.contains([']', '|', '#', '^'])).then_some(start)
-}
-
-/// The bare link being typed before `col` in `line`: the byte of its sigil,
-/// and the sigil. `#` and `~` count only with `in_entry`, on a ledger entry.
-fn open_bare(line: &str, col: usize, in_entry: bool) -> Option<(usize, char)> {
-    let before = &line[..col];
-    let (at, sigil) = before.char_indices().rev().find(|&(at, c)| {
-        let lead = &before[..at];
-        match c {
-            '@' => at::opens(lead),
-            '#' | '~' => in_entry && lead.ends_with([' ', '\t']),
-            _ => false,
-        }
-    })?;
-    let typed = &before[at + 1..];
-    let whole = at::name_len(&format!("{typed}x")) == typed.len() + 1;
-    (whole && !typed.contains(['#', '^'])).then_some((at, sigil))
-}
-
-/// Whether line `n` is of a ledger entry whose account is bare.
-fn in_bare_entry(idx: &LineIndex, n: usize) -> bool {
-    let above = (0..=n).rev().map(|n| idx.line(n));
-    above
-        .take_while(|line| !line.trim().is_empty())
-        .find(|line| at::is_entry_head(line))
-        .and_then(|head| head.split_whitespace().find(|t| t.starts_with('@')))
-        .is_some_and(|account| at::fits_ledger(&account[1..]))
 }
 
 #[tower_lsp::async_trait]
@@ -550,25 +497,14 @@ impl LanguageServer for Backend {
             return Ok(None);
         };
         let idx = LineIndex::new(&text, self.enc());
-        let line = idx.line(at.position.line as usize);
-        let line_start = idx.offset(Position::new(at.position.line, 0));
-        let col = idx.offset(at.position) - line_start;
-        let (start, form) = if let Some(start) = open_link(line, col) {
-            let closed = line[col..].starts_with("]]");
-            let close = if closed { "" } else { "]]" };
-            (start, Form::Bracketed { close })
-        } else {
-            let in_entry = in_bare_entry(&idx, at.position.line as usize);
-            let Some((start, sigil)) = open_bare(line, col, in_entry) else {
-                return Ok(None);
-            };
-            (start, Form::Bare(sigil))
+        let Some(open) = Opened::at(&text, idx.offset(at.position)) else {
+            return Ok(None);
         };
         let Some(lock) = self.vault().await else {
             return Ok(None);
         };
-        let range = Range::new(idx.position(line_start + start), at.position);
-        let items = completion_items(&lock.read().unwrap(), range, form);
+        let range = Range::new(idx.position(open.start), at.position);
+        let items = completion_items(&lock.read().unwrap(), range, open);
         Ok(Some(CompletionResponse::Array(items)))
     }
 
@@ -588,32 +524,5 @@ impl LanguageServer for Backend {
                 }));
         }
         Ok(item)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{open_bare, open_link};
-
-    #[test]
-    fn open_link_finds_the_typed_name() {
-        assert_eq!(open_link("see [[да", 10), Some(6));
-        assert_eq!(open_link("[[", 2), Some(2));
-        assert_eq!(open_link("[[a]] b", 7), None);
-        assert_eq!(open_link("[[a|al", 6), None);
-        assert_eq!(open_link("[[a]] [[b", 9), Some(8));
-        assert_eq!(open_link("no link", 7), None);
-    }
-
-    #[test]
-    fn open_bare_finds_the_sigil() {
-        assert_eq!(open_bare("see @да", 9, false), Some((4, '@')));
-        assert_eq!(open_bare("@", 1, false), Some((0, '@')));
-        assert_eq!(open_bare("@a/", 3, false), Some((0, '@')));
-        assert_eq!(open_bare("@a b", 4, false), None);
-        assert_eq!(open_bare("me@ma", 5, false), None);
-        assert_eq!(open_bare("@a#to", 5, false), None);
-        assert_eq!(open_bare("$ -1 @a #fo", 11, true), Some((8, '#')));
-        assert_eq!(open_bare("$ -1 @a #fo", 11, false), None);
     }
 }

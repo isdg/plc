@@ -6,6 +6,7 @@ pub mod activity;
 pub mod at;
 pub mod calendar;
 pub mod cli;
+pub mod complete;
 pub mod dated;
 pub mod edit;
 pub mod index;
