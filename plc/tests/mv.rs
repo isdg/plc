@@ -27,14 +27,16 @@ fn a_note_and_its_links_get_the_name() {
     let plan = ok(&mut home.plc(&["mv", "-n", "my idea", "a plan"]));
     let want = "notes/triage/my_idea.md → notes/triage/a_plan.md\n     \
                 1  notes/management/daily/2026/12/2026-12-23.md\n\
-                1 left, in ledger entries or code\n        \
+                1 left: a ledger's name, code, or in other markup\n        \
                 notes/management/daily/2026/12/2026-12-23.md:2";
     assert_eq!(plan, want);
     assert!(fs::metadata(&path).is_ok() && !to.exists());
 
     let out = home.plc(&["mv", "my idea", "a plan"]).output().unwrap();
     assert_eq!(common::stdout(&out), display(&to));
-    let want = "1 link(s) in 1 note(s)\n1 left, in ledger entries or code";
+    let want = "1 link(s) in 1 note(s)\n\
+                1 left: a ledger's name, code, or in other markup\n        \
+                notes/management/daily/2026/12/2026-12-23.md:2";
     assert_eq!(stderr(&out), want);
     assert!(fs::read_to_string(&to).unwrap().ends_with("\na plan\n"));
     let held = fs::read_to_string(&day).unwrap();
@@ -79,4 +81,16 @@ fn what_cannot_be_renamed_is_said() {
     assert_eq!(no(&["mv", "a", "B"]), "mv: notes/b.md is there already");
     let day = ok(&mut home.plc(&["daily"]));
     assert!(no(&["mv", &day, "x"]).contains("finds a daily note"));
+}
+
+#[test]
+fn a_note_that_cannot_be_read_is_named() {
+    let home = with_vault("mv-unread");
+    home.write("palace/notes/a.md", "");
+    fs::write(home.path("palace/notes/b.md"), b"@a \xff\n").unwrap();
+    let want = "1 note(s) not read, nor their links\n        notes/b.md";
+    let plan = ok(&mut home.plc(&["mv", "-n", "a", "x"]));
+    assert!(plan.ends_with(want), "{plan}");
+    let out = home.plc(&["mv", "a", "x"]).output().unwrap();
+    assert!(stderr(&out).ends_with(want), "{}", stderr(&out));
 }

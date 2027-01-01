@@ -414,8 +414,11 @@ printed, and on stderr how many links changed:
   - Every note is written or none: if one can't be, or changed meanwhile,
     those before it are put back. Each keeps its modified time.
   - The accounts, categories and tags of ledger entries stay, even one
-    named like the note: plc ledger account -r renames those. Links in
-    code stay too. -n lists both by line.
+    named like the note: plc ledger account -r renames those. So do links
+    in code, in HTML or right before a [ or (. Each place left is listed by
+    line, and each note that isn't UTF-8, whose links are not read.
+  - An editor with a changed note open may not notice, as its time is kept:
+    reload it (:e) before you write, or rename from the editor by plc-lsp.
   - Links that say NAME already will lead to the note, and are counted.
   - Refused: a NAME another note has, a note whose name two notes share,
     and a note plc named itself (a day, a week, a number), as plc finds it
