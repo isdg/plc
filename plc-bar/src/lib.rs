@@ -449,7 +449,11 @@ fn lines(
         let labels: Vec<_> = view
             .labels
             .iter()
-            .filter(|(at, _)| row_of(&rows, *at) == i)
+            .filter(|(at, _)| {
+                // The start of the next row, which is not in view.
+                let past = i + 1 == first + tall && *at == row.end;
+                past || row_of(&rows, *at) == i
+            })
             .map(|(at, label)| (at - row.start, *label))
             .collect();
         if labels.is_empty() {
@@ -1086,6 +1090,23 @@ mod tests {
         assert_eq!(shown("one two", &[(4, 's')], 6), "┃ one |┃ swo");
         // With no room after it.
         assert_eq!(shown("abcd", &[(4, 's')], 6), "┃ abcs");
+    }
+
+    #[test]
+    fn a_label_past_the_last_row_in_view_is_at_its_end() {
+        let shown = |text, at, height| {
+            let labels = &[(at, 's')];
+            let cursor = Some(0);
+            let view = View { text, labels, cursor, ..View::default() };
+            let lines = lines(Look::Fx, &view, 6, height).0;
+            plain(&lines[..lines.len() - 2]).join("|")
+        };
+        assert_eq!(shown("abcdefgh", 4, 4), "┃ abcs");
+        assert_eq!(shown("one two three", 8, 5), "┃ one |┃ twos");
+        // With the next row in view, it is there.
+        assert_eq!(shown("abcdefgh", 4, 5), "┃ abcd|┃ sfgh");
+        // One further on is out of view.
+        assert_eq!(shown("abcdefgh", 5, 4), "┃ abcd");
     }
 
     #[test]
