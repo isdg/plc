@@ -30,6 +30,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::env;
 use std::fs;
+use std::io::ErrorKind;
 use std::path::Path;
 
 use chrono::{DateTime, Datelike, FixedOffset, NaiveDate};
@@ -1089,6 +1090,22 @@ impl Filter {
     }
 }
 
+/// Whether the dir `root` is there. One that can't be read, or that a link
+/// leads to in vain, as when a volume is away, may have ledgers: an error.
+pub fn is_there(root: &Path) -> Result<bool, String> {
+    let dangles = |path: &Path| path.is_symlink() && !path.exists();
+    match fs::metadata(root) {
+        Ok(found) if found.is_dir() => Ok(true),
+        Err(e)
+            if e.kind() == ErrorKind::NotFound
+                && !root.ancestors().any(dangles) =>
+        {
+            Ok(false)
+        }
+        _ => Err(format!("ledger: cannot read {}", root.display())),
+    }
+}
+
 /// Walk `root` for `*+ledger.md` files, parse every transaction, keep those that
 /// pass `filter`, and return the formatted per-currency report. Mirrors the
 /// walk/aggregate shape of `plc orphans`. `default_currency` fills
@@ -1143,9 +1160,7 @@ pub fn register(root: &Path, default_currency: &str, filter: &Filter) -> Result<
 /// cache and, through it, `plc ledger last`, `undo`, and `rm`. The caller renders
 /// each with [`format_entry`] when it needs the on-disk block.
 pub fn recent_entries(root: &Path, default_currency: &str, cap: usize) -> Result<Vec<(String, Transaction)>, String> {
-    if !root.is_dir() {
-        return Err(format!("ledger: cannot read {}", root.display()));
-    }
+    is_there(root)?;
     let mut rows: Vec<(Option<DateTime<FixedOffset>>, String, Transaction)> = Vec::new();
     for entry in WalkDir::new(root).sort_by_file_name().into_iter().flatten() {
         if !entry.file_type().is_file() {
@@ -1229,9 +1244,7 @@ pub fn balance(
 /// its own line, [`MAX_LINE`]-col wrapping); prose and directives stay. With
 /// `check`, report what *would* change without writing. Returns a summary.
 pub fn fmt(root: &Path, default_currency: &str, check: bool) -> Result<String, String> {
-    if !root.is_dir() {
-        return Err(format!("ledger: cannot read {}", root.display()));
-    }
+    is_there(root)?;
     let mut seen = 0usize;
     let mut changed: Vec<String> = Vec::new();
     for entry in WalkDir::new(root).sort_by_file_name().into_iter().flatten() {
@@ -1285,9 +1298,7 @@ fn reformat_content(content: &str, default_currency: &str) -> String {
 /// `apply`, write the changed files; otherwise this is a dry run. Returns the
 /// number of ids assigned. Mirrors [`fmt`]; backs `plc doctor`'s id repair.
 pub fn backfill_ids(root: &Path, default_currency: &str, apply: bool) -> Result<usize, String> {
-    if !root.is_dir() {
-        return Err(format!("ledger: cannot read {}", root.display()));
-    }
+    is_there(root)?;
     let mut taken = all_ids(root, default_currency)?;
     let mut assigned = 0usize;
     for entry in WalkDir::new(root).sort_by_file_name().into_iter().flatten() {
@@ -1355,9 +1366,7 @@ pub fn duplicate_ids(root: &Path, default_currency: &str) -> Result<Vec<String>,
 /// matched case-insensitively against the stored lowercase-hex id. Backs
 /// `plc ledger edit`'s id lookup.
 pub fn find_by_id(root: &Path, default_currency: &str, prefix: &str) -> Result<Vec<(String, Transaction)>, String> {
-    if !root.is_dir() {
-        return Err(format!("ledger: cannot read {}", root.display()));
-    }
+    is_there(root)?;
     let needle = ascii_lower(prefix);
     let mut out = Vec::new();
     for entry in WalkDir::new(root).sort_by_file_name().into_iter().flatten() {
@@ -1439,9 +1448,7 @@ pub fn rewrite_txn(
 /// written, and only the renamed entries re-rendered. Returns the number of
 /// transactions changed. Backs `plc ledger account --rename`.
 pub fn rename_name(root: &Path, default_currency: &str, account: bool, old: &str, new: &str) -> Result<usize, String> {
-    if !root.is_dir() {
-        return Err(format!("ledger: cannot read {}", root.display()));
-    }
+    is_there(root)?;
     let mut changed = 0usize;
     for entry in WalkDir::new(root).sort_by_file_name().into_iter().flatten() {
         if !entry.file_type().is_file() {
@@ -1717,9 +1724,7 @@ pub fn currencies(root: &Path, default_currency: &str) -> Result<Vec<(String, us
 /// Walk `root` for `*+ledger.md` files and return every transaction that passes
 /// `filter`, paired with its effective date, plus the count of ledger files seen.
 fn collect(root: &Path, default_currency: &str, filter: &Filter) -> Result<(Vec<Dated>, usize), String> {
-    if !root.is_dir() {
-        return Err(format!("ledger: cannot read {}", root.display()));
-    }
+    is_there(root)?;
     let mut items: Vec<Dated> = Vec::new();
     let mut ledger_files = 0usize;
     for entry in WalkDir::new(root).sort_by_file_name().into_iter().flatten() {
