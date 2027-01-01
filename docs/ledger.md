@@ -525,6 +525,10 @@ while leaving judgement calls (an unused declaration might be a typo *or* a real
 bucket you've yet to use, and two transactions sharing an id must be told apart
 by hand) for you to resolve with the printed command.
 
+Neither it nor `plc ledger fmt` ever changes what an entry says: one that plc
+can read but not write back the same, such as a transfer with a `#fee` leg,
+stays as you wrote it, and `plc ledger edit` leaves it to you.
+
 ---
 
 # 8 Recent activity, editing, and undo

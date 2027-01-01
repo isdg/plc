@@ -1042,6 +1042,14 @@ fn edit(palace: &Palace, args: EditArgs) -> Result<String, String> {
     }
 
     let edited = apply_edits(old.clone(), &args)?;
+    if !ledger::survives(&edited, &cur) {
+        let line = head_line_number(&oldpath, &full_id)?;
+        return Err(format!(
+            "ledger edit: plc can't write this entry as it reads it, edit it \
+             by hand: {}:{line}",
+            oldpath.display()
+        ));
+    }
     let (accts, cats) = introduced_names(&old, &edited);
     guard_declared(palace, &mut Settings::load(palace.root()), &accts, &cats, false)?;
 
@@ -1523,6 +1531,17 @@ pub fn doctor(palace: &Palace, fix: bool) -> Result<String, String> {
 
 fn audit(palace: &Palace, fix: bool) -> Result<String, String> {
     let mut settings = Settings::load(palace.root());
+    let current = currency_from(&settings);
+    if ledger::currency_code(&current).as_ref() != Some(&current) {
+        // Each repair that writes an entry would write it in there, and no
+        // report could read that one again.
+        return Ok(format!(
+            "\n  Doctor — .plc/config vs the ledgers\n\n  \
+             ! the default currency `{current}` is no code such as EUR, so\n      \
+             nothing is repaired: mend $PLC_CURRENCY, or currency in\n      \
+             .plc/config\n"
+        ));
+    }
     let root = palace.root().join(LEDGER);
     let (used_accts, used_cats) = ledger::names(&root, &currency_from(&settings))?;
 
@@ -1595,12 +1614,11 @@ fn audit(palace: &Palace, fix: bool) -> Result<String, String> {
     // No default currency pinned in the config (relying on PLC_CURRENCY/EUR).
     if settings.currency.is_none() {
         let current = currency_from(&settings);
-        let used = ledger::currencies(&root, "")?;
         // Pinning another would change what an amount without one means.
-        let is_read_as_current = used.iter().any(|(c, _)| c.is_empty());
+        let is_read_as_current = ledger::has_bare(&root)?;
         let dominant = match is_read_as_current {
             true => Some(current),
-            false => used
+            false => ledger::currencies(&root, &current)?
                 .into_iter()
                 .max_by_key(|(c, n)| (*n, *c == current))
                 .map(|(c, _)| c),

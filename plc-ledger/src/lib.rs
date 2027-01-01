@@ -464,6 +464,10 @@ fn format_split(t: &Transaction) -> String {
         let cat = sigil_link('#', cat, bare);
         lines.push(format!("    {cat}  {sign}{} {}", format_amount(*amt), t.currency));
     }
+    if let Some(balance) = t.assert {
+        let sign = if balance < 0 { "-" } else { "" };
+        lines.push(format!("    = {sign}{}", format_amount(balance.abs())));
+    }
     wrap_into(&mut lines, t.memo.split_whitespace().map(str::to_string));
     lines.join("\n")
 }
@@ -752,8 +756,23 @@ enum Rewrite {
     Drop,
 }
 
+/// Whether `t`, written by [`format_entry`], reads back as itself. Some can be
+/// read that can't be written, such as a transfer with a category's leg: to
+/// write one would change what it says, so it has to stay as it is.
+pub fn survives(t: &Transaction, default_currency: &str) -> bool {
+    let spaced = |t: &Transaction| {
+        let memo: Vec<&str> = t.memo.split_whitespace().collect();
+        Transaction { memo: memo.join(" "), ..t.clone() }
+    };
+    match &parse_entries(&format_entry(t), default_currency)[..] {
+        [read] => spaced(read) == spaced(t),
+        _ => false,
+    }
+}
+
 /// Pass every entry of `content` through `f`, splicing in its verdict. Lines
-/// outside entries (header, prose, directives) and kept entries stay verbatim.
+/// outside entries (header, prose, directives) and kept entries stay verbatim,
+/// as does one whose replacement would not [`survives`](survives).
 fn rewrite_entries(
     content: &str,
     default_currency: &str,
@@ -765,8 +784,12 @@ fn rewrite_entries(
     for span in parse_spans(content, default_currency) {
         out.extend(lines[cursor..span.lines.start].iter().map(|l| l.to_string()));
         match f(&span.txn) {
-            Rewrite::Keep => out.extend(lines[span.lines.clone()].iter().map(|l| l.to_string())),
-            Rewrite::Replace(t) => out.push(format_entry(&t)),
+            Rewrite::Replace(t) if survives(&t, default_currency) => {
+                out.push(format_entry(&t));
+            }
+            Rewrite::Keep | Rewrite::Replace(_) => {
+                out.extend(lines[span.lines.clone()].iter().map(|l| l.to_string()));
+            }
             Rewrite::Drop => {}
         }
         cursor = span.lines.end;
@@ -1332,7 +1355,7 @@ pub fn backfill_ids(root: &Path, default_currency: &str, apply: bool) -> Result<
 fn seed_missing_ids(content: &str, default_currency: &str, taken: &mut HashSet<String>) -> (String, usize) {
     let mut assigned = 0usize;
     let new = rewrite_entries(content, default_currency, |t| {
-        if t.id.is_some() {
+        if t.id.is_some() || !survives(t, default_currency) {
             return Rewrite::Keep;
         }
         assigned += 1;
@@ -1479,7 +1502,8 @@ fn rename_in_content(content: &str, default_currency: &str, account: bool, old: 
     let mut changed = 0usize;
     let text = rewrite_entries(content, default_currency, |t| {
         let mut t = t.clone();
-        if !rename_txn(&mut t, account, old, new) {
+        let is_renamed = rename_txn(&mut t, account, old, new);
+        if !is_renamed || !survives(&t, default_currency) {
             return Rewrite::Keep;
         }
         changed += 1;
@@ -1719,6 +1743,13 @@ pub fn currencies(root: &Path, default_currency: &str) -> Result<Vec<(String, us
     let (items, _) = collect(root, default_currency, &Filter::default())?;
     let txns: Vec<Transaction> = items.into_iter().map(|(_, t)| t).collect();
     Ok(summarize(&txns).into_iter().map(|(c, t)| (c, t.count)).collect())
+}
+
+/// Whether any entry, a balance one too, says no currency, and so is read in
+/// the default one.
+pub fn has_bare(root: &Path) -> Result<bool, String> {
+    let (items, _) = collect(root, "", &Filter::default())?;
+    Ok(items.iter().any(|(_, entry)| entry.currency.is_empty()))
 }
 
 /// Walk `root` for `*+ledger.md` files and return every transaction that passes

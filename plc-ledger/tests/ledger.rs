@@ -182,10 +182,16 @@ fn check_mark_records_current_balances_once_books_pass() {
 fn doctor_pins_the_currency_amounts_are_read_as() {
     let dollars = "$ 2026-07-19 10:00:00 +0200 -7.00 USD  @cash #taxi\n";
     let bare = "$ 2026-07-19 09:00:00 +0200 -5.00  @cash #food\n";
+    let euros = "$ 2026-07-17 09:00:00 +0200 +100.00 EUR  @cash #salary\n";
+    let checkpoint = "$ 2026-07-18 09:00:00 +0200 @cash = 100.00\n";
+    let old_checkpoint = "$ 2026-07-18 09:00:00 +0200 0 @cash = 100.00\n";
     for (n, (text, env, pinned)) in [
         // However many say USD, the one that says nothing is in EUR.
         (format!("{bare}{dollars}{dollars}{dollars}"), None, "EUR"),
         (format!("{bare}{dollars}"), Some("CHF"), "CHF"),
+        // A balance says nothing of it either, in both its forms.
+        (format!("{euros}{checkpoint}{dollars}{dollars}"), None, "EUR"),
+        (format!("{euros}{old_checkpoint}{dollars}{dollars}"), None, "EUR"),
         // With none of those, what is used most is the default.
         (dollars.to_string(), None, "USD"),
     ]
@@ -201,10 +207,60 @@ fn doctor_pins_the_currency_amounts_are_read_as() {
             cmd
         };
         let before = ok(&mut run(&["report"]));
+        ok(&mut run(&["check"]));
         let fixed = ok(run(&["--fix"]).env(API_ENV, doctor_api()));
         assert!(fixed.contains(&format!("set currency = {pinned}")), "{fixed}");
         assert_eq!(ok(&mut run(&["report"])), before);
+        ok(&mut run(&["check"]));
         // And so without the variable, now that it is pinned.
         assert_eq!(ok(&mut home.ledger(&["report"])), before);
     }
+}
+
+#[test]
+fn doctor_repairs_nothing_in_a_currency_that_is_none() {
+    let home = Home::with_vault("no-currency");
+    let text = "$ 2026-07-19 09:00:00 +0200 +100.00  @cash #salary\n";
+    let rel = "palace/notes/management/ledger/2026/07/2026-07-19+ledger.md";
+    let file = home.write(rel, text);
+    for currency in ["€", "POINTS", "E1"] {
+        let mut doctor = home.ledger(&["--fix"]);
+        doctor.env(API_ENV, doctor_api()).env("PLC_CURRENCY", currency);
+        let out = ok(&mut doctor);
+        let want = format!("the default currency `{currency}` is no code");
+        assert!(out.contains(&want), "{out}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+        assert!(!home.path("palace/.plc/config").exists());
+    }
+}
+
+#[test]
+fn no_rewrite_changes_what_an_entry_says() {
+    let home = Home::with_vault("rewrite");
+    // A transfer with a leg can be read, but not written.
+    let fee = "$ ^aaaaaaaaaaaa 2026-07-19 09:00:00 +0200 100.00 EUR  \
+               @bank > @cash\n    #fee 2.00\n";
+    let split = "$ 2026-07-19 10:00:00 +0200 -30.00 EUR  @cash\n    \
+                 #food 20.00\n    #taxi 10.00\n    = 70.00\n";
+    let rel = "palace/notes/management/ledger/2026/07/2026-07-19+ledger.md";
+    let bare = fee.replace("^aaaaaaaaaaaa ", "");
+    let file = home.write(rel, &format!("{fee}\n{bare}\n{split}"));
+    let report = || ok(&mut home.ledger(&["report"]));
+    let before = report();
+    assert!(before.contains("income   : 0.00"), "{before}");
+
+    ok(&mut home.ledger(&["fmt"]));
+    ok(home.ledger(&["--fix"]).env(API_ENV, doctor_api()));
+    assert_eq!(report(), before);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.starts_with(&format!("{fee}\n{bare}\n")), "{text}");
+    assert!(text.ends_with("    #taxi  -10.00 EUR\n    = 70.00\n"), "{text}");
+    assert!(ok(&mut home.ledger(&["fmt"])).contains("already formatted"));
+
+    for edit in [["--memo", "x"], ["--date", "2026-07-21"]] {
+        let edit = [&["edit", "aaaaaaaaaaaa"][..], &edit].concat();
+        let err = fail(&mut home.ledger(&edit));
+        assert!(err.contains("edit it by hand: "), "{err}");
+    }
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
 }
