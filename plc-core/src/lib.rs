@@ -158,9 +158,14 @@ fn name_range(inner: &str) -> Range<usize> {
 pub(crate) fn rewritten(content: &str, link: &Link, new: &str) -> String {
     let (inner, name) = (link.inner, name_range(link.inner));
     let inner = [&inner[..name.start], new, &inner[name.end..]].concat();
-    let sigil = &content[link.range.start..][..1];
+    let (before, from) = content.split_at(link.range.start);
+    let sigil = &from[..1];
     match sigil {
         "[" => format!("[[{inner}]]"),
+        // After a `[`, the brackets would open one too early.
+        "@" if before.ends_with('[') && !at::fits(&inner) => {
+            format!(" [[{inner}]]")
+        }
         "@" => at::link(&inner),
         _ if at::fits_ledger(&inner) => format!("{sigil}{inner}"),
         _ => format!("{sigil}[[{inner}]]"),

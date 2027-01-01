@@ -109,7 +109,7 @@ pub fn plan(
         plan.add(path, text, title, (&was, &will), name);
     }
     // A note there is found above, by its name as the disk spells it.
-    if plan.to.exists() && !is_same_file(&plan.to, from) {
+    if is_taken(&plan.to, from) {
         return Err(taken(root, &plan.to));
     }
     plan.changes.sort_by(|a, b| a.path.cmp(&b.path));
@@ -171,11 +171,10 @@ impl Rename {
             edit::rewrite(&change.path, &change.old, &text)
                 .map_err(|e| self.undo(n, e))?;
         }
-        let free = !self.to.exists() || is_same_file(&self.to, &self.from);
-        let moved = match free {
-            true => fs::rename(&self.from, &self.to)
+        let moved = match is_taken(&self.to, &self.from) {
+            false => fs::rename(&self.from, &self.to)
                 .map_err(|e| format!("{}: {e}", self.to.display())),
-            false => Err(format!("{} is there now", self.to.display())),
+            true => Err(format!("{} is there now", self.to.display())),
         };
         moved.map_err(|e| self.undo(self.changes.len(), e))
     }
@@ -203,6 +202,11 @@ fn title(text: &str, old: &str, new: &str) -> Option<Edit> {
     let new = new.strip_suffix(".md").unwrap_or(new);
     let text = new.split('+').next().unwrap_or(new).trim();
     (!text.is_empty()).then(|| Edit { range, text: text.to_string() })
+}
+
+/// Whether something other than `from` is at `to`, a dead symlink included.
+fn is_taken(to: &Path, from: &Path) -> bool {
+    fs::symlink_metadata(to).is_ok() && !is_same_file(to, from)
 }
 
 /// Whether both are one file, as two cases of its name are on macOS.
@@ -280,6 +284,24 @@ mod tests {
         assert_eq!(renamed("see @old.\n", "old", "a (b)"), "see [[a_(b)]].\n");
         let got = renamed("@дар [[ДАР]]\n", "Дар", "речь");
         assert_eq!(got, "@речь [[речь]]\n");
+    }
+
+    #[test]
+    fn a_link_in_a_bracket_is_still_one() {
+        let got = renamed("see [@old] end\n", "old", "who?");
+        assert_eq!(got, "see [ [[who?]]] end\n");
+        let found: Vec<_> = links(&got).map(|l| l.inner).collect();
+        assert_eq!(found, ["who?"]);
+        assert_eq!(renamed("see [@old]\n", "old", "new"), "see [@new]\n");
+    }
+
+    #[test]
+    fn a_dead_symlink_is_not_replaced() {
+        let vault = Vault::new("dead-link", &[("a.md", "")]);
+        let to = vault.0.join("z.md");
+        std::os::unix::fs::symlink("gone", &to).unwrap();
+        let err = vault.plan("a.md", "z").unwrap_err();
+        assert_eq!(err, "z.md is there already");
     }
 
     #[test]
