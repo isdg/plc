@@ -17,10 +17,6 @@ are shared across every note type — including ledgers.
     plc weekly     this week's (or +N/-N weeks') note
     plc shot       a timestamped snapshot note
     plc note       a named note in the notes dir (aliases: plc add, plc no)
-    plc top        TOP.md — the vault landing page
-    plc todo       week-based "do" notes with a "last" pointer
-    plc murmur     free-form named notes
-    plc isg        enumerated writing notes (isg0, isg1, …)
     plc stat       calendar heatmap + stats of the bytes written
     plc recent     the notes changed and the shots taken last
     plc doctor     check vault health and propose repairs
@@ -29,7 +25,8 @@ are shared across every note type — including ledgers.
 
 plc -h lists them on one screen, and plc COMMAND -h explains each. daily,
 weekly and shot are plugins that come in plc: on, until you turn one off (see
-PLC PLUGIN).
+PLC PLUGIN). A kind of note of your own is a file of three lines, and then a
+command beside these (see ADDING A KIND OF NOTE).
 
 These are plugins in this repo, each installed and enabled by itself (see
 PLC PLUGIN):
@@ -74,7 +71,7 @@ and scaffold it:
     > echo 'vault = ~/vault' > ~/.plc/.plcrc
     > echo 'sign = ada' >> ~/.plc/.plcrc
     > plc init
-    init: ~/vault — 10 created, 0 already present (10 dirs)
+    init: ~/vault — 7 created, 0 already present (7 dirs)
 
 plc finds the vault in $PALACE_DIR when it is set and non-empty, else in
 the vault key of ~/.plc/.plcrc (a leading ~ is expanded in either), then
@@ -91,8 +88,8 @@ Editors and scripts that need the absolute path can ask plc for it:
       .plcrc                  # your defaults; plc only reads it
       <vault>/                # this machine's state for a vault, named
                               # after its root: last-transactions, and
-                              # last-todo, last-isg, last-shot and
-                              # last-weekly-shot, the note each used last
+                              # last-shot, last-weekly-shot and last-KIND,
+                              # the note each used last
       .plugins/               # links to the plugins you enabled
 
 .plcrc is "key = value" lines with # comments. plc ignores (and plc doctor
@@ -103,7 +100,7 @@ reports) any key but these:
                               # without it plc opens notes but makes none
     notes = notes/inbox       # where plc note puts notes: under the vault
                               # when relative (default: notes/triage)
-    week_start = saturday     # the day weekly and todo notes start a week
+    week_start = saturday     # the day notes named by week start a week
                               # on: mon … sun, or in full (default: monday)
     <plugin>.<key> = …        # a setting of an enabled plugin
 
@@ -111,6 +108,26 @@ plc never writes .plcrc, so it can be a link into your dotfiles. What travels wi
 stays inside it, in <vault>/.plc/ (see THE VAULT).
 
 plc doctor verifies .plcrc, that the vault resolves, and its state dir.
+
+-------------------------------------------------------------------------------
+UPGRADING TO 0.2.0
+-------------------------------------------------------------------------------
+
+From a plc before 0.2.0:
+
+  1. Say who signs your notes, as plc did with isg: sign = NAME in .plcrc.
+  2. Build plc and each plugin you use again. An older plugin says so.
+  3. isg, murmur, todo and top are no longer in plc. To keep them:
+
+         > git clone https://github.com/isdg/plc-isg ~/plc-isg
+         > for k in isg murmur todo top; do
+         >   plc plugin enable ~/plc-isg/kinds/$k.kind
+         > done
+
+     Your notes stay where they are, and so does the last of each. plc bar
+     -m is plc bar -k murmur now.
+  4. Ledgers have a dir of their own since 0.1.49: plc doctor --fix moves
+     them, and plc ledger waits for that. Do it before a plc daily --fold.
 
 -------------------------------------------------------------------------------
 ENVIRONMENT
@@ -126,8 +143,8 @@ ENVIRONMENT
 NOTE OPTIONS
 -------------------------------------------------------------------------------
 
-The commands that create a note (daily, weekly, shot, note, top,
-todo, murmur, isg) take:
+The commands that create a note (daily, weekly, shot, note and those of the
+kinds you enabled) take:
 
     -x, --postfix TEXT   append +TEXT to the created note's filename, before
                          the extension (2026-07-14T20.28.md → …+TEXT.md);
@@ -138,9 +155,9 @@ todo, murmur, isg) take:
                          note's body, under its stamp (so not with
                          shot -H)
 
-todo and isg open notes too, so there both need -n. A note there already
-is not rewritten: when it lacks the @TAG, plc says so on stderr, and prints
-its path as ever.
+The commands of notes named by week or number open notes too, so there both
+need -n. A note there already is not rewritten: when it lacks the @TAG, plc
+says so on stderr, and prints its path as ever.
 
 daily and weekly leave a postfix as a block in the day's or week's note,
 created first if need be, rather than make a …+TEXT.md. The block's stamp
@@ -167,20 +184,18 @@ alone):
 
     <PALACE_DIR>/
       .plc/                   # travels with the vault: config
-      TOP.md                  # plc top
       notes/
         archive/
         management/
           daily/YYYY/MM/…     # plc daily, plc shot
           ledger/YYYY/MM/…    # plc ledger, once it is used
-          todo/               # plc todo
           weekly/             # plc weekly
-        me/writing/isg/       # plc isg
-        me/writing/murmur/    # plc murmur
         projects/
         sensible/
         triage/               # plc note
       templates/
+
+and the dir of each kind of note you enabled.
 
 Every note plc creates (when the file is absent or empty) is seeded with a
 header: a stamp line and a @tag link, e.g.
@@ -191,7 +206,7 @@ header: a stamp line and a @tag link, e.g.
 
 The stamp prefix is sign in .plcrc (except in numbered notes, which lead with
 their own name), joined by a --postfix as the filename is: ada+review,
-isg0+review. Change sign, and plc recent shows the shots signed before with
+recipe0+review. Change sign, and plc recent shows the shots signed before with
 the old one in their name. plc only creates/append; it never rewrites your
 body, so you can edit freely by hand.
 
@@ -374,70 +389,6 @@ absolute, the vault must validate.
     --last            print the one of them changed last, making none
 
 -------------------------------------------------------------------------------
-PLC TOP
--------------------------------------------------------------------------------
-
-Create or resolve TOP.md at the vault root (tag @top) — the palace
-landing page.
-
--------------------------------------------------------------------------------
-PLC TODO
--------------------------------------------------------------------------------
-
-Usage: plc todo [NAME] | --last | -l | -L NAME | -n
-
-Week-based todo notes (todo-<GGGG-Www>.md under notes/management/todo)
-with a "last" pointer stored in ~/.plc/<vault>/last-todo, on this
-machine only. With no pointer, or a stale one, the last is the note of the
-latest week. A note moved to a dir in there is listed by its path, and is
-still the one of its week.
-
-    (no flag), --last  resolve the "last" todo note's path
-    NAME               open an existing note, which becomes the "last"
-    -n, --new          create this week's todo note and mark it "last"
-    -l, --list         list todo notes newest-first, marking the "last" one
-                       with *
-    -L, --mark NAME    mark an existing todo note "last" without opening it
-                       (basename, .md optional)
-
--------------------------------------------------------------------------------
-PLC MURMUR
--------------------------------------------------------------------------------
-
-Usage: plc murmur NAME | -n NAME | -l | --last
-
-Free-form named notes under notes/me/writing/murmur (.md appended if
-missing), seeded with NAME after its tags. A note of that name anywhere
-in the vault is opened instead, and a / or spaces in NAME read, as plc note
-does; with no NAME, -l or --last it fails.
-
-    (positional NAME)  create/resolve NAME
-    -n, --new NAME     same, as a flag
-    -l, --list         list murmur notes newest-first (zsh pipes this to fzf)
-    --last             print the murmur note changed last, making none
-
--------------------------------------------------------------------------------
-PLC ISG
--------------------------------------------------------------------------------
-
-Usage: plc isg [NAME] | --last | -l | -L NAME | -n [-f [INDEX]]
-
-Enumerated writing notes under notes/me/writing/isg, with a "last" pointer
-stored in ~/.plc/<vault>/last-isg: every note plc creates or opens
-becomes the last. With no pointer, or a stale one, the last is the most
-recently modified note. A note moved to a dir in there keeps its number and
-its name: plc isg isg4 finds sub/isg4.md.
-
-    (no flag), --last        open the last isg note
-    NAME                     open an existing note by basename (.md optional)
-    -l, --list               list isg notes newest-first, marking the last
-                             one with *
-    -L, --mark NAME          mark an existing note last without opening it
-    -n, --new                create the next enumerated note: isg0, isg1, …
-    -n -f, --follow [INDEX]  follow up note INDEX (or the last note's) with
-                             the next letter suffix: isg<INDEX>a, isg<INDEX>b, …
-
--------------------------------------------------------------------------------
 PLC ORPHANS
 -------------------------------------------------------------------------------
 
@@ -499,7 +450,7 @@ A note's text
 belongs to the stamp above it, "<signature> YYYY-MM-DD HH:MM:SS +ZZZZ":
 the header plc seeds, or one written inline, so a note kept for weeks
 counts on each day it grew. Stamps, the signature that starts a stamp
-line, and the seeded header, the name plc note and murmur seed included,
+line, and the seeded header, the name of one you named yourself included,
 count for nothing, so a note only opened is an empty day; so do the lone
 @tag lines under a line that is only a stamp, wherever it stands. Text
 above every stamp is dated by the note's file name, else its mtime.
@@ -541,7 +492,7 @@ its type and its name; a shot's first line of text follows:
     > plc recent -n 5
     2026-12-23 15:10  dl  2026-12-23
     2026-12-23 11:42  ds  2026-12-23T11.42  call back
-    2026-12-23 10:20  mm  on-reading
+    2026-12-23 10:20  nt  on-reading
     2026-12-22 17:05  ws  2026-12-22T17.05  trip
     2026-12-21 20:15  --  projects/plc
 
@@ -549,8 +500,6 @@ The type says where the note is:
 
     dl    a daily note            wk    a weekly note
     ds    a shot                  ws    a weekly shot
-    td    a todo note             mm    a murmur note
-    ig    an isg note             pt    TOP.md
     nt    a note where plc note   --    any other, by its path
           puts them
 
@@ -670,7 +619,7 @@ ledger's, but lists it for the next.
 PLC CONFIG
 -------------------------------------------------------------------------------
 
-Usage: plc config [vault|notes|cats|daily|weekly|todo|isg|murmur|KIND]
+Usage: plc config [vault|notes|cats|daily|weekly|KIND]
 
 Print resolved locations with a leading ~ expanded, without validating
 the vault:
@@ -681,12 +630,11 @@ the vault:
              unless absolute, else <vault>/notes/triage
     cats     the categories, one per line: every dir in <vault>/notes but
              hidden ones, sorted. mkdir one there to add a category.
-    daily    the dir each note kind lives in, under <vault>/notes:
-    weekly   management/daily (by YYYY/MM; shots go there too),
-    todo     management/weekly, management/todo, me/writing/isg and
-    isg      me/writing/murmur. A picker over plc todo, isg or murmur -l
-    murmur   previews its names from there.
-    KIND     the same for a kind of note you enabled
+    daily    the dir these notes live in, under <vault>/notes:
+    weekly   management/daily (by YYYY/MM; shots go there too) and
+             management/weekly
+    KIND     the same for a kind of note you enabled. A picker over plc
+             KIND -l previews its names from there.
 
     > plc config
     > cd "$(plc config notes)"
@@ -752,9 +700,8 @@ no editor, and prints the path of its note:
     -n, --note [NAME]   go to the note NAME, asked for when not given, found
                         or made as plc note does
     -k, --kind KIND     go to the note NAME of this kind, one you name
-                        yourself as with plc murmur, asked for when not
-                        given; change its text when plc KIND finds one
-    -m, --murmur [NAME] the same as -k murmur
+                        yourself, asked for when not given; change its text
+                        when plc KIND finds one
     -e, --edit [NAME|PATH]
                         change the text of the note NAME, asked for when not
                         given, or of the one at PATH; it makes none
@@ -842,12 +789,11 @@ and in .plcrc, if you like, how the bar looks, in plc voice too:
     which are kept. Enter saves its text, and does nothing while there is
     none; Esc asks twice only after a change, and Ctrl-Shift-S is off. A
     word after -e is a name, unless it is a .md file in the current
-    directory; with a / it is a path. To change a note, or the last isg or
-    todo one:
+    directory; with a / it is a path. To change a note, or the last of a
+    kind:
 
         > plc bar -e idea
-        > plc bar -e "$(plc isg)"
-        > plc bar -e "$(plc todo)"
+        > plc bar -e "$(plc recipe)"
 
   - A note that changed on disk since is not saved over: Enter says so, and
     leaving prints your text. One with control characters is refused.
@@ -863,7 +809,7 @@ Usage: plc voice [NAME | [-w] [-n]] [-f FILE | -i] [-x TEXT] [-t TAG]
 
 A plugin, in this repo: it leaves what you say in today's note, or the note
 NAME, and prints the note's path. The text is a block as plc shot makes one,
-signed voice rather than isg, so what you said can be told from what you
+signed voice rather than by you, so what you said can be told from what you
 typed:
 
     > plc voice -x call
@@ -1011,15 +957,28 @@ It is a plugin, off until you enable it, and can be in any repo:
     Enabled recipe: ~/kinds/recipe.kind
 
 That makes plc recipe, plc config recipe and plc recent -k re, each with its
-help, and has plc init create the dir. names says which command it gets:
+help, and has plc init create the dir. names says how its notes are named,
+and with that what plc recipe does:
 
-    given    you name each note, as with plc murmur
-    week     one a week, recipe-2026-W53, as with plc todo
-    index    recipe0, recipe1 and follow-ups, recipe1a, as with plc isg
-    one      there is one, as with plc top: file = notes/recipes.md says
-             which, in place of dir
-    own      none: another program makes them, and plc stat leaves out what
-             they say
+    given    you name each: plc recipe soup creates or resolves soup.md, as
+             plc note does, a note of that name elsewhere in the vault too
+    week     one a week: plc recipe -n makes recipe-2026-W53.md
+    index    numbered: plc recipe -n makes recipe0.md, recipe1.md, … and
+             -n -f 1 a follow-up of the second, recipe1a.md
+    one      there is one, at file = notes/recipes.md in place of dir, which
+             plc recipe creates or resolves
+    own      another program makes them: there is no command, and plc stat
+             leaves out what they say
+
+Each but the last two lists its notes, newest first, with -l, and prints the
+last with --last. By week or number, plc recipe alone prints the last one too:
+the one made or opened last, which ~/.plc/<vault>/last-recipe records on this
+machine, or failing that the one of the latest week, or changed last. -l marks
+it with a *, and -L NAME makes another the last without opening it. A note
+moved to a dir in there is listed by its path, and keeps its week or number.
+
+github.com/isdg/plc-isg has four such files to start from, one for each way
+but the last.
 
   - Two kinds share no name, code or dir, nor is the dir of one in that of
     another: plc plugin enable says what is in the way.
@@ -1104,8 +1063,8 @@ HOW IT RUNS DAY TO DAY
 plc prints a path; your shell does the rest. The intended pattern (zsh):
 
     daily()  { ${EDITOR:-vim} "$(plc daily "$@")" }
-    murmur() { plc murmur -l | fzf |
-        xargs -r -I{} ${EDITOR:-vim} "$(plc murmur {})" }
+    note()   { local pick; pick=$(plc note -l | fzf) &&
+        ${EDITOR:-vim} "$(plc note "$pick")" }
 
 For an interactive login you might need to run (e.g.) a decrypt/mount step
 for the vault yourself before plc can see notes/ — plc will tell you which
