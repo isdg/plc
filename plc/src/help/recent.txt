@@ -23,7 +23,7 @@ TYPES
 
     dl  wk            A daily or weekly note.
     ds  ws            A shot, or a weekly one, with its first line of text.
-    td  mm  ig        A todo, murmur or isg note.
+{kinds}
     nt                A note where plc note puts them.
     pt  lr            TOP.md, or a +ledger note.
 

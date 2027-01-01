@@ -1,10 +1,7 @@
-PLC MURMUR
-==========
+Create a free-form {k} note, or find it, and print its path.
 
-Create a free-form murmur note, or find it, and print its path.
-
-    > plc murmur rain           # rain.md
-    > plc murmur -l             # all of them, newest first
+    > plc {k} rain # rain.md
+    > plc {k} -l # all of them, newest first
 
     NAME              The note's name; .md is added if missing, and each
                       run of spaces becomes one _ in the file name.

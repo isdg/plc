@@ -11,12 +11,12 @@ use std::time::SystemTime;
 use chrono::{DateTime, FixedOffset, Local, TimeDelta};
 use clap::builder::PossibleValue;
 use clap::{Args, ValueEnum};
-use plc_core::kind::{self, Kind, Naming, KINDS, NOTE};
+use plc_core::kind::{Kind, Naming, DAILY, NOTE, WEEKLY};
 use plc_core::note::SIGNATURE;
 use plc_core::{lone_link, notes};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use crate::cmd::fold;
+use crate::cmd::{fold, kind};
 use crate::config::Palace;
 use crate::note::NoteOpts;
 
@@ -81,7 +81,7 @@ impl ValueEnum for Type {
     fn value_variants<'a>() -> &'a [Type] {
         static TYPES: LazyLock<Vec<Type>> = LazyLock::new(|| {
             let own = [Type::Shot, Type::WeeklyShot, Type::Top, Type::Ledger];
-            KINDS.iter().map(Type::Note).chain(own).collect()
+            kind::all().iter().map(Type::Note).chain(own).collect()
         });
         &TYPES
     }
@@ -106,8 +106,8 @@ impl Type {
     /// A shot into a note of this type, if it takes shots.
     fn shot(self) -> Option<Type> {
         match self {
-            Type::Note(&kind::DAILY) => Some(Type::Shot),
-            Type::Note(&kind::WEEKLY) => Some(Type::WeeklyShot),
+            Type::Note(&DAILY) => Some(Type::Shot),
+            Type::Note(&WEEKLY) => Some(Type::WeeklyShot),
             _ => None,
         }
     }
@@ -253,7 +253,7 @@ pub(crate) fn classify(
         return (Type::Top, stem.to_string());
     }
     let (dated, named): (Vec<&Kind>, Vec<_>) =
-        KINDS.iter().partition(|kind| kind.naming == Naming::Dated);
+        kind::all().iter().partition(|k| k.naming == Naming::Dated);
     for kind in dated {
         if path.starts_with(root.join(kind.subdir)) {
             let note = Type::Note(kind);

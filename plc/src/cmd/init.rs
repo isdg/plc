@@ -14,8 +14,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use clap::Args;
-use plc_core::kind::KINDS;
-
+use crate::cmd::kind;
 use crate::config;
 
 /// The dirs of a vault that no kind of note goes to.
@@ -25,7 +24,8 @@ const DIRS: &[&str] =
 /// Canonical leaf directories of a palace vault. Parents are created implicitly
 /// by `create_dir_all`, so only the deepest path of each branch is listed.
 fn dirs() -> Vec<&'static str> {
-    KINDS.iter().map(|k| k.subdir).chain(DIRS.iter().copied()).collect()
+    let kinds = kind::all().iter().map(|kind| kind.subdir);
+    kinds.chain(DIRS.iter().copied()).collect()
 }
 
 #[derive(Args)]

@@ -1,7 +1,13 @@
-//! The help pages of plc, in `help/`.
+//! The help pages of plc, in `help/`. The kinds of note share one for each
+//! way they are named.
+
+use std::sync::LazyLock;
 
 use clap::Command;
 use plc_cli::help::{self, Pages};
+use plc_core::kind::{Kind, Naming};
+
+use crate::cmd::kind;
 
 macro_rules! pages {
     ($($command:literal: $file:literal,)*) => {
@@ -9,16 +15,14 @@ macro_rules! pages {
     };
 }
 
-/// Each command, as typed, with its page.
+/// Each command that is no kind of note, as typed, with its page; `{kinds}`
+/// in one is a line of its own.
 const PAGES: &Pages = pages! {
     "plc": "plc",
     "plc daily": "daily",
     "plc weekly": "weekly",
     "plc shot": "shot",
-    "plc todo": "todo",
     "plc note": "note",
-    "plc murmur": "murmur",
-    "plc isg": "isg",
     "plc top": "top",
     "plc stat": "stat",
     "plc recent": "recent",
@@ -30,12 +34,98 @@ const PAGES: &Pages = pages! {
     "plc plugin disable": "plugin-disable",
 };
 
+/// Each command, as typed, with its page.
+pub fn pages() -> &'static Pages {
+    static ALL: LazyLock<Vec<(&str, &str)>> = LazyLock::new(|| {
+        let leak = |text: String| -> &'static str { text.leak() };
+        let kinds: Vec<&Kind> = kind::named().collect();
+        let own = PAGES.iter().map(|(command, page)| {
+            let rows = match *command {
+                "plc recent" => types(&kinds),
+                "plc config" => keys(&kinds),
+                _ => return (*command, *page),
+            };
+            (*command, leak(page.replace("{kinds}\n", &rows)))
+        });
+        let of_kinds = kinds.iter().filter_map(|kind| {
+            Some((leak(format!("plc {}", kind.name)), leak(of_kind(kind)?)))
+        });
+        own.chain(of_kinds).collect()
+    });
+    &ALL
+}
+
+/// The page of `plc <kind>`, `{k}` in it the name.
+fn of_kind(kind: &Kind) -> Option<String> {
+    let page = match kind.naming {
+        Naming::Given => include_str!("help/given.txt"),
+        Naming::Week => include_str!("help/week.txt"),
+        Naming::Index => include_str!("help/index.txt"),
+        Naming::Dated => return None,
+    };
+    let title = format!("PLC {}", kind.name.to_uppercase());
+    let rule = "=".repeat(title.len());
+    let lines = page.replace("{k}", kind.name);
+    let lines = lines.lines().map(|line| match line.split_once(" # ") {
+        Some((command, what)) => {
+            let below = format!("{:32}# ", "");
+            fitted(&format!("{command:<31} # {what}"), &below)
+        }
+        None if line.starts_with(' ') => fitted(line, &" ".repeat(22)),
+        None => fitted(line, ""),
+    });
+    Some(format!("{title}\n{rule}\n\n{}", lines.collect::<String>()))
+}
+
+/// `line` broken to 80 columns, as a long name may need, what is past them
+/// led by `below`.
+fn fitted(line: &str, below: &str) -> String {
+    let at = line.get(..=80).and_then(|cut| cut.rfind(' '));
+    match at.filter(|at| *at > below.len()) {
+        Some(at) => {
+            let rest = format!("{below}{}", &line[at + 1..]);
+            format!("{}\n{}", &line[..at], fitted(&rest, below))
+        }
+        None => format!("{line}\n"),
+    }
+}
+
+/// The types of `plc recent` that `kinds` are, three to a line.
+fn types(kinds: &[&Kind]) -> String {
+    let rows = kinds.chunks(3).map(|kinds| {
+        let codes: Vec<_> = kinds.iter().map(|kind| kind.code).collect();
+        let names: Vec<_> = kinds.iter().map(|kind| kind.name).collect();
+        let names = match names.split_last() {
+            Some((last, rest)) if !rest.is_empty() => {
+                format!("{} or {last}", rest.join(", "))
+            }
+            _ => names.concat(),
+        };
+        let article = match names.starts_with(['a', 'e', 'i', 'o', 'u']) {
+            true => "An",
+            false => "A",
+        };
+        format!("    {:<17} {article} {names} note.\n", codes.join("  "))
+    });
+    rows.collect()
+}
+
+/// The keys of `plc config` that `kinds` are.
+fn keys(kinds: &[&Kind]) -> String {
+    let rows = kinds.iter().map(|Kind { name, .. }| {
+        let (first, rest) = name.split_at(1);
+        let first = first.to_uppercase();
+        format!("    {name:<17} {first}{rest} notes.\n")
+    });
+    rows.collect()
+}
+
 /// `plc` with its pages as `-h` and `--help`, and `plugins`, each a name
 /// and a path, listed on the first.
 pub fn with_pages(plc: Command, plugins: &[(String, String)]) -> Command {
-    let plc = help::with_pages(plc, "plc", PAGES);
+    let plc = help::with_pages(plc, "plc", pages());
     let Some(first) =
-        help::page(PAGES, "plc").filter(|_| !plugins.is_empty())
+        help::page(pages(), "plc").filter(|_| !plugins.is_empty())
     else {
         return plc;
     };
@@ -49,22 +139,44 @@ pub fn with_pages(plc: Command, plugins: &[(String, String)]) -> Command {
 #[cfg(test)]
 mod tests {
     use clap::CommandFactory;
-    use plc_core::kind::KINDS;
 
     use super::*;
 
     #[test]
     fn pages_are_those_of_the_commands() {
-        help::check(&crate::Cli::command(), "plc", PAGES);
+        help::check(&crate::Cli::command(), "plc", pages());
     }
 
     #[test]
     fn each_code_is_listed_as_a_word() {
-        let page = help::page(PAGES, "plc recent").unwrap();
+        let page = help::page(pages(), "plc recent").unwrap();
         let (_, types) = page.split_once("TYPES").unwrap();
-        for kind in KINDS {
+        for kind in kind::all() {
             let code = kind.code;
             assert!(types.split_whitespace().any(|w| w == code), "{code}");
         }
+    }
+
+    #[test]
+    fn a_page_keeps_its_columns_for_any_name() {
+        let kind = |name| Kind { name, ..plc_core::kind::ISG };
+        let page = of_kind(&kind("experiment")).unwrap();
+        assert!(page.starts_with("PLC EXPERIMENT\n==============\n\n"));
+        let (pad, page) = (" ".repeat(32), format!("\n{page}"));
+        for lines in [
+            "\n    > plc experiment            # the last one\n".to_string(),
+            format!("experiment4a, then\n{pad}# experiment4b\n"),
+        ] {
+            assert!(page.contains(&lines), "{page}");
+        }
+        assert!(page.lines().all(|l| l.len() <= 80), "{page}");
+        let long = "x".repeat(90);
+        assert_eq!(fitted(&long, ""), format!("{long}\n"));
+        let (a, b) = (kind("recipe"), kind("idea"));
+        assert_eq!(types(&[&a]), "    ig                A recipe note.\n");
+        let want = "    ig  ig            An idea or recipe note.\n";
+        assert_eq!(types(&[&b, &a]), want);
+        assert_eq!(keys(&[&a]), "    recipe            Recipe notes.\n");
+        assert_eq!(types(&[]), "");
     }
 }

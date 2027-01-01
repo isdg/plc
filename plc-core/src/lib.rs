@@ -12,6 +12,7 @@ pub mod index;
 pub mod kind;
 pub mod note;
 pub mod notes;
+pub mod plugins;
 pub mod rc;
 pub mod settings;
 pub mod shot;

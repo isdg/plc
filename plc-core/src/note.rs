@@ -129,11 +129,16 @@ fn validate_tag(tag: Option<String>) -> Result<Option<String>, String> {
     if trimmed.is_empty() {
         return Err("--tag must not be blank".to_string());
     }
-    if trimmed.contains(['[', ']', '\n']) {
+    if !is_tag(trimmed) {
         let what = "--tag must not contain brackets or newlines";
         return Err(format!("{what}: {trimmed}"));
     }
     Ok(Some(trimmed.to_string()))
+}
+
+/// Whether the link a note is seeded with can hold `tag`.
+pub fn is_tag(tag: &str) -> bool {
+    !tag.contains(['[', ']', '\n'])
 }
 
 /// Insert `postfix` (joined with `+`) before the final `.ext` of `filename`,

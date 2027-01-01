@@ -1,9 +1,9 @@
-//! `plc <kind>` — a command for each kind of note in [`KINDS`] but the dated
-//! ones, `plc daily` and `plc weekly`, whose commands read dates.
+//! `plc <kind>` — a command for each kind of note but the dated ones, `plc
+//! daily` and `plc weekly`, whose commands read dates.
 
 use clap::error::ErrorKind;
 use clap::{ArgMatches, Args, Command, Error, FromArgMatches, Subcommand};
-use plc_core::kind::{Kind, Naming, KINDS, NOTE};
+use plc_core::kind::{self, Kind, Naming, NOTE};
 
 use crate::cmd::made::{self, IndexArgs, MadeArgs};
 use crate::cmd::named::{self, NamedArgs};
@@ -40,9 +40,22 @@ impl KindCmd {
     }
 }
 
+/// Every kind: in unit tests those in plc alone, whatever is enabled.
+pub fn all() -> &'static [Kind] {
+    if cfg!(test) {
+        return kind::BUILT_IN;
+    }
+    kind::kinds()
+}
+
 /// The kinds with a command here.
 fn kinds() -> impl Iterator<Item = &'static Kind> {
-    KINDS.iter().filter(|kind| kind.naming != Naming::Dated)
+    all().iter().filter(|kind| kind.naming != Naming::Dated)
+}
+
+/// Those but [`NOTE`].
+pub fn named() -> impl Iterator<Item = &'static Kind> {
+    kinds().filter(|kind| **kind != NOTE)
 }
 
 fn command(kind: &'static Kind) -> Command {
@@ -109,16 +122,29 @@ mod tests {
     use std::collections::HashSet;
 
     use clap::CommandFactory;
-    use plc_core::kind::KINDS;
+    use plc_core::kind::{BUILT_IN, RESERVED};
 
     #[test]
     fn each_kind_has_a_command_no_other_answers_to() {
         crate::Cli::command().debug_assert();
         let names = crate::builtins();
-        for kind in KINDS {
+        for kind in BUILT_IN {
             assert!(names.iter().any(|n| n == kind.name), "{}", kind.name);
         }
         let unique: HashSet<_> = names.iter().collect();
         assert_eq!(unique.len(), names.len(), "{names:?}");
+    }
+
+    #[test]
+    fn no_kind_can_take_the_name_of_a_command() {
+        let of_kinds: Vec<_> = BUILT_IN
+            .iter()
+            .flat_map(|k| k.aliases.iter().copied().chain([k.name]))
+            .collect();
+        for name in crate::builtins() {
+            let name = name.as_str();
+            let taken = RESERVED.contains(&name) || of_kinds.contains(&name);
+            assert!(taken, "{name}");
+        }
     }
 }

@@ -9,8 +9,9 @@ use std::sync::LazyLock;
 
 use clap::builder::PossibleValue;
 use clap::{Args, ValueEnum};
-use plc_core::kind::{Kind, KINDS, NOTE};
+use plc_core::kind::{Kind, NOTE};
 
+use crate::cmd::kind;
 use crate::config;
 
 #[derive(Args)]
@@ -33,7 +34,7 @@ impl ValueEnum for Key {
     fn value_variants<'a>() -> &'a [Key] {
         static KEYS: LazyLock<Vec<Key>> = LazyLock::new(|| {
             let own = [Key::Vault, Key::Cats];
-            own.into_iter().chain(KINDS.iter().map(Key::Kind)).collect()
+            own.into_iter().chain(kind::all().iter().map(Key::Kind)).collect()
         });
         &KEYS
     }
@@ -68,6 +69,8 @@ pub fn run(args: ConfigArgs) -> Result<String, String> {
 mod tests {
     use std::collections::HashSet;
 
+    use plc_core::kind::RESERVED;
+
     use super::*;
 
     #[test]
@@ -80,5 +83,8 @@ mod tests {
             values.iter().flat_map(|v| v.get_name_and_aliases()).collect();
         let unique: HashSet<_> = names.iter().collect();
         assert_eq!(unique.len(), names.len(), "{names:?}");
+        for key in ["vault", "cats", "notes"] {
+            assert!(names.contains(&key) && RESERVED.contains(&key), "{key}");
+        }
     }
 }

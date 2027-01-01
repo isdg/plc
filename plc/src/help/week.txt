@@ -1,11 +1,8 @@
-PLC TODO
-========
+Print the path of the last {k} note, or create this week's.
 
-Print the path of the last todo note, or create this week's.
-
-    > plc todo                  # the last one
-    > plc todo todo-2026-W52    # that one, which becomes the last
-    > plc todo -n               # this week's, which becomes the last
+    > plc {k} # the last one
+    > plc {k} {k}-2026-W52 # that one, which becomes the last
+    > plc {k} -n # this week's, which becomes the last
 
 FLAGS
 
