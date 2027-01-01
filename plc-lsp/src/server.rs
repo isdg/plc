@@ -2,6 +2,7 @@
 //! owns when the vault is built (once, on first need), patched (buffers,
 //! watched files) and rebuilt (a `gd` miss), and nothing else.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -46,9 +47,6 @@ pub struct Backend {
     vault: OnceCell<RwLock<Vault>>,
     /// Open buffers, by URI. Their text wins over what is on disk.
     docs: DashMap<Url, String>,
-    /// The URI of each open note by its real path: clients differ in what
-    /// they escape, and may reach the vault by a symlink.
-    open: DashMap<PathBuf, Url>,
     /// Set once the client accepted our file watchers.
     watching: AtomicBool,
 }
@@ -71,7 +69,6 @@ impl Backend {
             setup: OnceLock::new(),
             vault: OnceCell::new(),
             docs: DashMap::new(),
-            open: DashMap::new(),
             watching: AtomicBool::new(false),
         }
     }
@@ -121,17 +118,30 @@ impl Backend {
 
     /// The text of `path`: its open buffer, else the file.
     fn text_of(&self, path: &Path) -> Option<String> {
-        let uri = self.open.get(path).map(|uri| uri.clone());
-        if let Some(doc) = uri.and_then(|uri| self.docs.get(&uri)) {
-            return Some(doc.clone());
-        }
-        fs::read_to_string(path).ok()
+        let is_it = |uri: &Url| file_path(uri).as_deref() == Some(path);
+        let open = self.docs.iter().find(|doc| is_it(doc.key()));
+        let text = open.map(|doc| doc.value().clone());
+        text.or_else(|| fs::read_to_string(path).ok())
     }
 
-    /// The URI of `path`, as the client spells it while it is open.
-    fn uri_of(&self, path: &Path) -> Option<Url> {
-        let open = self.open.get(path).map(|uri| uri.clone());
-        open.or_else(|| Url::from_file_path(path).ok())
+    /// The URI and text of each open note by its real path: clients differ
+    /// in what they escape, and may reach the vault by a symlink. One open
+    /// twice has to hold one text, or an edit would spoil the other.
+    fn open_notes(&self) -> Result<HashMap<PathBuf, (Url, String)>> {
+        let mut open: HashMap<PathBuf, (Url, String)> = HashMap::new();
+        for doc in self.docs.iter() {
+            let Some(path) = file_path(doc.key()) else {
+                continue;
+            };
+            let other = open.get(&path).map(|(_, text)| text);
+            if other.is_some_and(|text| text != doc.value()) {
+                let path = path.display();
+                let what = format!("{path} is open twice, save it first");
+                return Err(Error::invalid_params(what));
+            }
+            open.insert(path, (doc.key().clone(), doc.value().clone()));
+        }
+        Ok(open)
     }
 
     /// Re-index the note at `uri` from its buffer (if open) or from disk.
@@ -144,7 +154,8 @@ impl Backend {
         if !v.is_note(&path) {
             return;
         }
-        match self.text_of(&path) {
+        let text = self.docs.get(uri).map(|doc| doc.clone());
+        match text.or_else(|| self.text_of(&path)) {
             Some(text) => v.upsert(&path, &text),
             None => v.remove(&path),
         }
@@ -217,7 +228,15 @@ impl Backend {
 
     /// `plan` for the client to apply, the links first: the file they may
     /// be in moves last.
-    fn edit_of(&self, plan: &Rename) -> Option<WorkspaceEdit> {
+    fn edit_of(
+        &self,
+        plan: &Rename,
+        open: &HashMap<PathBuf, (Url, String)>,
+    ) -> Option<WorkspaceEdit> {
+        let uri_of = |path: &Path| match open.get(path) {
+            Some((uri, _)) => Some(uri.clone()),
+            None => Url::from_file_path(path).ok(),
+        };
         let mut all = Vec::new();
         for change in &plan.changes {
             let idx = LineIndex::new(&change.old, self.enc());
@@ -230,13 +249,13 @@ impl Backend {
             });
             all.push(DocumentChangeOperation::Edit(TextDocumentEdit {
                 text_document: OptionalVersionedTextDocumentIdentifier {
-                    uri: self.uri_of(&change.path)?,
+                    uri: uri_of(&change.path)?,
                     version: None,
                 },
                 edits: edits.collect(),
             }));
         }
-        let old_uri = self.uri_of(&plan.from)?;
+        let old_uri = uri_of(&plan.from)?;
         let to = old_uri.to_file_path().ok()?;
         let to = to.with_file_name(plan.to.file_name()?);
         let moved = ResourceOp::Rename(RenameFile {
@@ -467,9 +486,6 @@ impl LanguageServer for Backend {
     async fn did_open(&self, p: DidOpenTextDocumentParams) {
         let uri = p.text_document.uri;
         self.docs.insert(uri.clone(), p.text_document.text);
-        if let Some(path) = file_path(&uri) {
-            self.open.insert(path, uri.clone());
-        }
         self.refresh(&uri).await;
         // Not every client can watch the config, outside the workspace.
         if let Some(lock) = self.vault().await {
@@ -489,7 +505,6 @@ impl LanguageServer for Backend {
     async fn did_close(&self, p: DidCloseTextDocumentParams) {
         let uri = p.text_document.uri;
         self.docs.remove(&uri);
-        self.open.retain(|_, open| *open != uri);
         self.refresh(&uri).await;
     }
 
@@ -622,15 +637,27 @@ impl LanguageServer for Backend {
             return Ok(None);
         };
         let root = lock.read().unwrap().root().to_path_buf();
-        let texts = notes::walk(&root)
-            .map(|path| {
-                let text = self.text_of(&path).unwrap_or_default();
-                (path, text)
-            });
+        let open = self.open_notes()?;
+        // Moved there, the link would be a file of its own, or a dead one.
+        let by_link = open.get(&from).and_then(|(uri, _)| {
+            uri.to_file_path().ok().filter(|path| path.is_symlink())
+        });
+        if let Some(link) = by_link {
+            let link = link.display();
+            let what = format!("{link} is a symlink, open the note itself");
+            return Err(Error::invalid_params(what));
+        }
+        let texts = notes::walk(&root).map(|path| {
+            let text = match open.get(&path) {
+                Some((_, text)) => text.clone(),
+                None => fs::read_to_string(&path).unwrap_or_default(),
+            };
+            (path, text)
+        });
         let plan =
             rename::plan(&root, kind::kinds(), &from, &p.new_name, texts)
                 .map_err(Error::invalid_params)?;
-        Ok(self.edit_of(&plan))
+        Ok(self.edit_of(&plan, &open))
     }
 
     async fn completion(

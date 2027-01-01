@@ -578,3 +578,67 @@ fn a_rename_edits_what_is_open_however_its_uri_is_spelled() {
     }
     let _ = fs::remove_file(&link.0);
 }
+
+/// The line each edit of a rename at `uri` starts on, by its URI.
+fn edited(lsp: &mut Lsp, uri: &str, pos: (u32, u32)) -> Vec<(String, u64)> {
+    let got = rename(lsp, uri, pos, "речь");
+    let changes = got["result"]["documentChanges"].as_array();
+    let changes = changes.unwrap_or_else(|| panic!("{got}")).iter();
+    let edits = changes.filter(|c| c.get("edits").is_some());
+    let line = |c: &Value| c["edits"][0]["range"]["start"]["line"].as_u64();
+    edits
+        .map(|c| {
+            let uri = c["textDocument"]["uri"].as_str().unwrap();
+            (uri.to_string(), line(c).unwrap())
+        })
+        .collect()
+}
+
+#[test]
+fn a_note_open_twice_is_edited_only_while_both_agree() {
+    let vault = Vault::new("rename-twice");
+    fs::write(vault.0.join("notes/a+b.md"), "@дар\n").unwrap();
+    let one = vault.uri("notes/a+b.md");
+    let two = one.replace('+', "%2B");
+    let mut lsp = Lsp::start(&vault, false, false);
+    lsp.open(&one, "unsaved\n@дар\n");
+    lsp.open(&two, "@дар\n");
+    let got = rename(&mut lsp, &one, (1, 2), "речь");
+    let why = got["error"]["message"].as_str().unwrap();
+    assert!(why.contains("is open twice"), "{why}");
+    let doc = json!({ "textDocument": { "uri": two } });
+    lsp.notify("textDocument/didClose", doc);
+    let edits = edited(&mut lsp, &one, (1, 2));
+    assert!(edits.contains(&(one.clone(), 1)), "{edits:?}");
+}
+
+#[test]
+fn a_note_in_a_dir_made_after_it_was_opened_is_found() {
+    let vault = Vault::new("rename-late");
+    let link = Vault(vault.0.with_extension("late"));
+    let _ = fs::remove_file(&link.0);
+    std::os::unix::fs::symlink(&vault.0, &link.0).unwrap();
+    let uri = link.uri("notes/sub/n.md");
+    let mut lsp = Lsp::start(&vault, false, false);
+    lsp.open(&uri, "unsaved\n@дар\n");
+    lsp.at("textDocument/definition", &uri, (0, 0));
+    fs::create_dir(vault.0.join("notes/sub")).unwrap();
+    fs::write(vault.0.join("notes/sub/n.md"), "@дар\n").unwrap();
+    let edits = edited(&mut lsp, &uri, (1, 2));
+    let _ = fs::remove_file(&link.0);
+    assert!(edits.contains(&(uri, 1)), "{edits:?}");
+}
+
+#[test]
+fn a_note_open_by_a_symlink_to_it_stays_in_the_vault() {
+    let vault = Vault::new("rename-link");
+    let home = Vault(vault.0.with_extension("home"));
+    fs::create_dir_all(&home.0).unwrap();
+    let link = home.0.join("b.md");
+    std::os::unix::fs::symlink(vault.0.join("notes/b.md"), &link).unwrap();
+    let mut lsp = Lsp::start(&vault, false, false);
+    lsp.open(&home.uri("b.md"), B);
+    let got = rename(&mut lsp, &home.uri("b.md"), (0, 0), "c");
+    let why = got["error"]["message"].as_str().unwrap();
+    assert!(why.contains("is a symlink"), "{why}");
+}
