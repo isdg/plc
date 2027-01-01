@@ -71,7 +71,7 @@ and scaffold it:
     > echo 'vault = ~/vault' > ~/.plc/.plcrc
     > echo 'sign = ada' >> ~/.plc/.plcrc
     > plc init
-    init: ~/vault — 7 created, 0 already present (7 dirs)
+    init: ~/vault — 5 created, 0 already present (5 dirs)
 
 plc finds the vault in $PALACE_DIR when it is set and non-empty, else in
 the vault key of ~/.plc/.plcrc (a leading ~ is expanded in either), then
