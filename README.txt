@@ -1190,6 +1190,10 @@ hidden directories.
                   its declaration.
     references    on a link: every link to the same target; anywhere
                   else: the current note's backlinks.
+    rename        on a link: the note it names; anywhere else: the current
+                  one, and each link to it, as plc mv does. The editor makes
+                  the edits, so save all after. Offered only to one that can
+                  rename files.
     highlight     each link that leads to a note or a declared name, as the
                   semantic token `link`; one that names nothing stays plain.
     completion    after @ or [[, and after # or ~ on a ledger entry: note

@@ -108,6 +108,10 @@ impl Lsp {
                 "capabilities": {
                     "general": { "positionEncodings": encodings },
                     "workspace": {
+                        "workspaceEdit": {
+                            "documentChanges": true,
+                            "resourceOperations": ["rename"]
+                        },
                         "semanticTokens": { "refreshSupport": watch },
                         "didChangeWatchedFiles": {
                             "dynamicRegistration": watch
@@ -154,6 +158,13 @@ impl Lsp {
     /// Send a request and return its result, answering any request the
     /// server makes meanwhile with `null`.
     fn request(&mut self, method: &str, params: Value) -> Value {
+        let msg = self.answer(method, params);
+        assert!(msg.get("error").is_none(), "{method}: {msg}");
+        msg["result"].clone()
+    }
+
+    /// [`Lsp::request`], but the whole answer, which may be an error.
+    fn answer(&mut self, method: &str, params: Value) -> Value {
         self.next += 1;
         let id = self.next;
         self.send(json!({
@@ -171,8 +182,7 @@ impl Lsp {
                 continue;
             }
             if msg["id"] == json!(id) {
-                assert!(msg.get("error").is_none(), "{method}: {msg}");
-                return msg["result"].clone();
+                return msg;
             }
         }
     }
@@ -440,4 +450,71 @@ fn a_burst_of_file_events_does_not_hang() {
     let ask = json!({ "textDocument": { "uri": vault.uri("notes/b.md") } });
     let got = lsp.request("textDocument/semanticTokens/full", ask);
     assert_eq!(got["data"].as_array().unwrap().len(), 5);
+}
+
+fn rename(lsp: &mut Lsp, uri: &str, pos: (u32, u32), name: &str) -> Value {
+    lsp.answer(
+        "textDocument/rename",
+        json!({
+            "textDocument": { "uri": uri },
+            "position": { "line": pos.0, "character": pos.1 },
+            "newName": name,
+        }),
+    )
+}
+
+#[test]
+fn a_rename_edits_every_link_then_moves_the_file() {
+    let vault = Vault::new("rename");
+    let mut lsp = Lsp::start(&vault, false, false);
+    let (a, b) = (vault.uri("notes/a.md"), vault.uri("notes/b.md"));
+    // What is open wins over the disk, and is counted in UTF-16.
+    lsp.open(&b, "дар @Дар, `@дар`\n");
+    let at = inside(A, "[[Дар]]");
+
+    let ready = lsp.at("textDocument/prepareRename", &a, at);
+    assert_eq!(ready["placeholder"], "дар");
+    assert_eq!(ready["range"]["start"], json!({"line": 1, "character": 4}));
+
+    let got = rename(&mut lsp, &a, at, "речь");
+    let edit = |line, from, to, text| {
+        json!({
+            "range": {
+                "start": { "line": line, "character": from },
+                "end": { "line": line, "character": to },
+            },
+            "newText": text,
+        })
+    };
+    let change = |uri: &str, edit: Value| {
+        json!({
+            "textDocument": { "uri": uri, "version": null },
+            "edits": [edit],
+        })
+    };
+    let want = json!([
+        change(&a, edit(1, 4, 11, "[[речь]]")),
+        change(&b, edit(0, 4, 8, "@речь")),
+        {
+            "kind": "rename",
+            "oldUri": vault.uri("notes/me/дар.md"),
+            "newUri": vault.uri("notes/me/речь.md"),
+        },
+    ]);
+    assert_eq!(got["result"]["documentChanges"], want, "{got}");
+}
+
+#[test]
+fn a_rename_off_a_link_is_of_the_note_and_may_be_refused() {
+    let vault = Vault::new("rename-own");
+    let mut lsp = Lsp::start(&vault, false, false);
+    let a = vault.uri("notes/a.md");
+    let ready = lsp.at("textDocument/prepareRename", &a, (0, 1));
+    assert_eq!(ready["placeholder"], "a");
+    let got = rename(&mut lsp, &a, (0, 1), "b");
+    let why = got["error"]["message"].as_str().unwrap();
+    assert!(why.ends_with("notes/b.md is there already"), "{why}");
+    let on_none = inside(A, "[[nope]]");
+    let ready = lsp.at("textDocument/prepareRename", &a, on_none);
+    assert_eq!(ready, Value::Null);
 }

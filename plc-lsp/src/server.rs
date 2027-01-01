@@ -10,10 +10,13 @@ use std::sync::{OnceLock, RwLock};
 use dashmap::DashMap;
 use plc_core::complete::Opened;
 use plc_core::settings::Kind;
-use plc_core::{fold_name, links, normalize_target, vault::palace_dir};
+use plc_core::rename::{self, Rename};
+use plc_core::{
+    fold_name, kind, links, normalize_target, notes, vault::palace_dir,
+};
 use serde_json::Value;
 use tokio::sync::OnceCell;
-use tower_lsp::jsonrpc::Result;
+use tower_lsp::jsonrpc::{Error, Result};
 use tower_lsp::lsp_types::*;
 use tower_lsp::{Client, LanguageServer};
 
@@ -31,6 +34,8 @@ struct Setup {
     watch: bool,
     /// Whether the client re-asks for tokens when told to.
     refresh: bool,
+    /// Whether it can rename a file as part of an edit.
+    moves: bool,
 }
 
 pub struct Backend {
@@ -181,6 +186,72 @@ impl Backend {
         }
     }
 
+    /// The note a rename at `at` is of: the one the link there leads to, else
+    /// the one open. With it, what of the text the new name replaces.
+    async fn renamed(
+        &self,
+        at: &TextDocumentPositionParams,
+    ) -> Result<(PathBuf, Range)> {
+        let uri = &at.text_document.uri;
+        let none = || Error::invalid_params("no note here");
+        let (text, offset) =
+            self.locate(uri, at.position).ok_or_else(none)?;
+        let from = file_path(uri).ok_or_else(none)?;
+        let lock = self.vault().await.ok_or_else(none)?;
+        let v = lock.read().unwrap();
+        let on_link = links(&text).find(|l| l.range.contains(&offset));
+        let Some(link) = on_link else {
+            let here = Range::new(at.position, at.position);
+            return v.is_note(&from).then_some((from, here)).ok_or_else(none);
+        };
+        let Target::Notes(found) = v.resolve(link.inner, &from) else {
+            let what = format!("no note is named {}", link.inner);
+            return Err(Error::invalid_params(what));
+        };
+        let idx = LineIndex::new(&text, self.enc());
+        let range = Range::new(
+            idx.position(link.range.start),
+            idx.position(link.range.end),
+        );
+        let path = found.first().ok_or_else(none)?.0.to_path_buf();
+        Ok((path, range))
+    }
+
+    /// `plan` for the client to apply, the links first: the file they may
+    /// be in moves last.
+    fn edit_of(&self, plan: &Rename) -> Option<WorkspaceEdit> {
+        let uri = |path: &Path| Url::from_file_path(path).ok();
+        let mut all = Vec::new();
+        for change in &plan.changes {
+            let idx = LineIndex::new(&change.old, self.enc());
+            let edits = change.edits.iter().map(|edit| {
+                let range = Range::new(
+                    idx.position(edit.range.start),
+                    idx.position(edit.range.end),
+                );
+                OneOf::Left(TextEdit::new(range, edit.text.clone()))
+            });
+            all.push(DocumentChangeOperation::Edit(TextDocumentEdit {
+                text_document: OptionalVersionedTextDocumentIdentifier {
+                    uri: uri(&change.path)?,
+                    version: None,
+                },
+                edits: edits.collect(),
+            }));
+        }
+        let moved = ResourceOp::Rename(RenameFile {
+            old_uri: uri(&plan.from)?,
+            new_uri: uri(&plan.to)?,
+            options: None,
+            annotation_id: None,
+        });
+        all.push(DocumentChangeOperation::Op(moved));
+        Some(WorkspaceEdit {
+            document_changes: Some(DocumentChanges::Operations(all)),
+            ..Default::default()
+        })
+    }
+
     async fn register_watchers(&self) {
         let watchers = ["**/*.md", "**/.plc/config"]
             .into_iter()
@@ -302,6 +373,16 @@ impl LanguageServer for Backend {
             .and_then(|w| w.semantic_tokens.as_ref())
             .and_then(|s| s.refresh_support)
             .unwrap_or(false);
+        let edits = p
+            .capabilities
+            .workspace
+            .as_ref()
+            .and_then(|w| w.workspace_edit.as_ref());
+        let moves = edits.is_some_and(|e| {
+            let can = e.resource_operations.as_deref().unwrap_or_default();
+            e.document_changes == Some(true)
+                && can.contains(&ResourceOperationKind::Rename)
+        });
         let root = palace_dir()
             .ok()
             .filter(|d| d.is_dir())
@@ -312,6 +393,7 @@ impl LanguageServer for Backend {
             enc,
             watch,
             refresh,
+            moves,
         });
 
         Ok(InitializeResult {
@@ -326,6 +408,12 @@ impl LanguageServer for Backend {
                 )),
                 definition_provider: Some(OneOf::Left(true)),
                 references_provider: Some(OneOf::Left(true)),
+                rename_provider: moves.then(|| {
+                    OneOf::Right(RenameOptions {
+                        prepare_provider: Some(true),
+                        work_done_progress_options: Default::default(),
+                    })
+                }),
                 semantic_tokens_provider: Some(
                     SemanticTokensOptions {
                         legend: SemanticTokensLegend {
@@ -485,6 +573,42 @@ impl LanguageServer for Backend {
         }
         found.extend(v.references(&target));
         Ok(Some(found))
+    }
+
+    async fn prepare_rename(
+        &self,
+        p: TextDocumentPositionParams,
+    ) -> Result<Option<PrepareRenameResponse>> {
+        let Ok((path, range)) = self.renamed(&p).await else {
+            return Ok(None);
+        };
+        let placeholder = notes::stem(&path).unwrap_or_default().to_string();
+        Ok(Some(PrepareRenameResponse::RangeWithPlaceholder {
+            range,
+            placeholder,
+        }))
+    }
+
+    async fn rename(&self, p: RenameParams) -> Result<Option<WorkspaceEdit>> {
+        if !self.setup.get().is_some_and(|s| s.moves) {
+            let what = "the editor can't rename files for plc-lsp";
+            return Err(Error::invalid_params(what));
+        }
+        let (from, _) = self.renamed(&p.text_document_position).await?;
+        // A link missed in a stale index would be left behind.
+        let Some(lock) = self.vault().await else {
+            return Ok(None);
+        };
+        let root = lock.read().unwrap().root().to_path_buf();
+        let texts = notes::walk(&root)
+            .map(|path| {
+                let text = self.text_of(&path).unwrap_or_default();
+                (path, text)
+            });
+        let plan =
+            rename::plan(&root, kind::kinds(), &from, &p.new_name, texts)
+                .map_err(Error::invalid_params)?;
+        Ok(self.edit_of(&plan))
     }
 
     async fn completion(
