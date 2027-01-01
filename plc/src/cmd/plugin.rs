@@ -1,13 +1,14 @@
 //! `plc plugin` — turn plugins on and off, and run them.
 //!
-//! A plugin is a binary named `plc-<name>`. Enabled, it is a link in
-//! `<plc home>/.plugins`, and `plc <name> …` runs it (see [`dispatch`]).
-//! No vault can use that dir for its state: see `Palace::state_dir`.
+//! A plugin is a binary named `plc-<name>`, or the file of a kind of note,
+//! `<name>.kind` (see [`kind`]). Enabled, it is a link in [`plugins::dir`]:
+//! `plc <name> …` then runs the binary (see [`dispatch`]), or is a command
+//! of plc for the notes of that kind.
 //!
 //!   `plc plugin`                 list the plugins enabled or on PATH
 //!   `plc plugin enable PLUGIN`   link the one on PATH, or at a path,
-//!                                by another name with `--as NAME`
-//!   `plc plugin disable NAME`    drop the link, never the binary
+//!                                a binary by another name with `--as NAME`
+//!   `plc plugin disable NAME`    drop the link, never what it leads to
 
 use std::collections::HashSet;
 use std::env;
@@ -20,6 +21,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use clap::{Args, Subcommand};
+use plc_core::kind::{self, Kind, KindFile};
+use plc_core::plugins::{self, is_name};
 use plc_core::rc;
 use plc_plugin::{doctor_api, API, API_ENV, PREFIX};
 
@@ -34,16 +37,17 @@ pub struct PluginArgs {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Have `plc NAME` run the plugin.
+    /// Have `plc NAME` run the plugin, or make notes of the kind.
     Enable {
-        /// The NAME of a plc-NAME on PATH, or the path of one.
+        /// The NAME of a plc-NAME on PATH, or the path of one or of a
+        /// NAME.kind.
         #[arg(value_name = "NAME|PATH")]
         plugin: OsString,
         /// Run it as `plc NAME`, not by its own name.
         #[arg(long = "as", value_name = "NAME")]
         name: Option<String>,
     },
-    /// Stop `plc NAME` from running it; its binary stays.
+    /// Take `plc NAME` away; its binary or file stays.
     Disable { name: String },
 }
 
@@ -95,7 +99,8 @@ pub fn dispatch(args: &[OsString]) -> Option<String> {
         [name, args @ ..] => (name, args.to_vec()),
         [] => return None,
     };
-    let plugin = find(name.to_str()?)?;
+    let name = name.to_str()?;
+    let Some(plugin) = find(name) else { return refuse_kind(name) };
     let name = &plugin.name;
     if is_reserved(name) {
         return None;
@@ -108,6 +113,15 @@ pub fn dispatch(args: &[OsString]) -> Option<String> {
     let mut command = Command::new(&plugin.path);
     let e = command.args(args).env(API_ENV, API.to_string()).exec();
     Some(format!("plugin {name}: {}: {e}", rc::tilde(&plugin.path)))
+}
+
+/// Why the enabled kind `name` has no command, if it can't be used.
+fn refuse_kind(name: &str) -> Option<String> {
+    let file = kind::enabled().iter().find(|file| file.name == name)?;
+    let problem = file.kind.as_ref().err().filter(|_| !is_reserved(name))?;
+    let path = rc::tilde(&file.path);
+    let fix = format!("mend it, or plc plugin disable {name}");
+    Some(format!("plugin {name}: {path}: {problem}: {fix}"))
 }
 
 /// What each enabled plugin has to say of its part of the vault, which it
@@ -140,7 +154,7 @@ fn ask(plugin: &Plugin, fix: bool) -> Option<String> {
 
 /// The enabled plugins, by name. None when plc has no home to keep them in.
 pub fn enabled() -> Vec<Plugin> {
-    let entries = dir().ok().and_then(|dir| fs::read_dir(dir).ok());
+    let entries = plugins::dir().ok().and_then(|dir| fs::read_dir(dir).ok());
     let mut found: Vec<Plugin> = entries
         .into_iter()
         .flatten()
@@ -156,12 +170,12 @@ pub fn is_available(name: &str) -> bool {
     check(name).is_ok() && find(name).is_none() && on_path(name).is_some()
 }
 
-fn dir() -> Result<PathBuf, String> {
-    Ok(rc::home()?.join(".plugins"))
+fn link(name: &str) -> Result<PathBuf, String> {
+    Ok(plugins::dir()?.join(format!("{PREFIX}{name}")))
 }
 
-fn link(name: &str) -> Result<PathBuf, String> {
-    Ok(dir()?.join(format!("{PREFIX}{name}")))
+fn kind_link(name: &str) -> Result<PathBuf, String> {
+    Ok(plugins::dir()?.join(format!("{name}.{}", plugins::KIND)))
 }
 
 fn find(name: &str) -> Option<Plugin> {
@@ -181,6 +195,14 @@ fn list() -> Result<String, String> {
             Some(what) => (plugin.name, "broken", format!("{path} ({what})")),
         });
     }
+    for KindFile { name, path, kind, .. } in kind::enabled() {
+        let path = rc::tilde(path);
+        rows.push(match kind {
+            Ok(_) => (name.clone(), "enabled", path),
+            Err(why) => (name.clone(), "broken", format!("{path} ({why})")),
+        });
+    }
+    rows.sort();
     for (name, path) in available() {
         rows.push((name, "available", rc::tilde(&path)));
     }
@@ -215,12 +237,38 @@ fn available() -> Vec<(String, PathBuf)> {
 }
 
 fn enable(plugin: &OsStr, name: Option<String>) -> Result<String, String> {
+    if let Some(kind) = plugins::kind_name(Path::new(plugin)) {
+        return match name {
+            None => enable_kind(kind, Path::new(plugin)),
+            Some(_) => Err("a kind of note goes by its file's name".into()),
+        };
+    }
     let (own, path) = locate(plugin)?;
     let name = name.unwrap_or(own);
     check(&name)?;
     let link = link(&name)?;
     let shown = rc::tilde(&path);
     replace_link(&path, &link)
+        .map_err(|e| format!("{}: {e}", rc::tilde(&link)))?;
+    Ok(format!("Enabled {name}: {shown}"))
+}
+
+fn enable_kind(name: &str, path: &Path) -> Result<String, String> {
+    let path = std::path::absolute(path).map_err(|e| e.to_string())?;
+    let shown = rc::tilde(&path);
+    // One enabled already may be read anew, or moved.
+    let stays = |k: &&Kind| k.name != name || kind::BUILT_IN.contains(k);
+    let others: Vec<_> = kind::kinds().iter().filter(stays).copied().collect();
+    let file = KindFile::read(name, path, &others);
+    file.kind.map_err(|e| format!("{shown}: {e}"))?;
+    if let Some(key) = file.unknown.first() {
+        return Err(format!("{shown}: unknown key `{key}`"));
+    }
+    if find(name).is_some() {
+        return Err(format!("{name} is a plugin already"));
+    }
+    let link = kind_link(name)?;
+    replace_link(&file.path, &link)
         .map_err(|e| format!("{}: {e}", rc::tilde(&link)))?;
     Ok(format!("Enabled {name}: {shown}"))
 }
@@ -267,10 +315,13 @@ fn replace_link(path: &Path, link: &Path) -> io::Result<()> {
 }
 
 fn disable(name: &str) -> Result<String, String> {
-    if find(name).is_none() {
+    let link = match find(name) {
+        Some(_) => link(name)?,
+        None => kind_link(name)?,
+    };
+    if !is_name(name) || !link.is_symlink() {
         return Err(format!("{name} is not enabled"));
     }
-    let link = link(name)?;
     fs::remove_file(&link)
         .map_err(|e| format!("{}: {e}", rc::tilde(&link)))?;
     Ok(format!("Disabled {name}"))
@@ -293,11 +344,6 @@ fn check(name: &str) -> Result<(), String> {
 
 fn is_reserved(name: &str) -> bool {
     crate::builtins().iter().any(|builtin| builtin == name)
-}
-
-fn is_name(name: &str) -> bool {
-    let fits = |b: u8| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-');
-    !name.is_empty() && !name.starts_with('-') && name.bytes().all(fits)
 }
 
 /// The plugin a file is the binary of, by its name.

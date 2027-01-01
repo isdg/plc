@@ -1,6 +1,7 @@
 PLC PLUGIN DISABLE
 ==================
 
-Turn a plugin off: plc NAME no longer runs it. Its binary stays.
+Turn a plugin off: plc NAME is no command any more. Its binary or file
+stays, and so do the notes of a kind.
 
     > plc plugin disable voice

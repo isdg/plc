@@ -1,10 +1,12 @@
 PLC PLUGIN
 ==========
 
-List the plugins: programs named plc-NAME that add a command, plc NAME.
+List the plugins. One is a program named plc-NAME, or the file of a kind of
+note, NAME.kind; each adds a command, plc NAME.
 
     > plc plugin                    # those enabled, and those on PATH
     > plc plugin enable voice       # plc voice now runs plc-voice
+    > plc plugin enable recipe.kind # plc recipe now makes recipe notes
     > plc plugin disable voice
 
 COMMANDS

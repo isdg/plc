@@ -16,7 +16,7 @@ use std::process::ExitCode;
 
 use clap::error::{ContextKind, ContextValue};
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
-use plc_core::{cli, rc, vault as config};
+use plc_core::{cli, kind, rc, vault as config};
 
 use config::Palace;
 use note::NoteArgs;
@@ -71,7 +71,7 @@ fn builtins() -> Vec<String> {
 }
 
 /// Parse plc's arguments, with the enabled plugins among its commands so
-/// that help and typo suggestions name them.
+/// that help and typo suggestions name them. The kinds of note are already.
 fn parse() -> Cli {
     let builtins = builtins();
     let plugins: Vec<(String, String)> = cmd::plugin::enabled()
@@ -81,7 +81,11 @@ fn parse() -> Cli {
         .collect();
     let names = plugins.iter().map(|(name, _)| clap::Command::new(name));
     let plc = Cli::command().subcommands(names);
-    let matches = help::with_pages(plc, &plugins).try_get_matches();
+    let kinds = kind::enabled().iter().filter(|file| file.kind.is_ok());
+    let kinds = kinds.map(|f| (f.name.clone(), rc::tilde(&f.path)));
+    let mut rows: Vec<_> = plugins.iter().cloned().chain(kinds).collect();
+    rows.sort();
+    let matches = help::with_pages(plc, &rows).try_get_matches();
     match matches.and_then(|m| Cli::from_arg_matches(&m)) {
         Ok(cli) => cli,
         Err(e) => {

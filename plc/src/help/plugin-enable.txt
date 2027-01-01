@@ -1,14 +1,24 @@
 PLC PLUGIN ENABLE
 =================
 
-Turn a plugin on: plc NAME then runs plc-NAME.
+Turn a plugin on: plc NAME then runs plc-NAME, or makes and lists the notes
+of the kind NAME.kind declares.
 
     > plc plugin enable voice             # plc-voice, on PATH
     > plc plugin enable ./bin/plc-voice   # or one elsewhere
+    > plc plugin enable ./recipe.kind     # a kind of note, by its file
 
 FLAGS
 
-        --as          Run it by this name: --as v for plc v. It can have
-                      several, each enabled by itself.
+        --as          Run a program by this name: --as v for plc v. It can
+                      have several, each enabled by itself.
+
+A KIND OF NOTE
+
+    names = index     How its notes are named: given, by you; week, one a
+                      week; index, recipe0, recipe1 and on.
+    dir = notes/cook  Where they are, in the vault.
+    code = re         Its type in plc recent: two letters or digits.
+    tag = food        The @tag a new one starts with, by default its name.
 
 The commands of plc itself win: a plugin can't take their names.

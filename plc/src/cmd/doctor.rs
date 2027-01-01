@@ -9,6 +9,7 @@
 use std::path::Path;
 
 use clap::Args;
+use plc_core::kind;
 use plc_core::rc::{self, Rc};
 
 use crate::cmd::{links, plugin};
@@ -67,14 +68,26 @@ fn config_section() -> String {
     lines.join("\n")
 }
 
-/// Enabled plugins that can't run.
+/// Enabled plugins that can't run, and kinds of note plc can't use or reads
+/// only in part.
 fn plugin_findings() -> Vec<String> {
     let wrong = |plugin: plugin::Plugin| {
         let problem = plugin.problem()?;
         let path = rc::tilde(&plugin.path);
         Some(format!("  ! plugin {}: {path} ({problem})", plugin.name))
     };
-    plugin::enabled().into_iter().filter_map(wrong).collect()
+    let plugins = plugin::enabled().into_iter().filter_map(wrong);
+    let kinds = kind::enabled().iter().flat_map(|file| {
+        let path = rc::tilde(&file.path);
+        let broken = file.kind.as_ref().err();
+        let broken = broken
+            .map(|why| format!("  ! plugin {}: {path} ({why})", file.name));
+        let unknown = file.unknown.iter().map(move |key| {
+            format!("  ! {path}: unknown key `{key}` (ignored)")
+        });
+        broken.into_iter().chain(unknown)
+    });
+    plugins.chain(kinds).collect()
 }
 
 /// Keys `.plcrc` sets that plc ignores or cannot read, or that no enabled
