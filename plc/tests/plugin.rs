@@ -533,7 +533,7 @@ fn a_script_can_tell_what_each_plugin_is() {
         "shot enabled command  ".to_string(),
         "bad broken kind  ".to_string(),
         format!("isg enabled index ig {notes}/me/writing/isg"),
-        "money enabled program  bin/plc-money".to_string(),
+        "money enabled program mo bin/plc-money".to_string(),
         format!("murmur enabled given mm {notes}/me/writing/murmur"),
         format!("todo enabled week td {notes}/management/todo"),
         "top enabled one pt palace/TOP.md".to_string(),

@@ -391,8 +391,14 @@ fn rows() -> Vec<Row> {
     let mut rows: Vec<Row> = enabled()
         .into_iter()
         .map(|plugin| {
-            let problem = plugin.problem();
-            Row::program(plugin.name, &plugin.path, problem)
+            let (own, problem) = (plugin.own_name(), plugin.problem());
+            let is_its = |file: &&KindFile| file.is_kept && file.name == own;
+            let kept = kind::enabled().iter().find(is_its);
+            let kind = kept.and_then(|file| file.kind.as_ref().ok());
+            let code = kind.map_or("", |kind| kind.code);
+            let row =
+                Row::program(plugin.name.clone(), &plugin.path, problem);
+            Row { code, ..row }
         })
         .collect();
     let files = kind::enabled().iter().filter(|file| !file.is_kept);
