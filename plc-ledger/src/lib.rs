@@ -671,6 +671,21 @@ pub fn parse_entries(content: &str, default_currency: &str) -> Vec<Transaction> 
 struct Span {
     lines: std::ops::Range<usize>,
     txn: Transaction,
+    /// Whether its lines say something `txn` does not, which writing it back
+    /// would lose.
+    is_lossy: bool,
+}
+
+/// Whether `line` is meant as an entry, even one that can't be read.
+fn is_entry(line: &str) -> bool {
+    let rest = line.trim_start().strip_prefix('$');
+    rest.is_some_and(|r| r.is_empty() || r.starts_with(char::is_whitespace))
+}
+
+/// Whether nothing follows an amount but, if anything, its `currency`.
+fn ends_in(rest: &str, currency: &str) -> bool {
+    let mut words = rest.split_whitespace();
+    words.next().is_none_or(|word| word == currency) && words.next().is_none()
 }
 
 fn parse_spans(content: &str, default_currency: &str) -> Vec<Span> {
@@ -685,6 +700,7 @@ fn parse_spans(content: &str, default_currency: &str) -> Vec<Span> {
         let bare = is_bare_entry(lines[i]);
         let start = i;
         i += 1;
+        let mut is_lossy = false;
         let mut memo_parts: Vec<String> = Vec::new();
         if !txn.memo.is_empty() {
             memo_parts.push(std::mem::take(&mut txn.memo));
@@ -693,6 +709,7 @@ fn parse_spans(content: &str, default_currency: &str) -> Vec<Span> {
         // then memo) until a blank line or the next `$` transaction.
         while i < lines.len()
             && !lines[i].trim().is_empty()
+            && !is_entry(lines[i])
             && parse_line(lines[i], default_currency).is_none()
         {
             let line = lines[i].trim();
@@ -703,8 +720,9 @@ fn parse_spans(content: &str, default_currency: &str) -> Vec<Span> {
             }
             // Balance-assertion continuation: `= <±amount> [cur]`.
             if let Some(rest) = line.strip_prefix('=') {
-                if let Some((tok, _)) = next_token(rest) {
+                if let Some((tok, rest)) = next_token(rest) {
                     if let Some((neg, mag)) = parse_amount(tok) {
+                        is_lossy |= !ends_in(rest, &txn.currency);
                         txn.assert = Some(if neg { -mag } else { mag });
                         i += 1;
                         continue;
@@ -714,6 +732,18 @@ fn parse_spans(content: &str, default_currency: &str) -> Vec<Span> {
             // Category continuation: `#cat amount` (a split leg) or a lone
             // `#cat` (the single category of an overflow-wrapped expense).
             if let Some((cat_raw, after)) = take_split_leg(line, bare) {
+                let signed = match txn.kind {
+                    Kind::Income => '-',
+                    _ => '+',
+                };
+                is_lossy |= match next_token(after) {
+                    Some((amount, rest)) => {
+                        amount.starts_with(signed)
+                            || parse_amount(amount).is_none()
+                            || !ends_in(rest, &txn.currency)
+                    }
+                    None => false,
+                };
                 match next_token(after).and_then(|(tok, _)| parse_amount(tok)) {
                     Some((_, mag)) => txn.split.push((normalize_name(cat_raw), mag)),
                     None => txn.other = Some(normalize_name(cat_raw)),
@@ -744,7 +774,7 @@ fn parse_spans(content: &str, default_currency: &str) -> Vec<Span> {
         {
             txn.kind = Kind::Assertion;
         }
-        out.push(Span { lines: start..i, txn });
+        out.push(Span { lines: start..i, txn, is_lossy });
     }
     out
 }
@@ -759,7 +789,7 @@ enum Rewrite {
 /// Whether `t`, written by [`format_entry`], reads back as itself. Some can be
 /// read that can't be written, such as a transfer with a category's leg: to
 /// write one would change what it says, so it has to stay as it is.
-pub fn survives(t: &Transaction, default_currency: &str) -> bool {
+fn survives(t: &Transaction, default_currency: &str) -> bool {
     let spaced = |t: &Transaction| {
         let memo: Vec<&str> = t.memo.split_whitespace().collect();
         Transaction { memo: memo.join(" "), ..t.clone() }
@@ -770,21 +800,42 @@ pub fn survives(t: &Transaction, default_currency: &str) -> bool {
     }
 }
 
+fn can_write(span: &Span, default_currency: &str) -> bool {
+    !span.is_lossy && survives(&span.txn, default_currency)
+}
+
+/// Whether the entry `id` of the ledger at `path` can be written anew as `t`,
+/// and nothing it says be lost.
+pub fn can_replace(
+    path: &Path,
+    default_currency: &str,
+    id: &str,
+    t: &Transaction,
+) -> Result<bool, String> {
+    let content = fs::read_to_string(path)
+        .map_err(|e| format!("ledger: {}: {e}", path.display()))?;
+    let spans = parse_spans(&content, default_currency);
+    let old = spans.iter().find(|s| s.txn.id.as_deref() == Some(id));
+    Ok(old.is_some_and(|old| can_write(old, default_currency))
+        && survives(t, default_currency))
+}
+
 /// Pass every entry of `content` through `f`, splicing in its verdict. Lines
 /// outside entries (header, prose, directives) and kept entries stay verbatim,
-/// as does one whose replacement would not [`survives`](survives).
+/// as does one that can't be written: `f` is told whether this one can.
 fn rewrite_entries(
     content: &str,
     default_currency: &str,
-    mut f: impl FnMut(&Transaction) -> Rewrite,
+    mut f: impl FnMut(&Transaction, bool) -> Rewrite,
 ) -> String {
     let lines: Vec<&str> = content.lines().collect();
     let mut out: Vec<String> = Vec::new();
     let mut cursor = 0;
     for span in parse_spans(content, default_currency) {
         out.extend(lines[cursor..span.lines.start].iter().map(|l| l.to_string()));
-        match f(&span.txn) {
-            Rewrite::Replace(t) if survives(&t, default_currency) => {
+        let can = can_write(&span, default_currency);
+        match f(&span.txn, can) {
+            Rewrite::Replace(t) if can && survives(&t, default_currency) => {
                 out.push(format_entry(&t));
             }
             Rewrite::Keep | Rewrite::Replace(_) => {
@@ -1312,7 +1363,7 @@ fn reformat_content(content: &str, default_currency: &str) -> String {
     if parse_spans(content, default_currency).is_empty() {
         return content.to_string();
     }
-    rewrite_entries(content, default_currency, |t| Rewrite::Replace(Box::new(t.clone())))
+    rewrite_entries(content, default_currency, |t, _| Rewrite::Replace(Box::new(t.clone())))
 }
 
 /// Backfill a stable [`txn_id`] onto every transaction that lacks one across all
@@ -1354,8 +1405,8 @@ pub fn backfill_ids(root: &Path, default_currency: &str, apply: bool) -> Result<
 /// fresh id, unique against `taken`, onto every entry whose `id` is `None`.
 fn seed_missing_ids(content: &str, default_currency: &str, taken: &mut HashSet<String>) -> (String, usize) {
     let mut assigned = 0usize;
-    let new = rewrite_entries(content, default_currency, |t| {
-        if t.id.is_some() || !survives(t, default_currency) {
+    let new = rewrite_entries(content, default_currency, |t, can| {
+        if t.id.is_some() || !can {
             return Rewrite::Keep;
         }
         assigned += 1;
@@ -1449,7 +1500,7 @@ pub fn rewrite_txn(
 ) -> Result<bool, String> {
     let content = fs::read_to_string(path).map_err(|e| format!("ledger: {}: {e}", path.display()))?;
     let mut found = false;
-    let new_content = rewrite_entries(&content, default_currency, |t| {
+    let new_content = rewrite_entries(&content, default_currency, |t, _| {
         if found || !target.hits(t) {
             return Rewrite::Keep;
         }
@@ -1473,6 +1524,7 @@ pub fn rewrite_txn(
 pub fn rename_name(root: &Path, default_currency: &str, account: bool, old: &str, new: &str) -> Result<usize, String> {
     is_there(root)?;
     let mut changed = 0usize;
+    let (mut writes, mut stuck) = (Vec::new(), Vec::new());
     for entry in WalkDir::new(root).sort_by_file_name().into_iter().flatten() {
         if !entry.file_type().is_file() {
             continue;
@@ -1487,29 +1539,54 @@ pub fn rename_name(root: &Path, default_currency: &str, account: bool, old: &str
         let Ok(content) = fs::read_to_string(path) else {
             continue;
         };
-        let (new_content, n) = rename_in_content(&content, default_currency, account, old, new);
+        let (new_content, n, left) =
+            rename_in_content(&content, default_currency, account, old, new);
+        if left > 0 {
+            stuck.push(format!("  {left} in {}", path.display()));
+        }
         if n > 0 {
             changed += n;
-            write_atomic(path, &new_content)?;
+            writes.push((path.to_path_buf(), new_content));
         }
+    }
+    if !stuck.is_empty() {
+        // Half renamed, a balance would be split over two names.
+        return Err(format!(
+            "ledger: nothing renamed: plc can't write some entries of {old} \
+             as they are, rename it by hand in these first:\n{}",
+            stuck.join("\n")
+        ));
+    }
+    for (path, content) in writes {
+        write_atomic(&path, &content)?;
     }
     Ok(changed)
 }
 
 /// Rewrite one ledger file's text, renaming `old`→`new` in the account or category
-/// role, returning `(new_text, transactions_changed)`. Each id is preserved.
-fn rename_in_content(content: &str, default_currency: &str, account: bool, old: &str, new: &str) -> (String, usize) {
-    let mut changed = 0usize;
-    let text = rewrite_entries(content, default_currency, |t| {
+/// role, returning `(new_text, transactions_changed, those_left)`, left being
+/// those that can't be written. Each id is preserved.
+fn rename_in_content(
+    content: &str,
+    default_currency: &str,
+    account: bool,
+    old: &str,
+    new: &str,
+) -> (String, usize, usize) {
+    let (mut changed, mut left) = (0usize, 0usize);
+    let text = rewrite_entries(content, default_currency, |t, can| {
         let mut t = t.clone();
-        let is_renamed = rename_txn(&mut t, account, old, new);
-        if !is_renamed || !survives(&t, default_currency) {
+        if !rename_txn(&mut t, account, old, new) {
+            return Rewrite::Keep;
+        }
+        if !can || !survives(&t, default_currency) {
+            left += 1;
             return Rewrite::Keep;
         }
         changed += 1;
         Rewrite::Replace(Box::new(t))
     });
-    (text, changed)
+    (text, changed, left)
 }
 
 /// Apply an account/category rename to one transaction in place; returns whether

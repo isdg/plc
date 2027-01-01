@@ -264,3 +264,41 @@ fn no_rewrite_changes_what_an_entry_says() {
     }
     assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
 }
+
+#[test]
+fn no_rewrite_loses_what_was_written() {
+    let at = "2026-07-19 09:00:00 +0200";
+    let split = |legs: &str| {
+        format!("$ ^aaaaaaaaaaaa {at} -30.00 EUR  @cash\n{legs}")
+    };
+    let typo = "$ 2026-07-19 11:00:00 +0200 -5,00 EUR @cash #taxi\n";
+    for (n, legs) in [
+        "    #food 20.00 pizza with Bob\n    #taxi 10.00\n",
+        "    #food 20.00\n    #refund +5.00\n",
+        "    #food 20.00 USD\n    #taxi 10.00\n",
+        "    #food 20.00\n    #taxi 10.00\n    = 70.00 counted by hand\n",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let home = Home::with_vault(&format!("lossy-{n}"));
+        let rel = "palace/notes/management/ledger/2026/07/";
+        let text = format!("{}{typo}", split(legs));
+        let file = home.write(&format!("{rel}2026-07-19+ledger.md"), &text);
+        let held = || std::fs::read_to_string(&file).unwrap();
+        ok(&mut home.ledger(&["fmt"]));
+        ok(home.ledger(&["--fix"]).env(API_ENV, doctor_api()));
+        assert_eq!(held(), text);
+        for args in [
+            &["edit", "aaaaaaaaaaaa", "--cleared"][..],
+            &["account", "--physical", "-r", "cash", "wallet"],
+        ] {
+            let err = fail(&mut home.ledger(args));
+            assert!(err.contains("by hand"), "{args:?}: {err}");
+            assert_eq!(held(), text, "{args:?}");
+        }
+        assert!(fail(&mut home.ledger(&["check"])).contains("-5,00"));
+        ok(&mut home.ledger(&["rm", "aaaaaaaaaaaa"]));
+        assert_eq!(held(), typo);
+    }
+}

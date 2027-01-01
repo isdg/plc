@@ -1042,7 +1042,7 @@ fn edit(palace: &Palace, args: EditArgs) -> Result<String, String> {
     }
 
     let edited = apply_edits(old.clone(), &args)?;
-    if !ledger::survives(&edited, &cur) {
+    if !ledger::can_replace(&oldpath, &cur, &full_id, &edited)? {
         let line = head_line_number(&oldpath, &full_id)?;
         return Err(format!(
             "ledger edit: plc can't write this entry as it reads it, edit it \
