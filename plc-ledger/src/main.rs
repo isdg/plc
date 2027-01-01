@@ -1,6 +1,7 @@
 //! `plc ledger` — a plugin that keeps double-entry ledgers in the vault.
 
 mod commands;
+mod place;
 
 use std::process::ExitCode;
 

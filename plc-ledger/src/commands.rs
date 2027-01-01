@@ -1,10 +1,10 @@
-//! `plc ledger` — plain-text ledger tracking, kept beside your daily notes.
+//! `plc ledger` — plain-text ledger tracking, kept as your daily notes are.
 //!
-//! Transactions live in a per-day ledger file next to the daily note but marked
-//! by a `+ledger` filename postfix and tagged `@ledger`:
+//! Transactions live in a ledger file per day, in a tree of their own (see
+//! [`place`]), marked by a `+ledger` filename postfix and tagged `@ledger`:
 //!
 //! ```text
-//! notes/management/daily/2026/07/2026-07-19+ledger.md
+//! notes/management/ledger/2026/07/2026-07-19+ledger.md
 //! ```
 //!
 //! `plc ledger add` formats a transaction line and appends it to today's ledger in
@@ -26,13 +26,14 @@ use chrono::{DateTime, Datelike, FixedOffset, Local, LocalResult, NaiveDate, Tim
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use plc_cli::calview::{self, Cells, ColorArgs, Format, Heat, Layout};
 use plc_core::calendar::{self, MonthStats, YearStats};
-use plc_core::dated::DAILY;
 use plc_core::note::{self, NoteOpts};
 use plc_core::notes::TIMESTAMP_FMT;
 use plc_core::settings::{normalize_name, Settings};
 use plc_core::vault::Palace;
 use plc_core::when::{self, Scope};
 use plc_ledger::{self as ledger, Filter, Kind, Measure, State, Transaction};
+
+use crate::place::{self, LEDGER};
 
 /// The vault's default currency: `$PLC_CURRENCY` if set, else the `.plc/config`
 /// `currency`, else `EUR`. (`ledger add --cur` overrides this per transaction.)
@@ -393,6 +394,7 @@ pub struct EditArgs {
 }
 
 pub fn run(palace: &Palace, args: Cli) -> Result<String, String> {
+    place::check(palace.root())?;
     match args.cmd {
         None => seed_today(palace),
         Some(LedgerCmd::Add(add_args)) => add(palace, add_args),
@@ -403,7 +405,7 @@ pub fn run(palace: &Palace, args: Cli) -> Result<String, String> {
         Some(LedgerCmd::Check(check_args)) => {
             let settings = Settings::load(palace.root());
             let cur = currency_from(&settings);
-            let root = palace.root().join(DAILY);
+            let root = palace.root().join(LEDGER);
             let out = ledger::check(
                 &root,
                 &cur,
@@ -423,7 +425,7 @@ pub fn run(palace: &Palace, args: Cli) -> Result<String, String> {
         Some(LedgerCmd::Stat(stat_args)) => stat(palace, stat_args),
         Some(LedgerCmd::Fmt(fmt_args)) => {
             let cur = resolved_currency(palace);
-            let root = palace.root().join(DAILY);
+            let root = palace.root().join(LEDGER);
             let out = ledger::fmt(&root, &cur, fmt_args.check)?;
             // Like `rustfmt --check`: pending changes are a failure.
             if fmt_args.check && !out.contains("already formatted") {
@@ -467,7 +469,7 @@ fn stat(palace: &Palace, args: LedgerStatArgs) -> Result<String, String> {
         ..Filter::default()
     };
     let cur = resolved_currency(palace);
-    let root = palace.root().join(DAILY);
+    let root = palace.root().join(LEDGER);
     let money = |minor| calendar::fmt_money(minor, &cur);
     let heat = money_heat(args.color.cells());
     let format = args.format.unwrap_or(match scope {
@@ -667,14 +669,14 @@ fn push_year_spend(out: &mut String, st: &YearStats, y: i32, unit: &str, cur: &s
 /// `plc ledger report`: aggregate the matching `+ledger` transactions.
 fn report(palace: &Palace, args: ReportArgs) -> Result<String, String> {
     let filter = build_filter(&args)?;
-    let root = palace.root().join(DAILY);
+    let root = palace.root().join(LEDGER);
     ledger::report(&root, &resolved_currency(palace), &filter)
 }
 
 /// `plc ledger reg`: chronological register of the matching transactions.
 fn reg(palace: &Palace, args: ReportArgs) -> Result<String, String> {
     let filter = build_filter(&args)?;
-    let root = palace.root().join(DAILY);
+    let root = palace.root().join(LEDGER);
     ledger::register(&root, &resolved_currency(palace), &filter)
 }
 
@@ -682,7 +684,7 @@ fn reg(palace: &Palace, args: ReportArgs) -> Result<String, String> {
 /// most recent transactions.
 fn balance(palace: &Palace, args: BalanceArgs) -> Result<String, String> {
     let filter = build_filter(&args.filter)?;
-    let root = palace.root().join(DAILY);
+    let root = palace.root().join(LEDGER);
     ledger::balance(&root, &resolved_currency(palace), &filter, args.recent)
 }
 
@@ -723,11 +725,11 @@ fn date_range(args: &ReportArgs) -> Result<(Option<NaiveDate>, Option<NaiveDate>
     Ok((parse(&args.since)?, parse(&args.until)?))
 }
 
-/// Ledger location `(subdir, filename)` for a given day under the daily tree.
+/// Ledger location `(subdir, filename)` for a given day under [`LEDGER`].
 fn ledger_location(date: NaiveDate) -> (String, String) {
     (
         format!(
-            "{DAILY}/{:04}/{:02}",
+            "{LEDGER}/{:04}/{:02}",
             date.year(),
             date.month()
         ),
@@ -755,17 +757,17 @@ struct LogRecord {
 /// the records (oldest→newest). Always current and self-creating: this is the
 /// single point that keeps the cache in sync, called on every add / last /
 /// undo so the file never goes stale or missing. `ledger::recent_entries`
-/// returns paths relative to the daily tree; we store them vault-relative.
+/// returns paths relative to [`LEDGER`]; we store them vault-relative.
 fn sync_log(palace: &Palace) -> Result<Vec<LogRecord>, String> {
     let entries = ledger::recent_entries(
-        &palace.root().join(DAILY),
+        &palace.root().join(LEDGER),
         &resolved_currency(palace),
         LOG_CAP,
     )?;
     let records: Vec<LogRecord> = entries
         .into_iter()
         .map(|(rel, t)| LogRecord {
-            path: format!("{DAILY}/{rel}"),
+            path: format!("{LEDGER}/{rel}"),
             entry: ledger::format_entry(&t),
         })
         .collect();
@@ -848,7 +850,7 @@ fn write_added(palace: &Palace, ids: &[String]) -> Result<(), String> {
 /// `plc ledger undo`: remove the transaction most recently written by `add`,
 /// skipping ids that `rm`/`undo` have already removed.
 fn undo(palace: &Palace) -> Result<String, String> {
-    let root = palace.root().join(DAILY);
+    let root = palace.root().join(LEDGER);
     let cur = resolved_currency(palace);
     let mut added = read_added(palace)?;
     while let Some(id) = added.pop() {
@@ -858,11 +860,11 @@ fn undo(palace: &Palace) -> Result<String, String> {
         let Some((rel, txn)) = found else { continue };
         let removed = ledger::format_entry(&txn);
         if !ledger::rewrite_txn(&root.join(&rel), &cur, ledger::Match::Id(&id), None)? {
-            return Err(format!("ledger undo: id ^{id} vanished from {DAILY}/{rel}"));
+            return Err(format!("ledger undo: id ^{id} vanished from {LEDGER}/{rel}"));
         }
         write_added(palace, &added)?;
         let _ = sync_log(palace);
-        return Ok(format!("undid (removed from {DAILY}/{rel}):\n{removed}"));
+        return Ok(format!("undid (removed from {LEDGER}/{rel}):\n{removed}"));
     }
     write_added(palace, &added)?;
     Err("ledger undo: nothing to undo — no transaction from `ledger add` remains".to_string())
@@ -872,7 +874,7 @@ fn undo(palace: &Palace) -> Result<String, String> {
 /// git-style) from its ledger. The general form of `undo` — any transaction, not
 /// just the newest.
 fn rm(palace: &Palace, args: RmArgs) -> Result<String, String> {
-    let root = palace.root().join(DAILY);
+    let root = palace.root().join(LEDGER);
     let cur = currency_from(&Settings::load(palace.root()));
     let (rel, txn) = resolve_one(&root, &cur, &args.id)?;
     let full_id = txn
@@ -882,17 +884,17 @@ fn rm(palace: &Palace, args: RmArgs) -> Result<String, String> {
     let removed = ledger::format_entry(&txn);
     if !ledger::rewrite_txn(&root.join(&rel), &cur, ledger::Match::Id(&full_id), None)? {
         return Err(format!(
-            "ledger rm: id ^{full_id} vanished from {DAILY}/{rel}"
+            "ledger rm: id ^{full_id} vanished from {LEDGER}/{rel}"
         ));
     }
     let _ = sync_log(palace);
-    Ok(format!("removed (from {DAILY}/{rel}):\n{removed}"))
+    Ok(format!("removed (from {LEDGER}/{rel}):\n{removed}"))
 }
 
 /// `plc ledger check --mark`: append a checkpoint asserting every non-zero
 /// account balance as of now, recorded for `undo` like an add.
 fn mark_balances(palace: &Palace, cur: &str) -> Result<String, String> {
-    let root = palace.root().join(DAILY);
+    let root = palace.root().join(LEDGER);
     let now = Local::now().fixed_offset();
     let mut taken = ledger::all_ids(&root, cur)?;
     let mut added = read_added(palace)?;
@@ -995,7 +997,7 @@ fn add(palace: &Palace, args: AddArgs) -> Result<String, String> {
     let (accts, cats) = used_names(&txn);
     guard_declared(palace, &mut settings, &accts, &cats, declare_new)?;
     let mut txn = txn;
-    let taken = ledger::all_ids(&palace.root().join(DAILY), &default_cur)?;
+    let taken = ledger::all_ids(&palace.root().join(LEDGER), &default_cur)?;
     txn.id = Some(ledger::unique_txn_id(&txn, &taken));
 
     let day = txn
@@ -1025,7 +1027,7 @@ fn add(palace: &Palace, args: AddArgs) -> Result<String, String> {
 /// right day's ledger file.
 fn edit(palace: &Palace, args: EditArgs) -> Result<String, String> {
     let cur = currency_from(&Settings::load(palace.root()));
-    let root = palace.root().join(DAILY);
+    let root = palace.root().join(LEDGER);
     let (relpath, old) = resolve_one(&root, &cur, &args.id)?;
     let full_id = old
         .id
@@ -1389,7 +1391,7 @@ fn account_cmd(palace: &Palace, args: AccountArgs) -> Result<String, String> {
     }
 
     if args.import {
-        let root = palace.root().join(DAILY);
+        let root = palace.root().join(LEDGER);
         let (used_accts, used_cats) = ledger::names(&root, &currency_from(&settings))?;
         let mut done = Vec::new();
         for k in kind.map_or(vec![Decl::Account, Decl::Category], |k| vec![k]) {
@@ -1453,7 +1455,7 @@ fn apply_rename(
         ));
     }
 
-    let root = palace.root().join(DAILY);
+    let root = palace.root().join(LEDGER);
     let cur = currency_from(settings);
     let changed = ledger::rename_name(&root, &cur, matches!(kind, Decl::Account), &old, &new)?;
 
@@ -1507,9 +1509,21 @@ fn diff_names(used: &[String], declared: &[String]) -> (Vec<String>, Vec<String>
 /// The ledger health section of `plc doctor`: compare `.plc/config` against the
 /// names actually used in the ledgers, report anything off, and propose (or,
 /// with `--fix`, apply) repairs.
+///
+/// The ledgers have to be in place first: with some elsewhere, the names
+/// only those use would pass for unused. A run that moves some only says
+/// what else it found: nobody could have read that before asking for it.
 pub fn doctor(palace: &Palace, fix: bool) -> Result<String, String> {
+    let (placed, moved) = place::doctor(palace.root(), fix)?;
+    if place::check(palace.root()).is_err() {
+        return Ok(placed);
+    }
+    Ok([placed, audit(palace, fix && !moved)?].concat())
+}
+
+fn audit(palace: &Palace, fix: bool) -> Result<String, String> {
     let mut settings = Settings::load(palace.root());
-    let root = palace.root().join(DAILY);
+    let root = palace.root().join(LEDGER);
     let (used_accts, used_cats) = ledger::names(&root, &currency_from(&settings))?;
 
     let mut findings: Vec<String> = Vec::new();

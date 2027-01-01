@@ -166,7 +166,8 @@ alone):
       notes/
         archive/
         management/
-          daily/YYYY/MM/…     # plc daily, plc shot, plc ledger
+          daily/YYYY/MM/…     # plc daily, plc shot
+          ledger/YYYY/MM/…    # plc ledger, once it is used
           todo/               # plc todo
           weekly/             # plc weekly
         me/writing/isg/       # plc isg
@@ -581,7 +582,9 @@ A plugin, in this repo; its second name is yours to choose, or leave out:
     > plc plugin enable ledger --as lr      # plc lr is plc ledger
 
 Plain-text, double-entry ledgers kept in the same vault — one +ledger.md
-file per day. Quick tour:
+file per day, in notes/management/ledger by YYYY/MM. Those of a plc before
+0.1.49 are among the daily notes: plc doctor --fix moves them, and plc ledger
+waits until it has. Quick tour:
 
     > plc ledger add 4.50 Blue Bottle -a cash -c coffee    # an expense
     > plc ledger add 2400 pay -a bnp -c salary --income    # income
@@ -645,7 +648,9 @@ Last come the checks of each enabled plugin. plc ledger audits .plc/config
 — accounts/categories used but not declared (or vice versa), a name
 declared as both @ and #, a missing default currency, transactions missing
 a stable ^id — printing a fix command for each; --fix imports the names,
-sets the currency and backfills the ids.
+sets the currency and backfills the ids. Ledgers still among the daily
+notes come first: the --fix that moves them repairs nothing else of the
+ledger's, but lists it for the next.
 
     > plc doctor
     > plc doctor --fix

@@ -17,10 +17,10 @@ It is a plugin of `plc`, installed and enabled by itself:
 # 1 Fat-free ledger
 
 `plc ledger` keeps your money in the same place as your prose: one small `.md`
-file per day, under the daily tree, marked by a `+ledger` filename postfix and
-tagged `@ledger`. A _transaction_ is a single line beginning with `$`. There
-are no databases, no sync, no lock files — just text you can read, grep, and
-edit by hand.
+file per day, in a tree like that of the daily notes, marked by a `+ledger`
+filename postfix and tagged `@ledger`. A _transaction_ is a single line
+beginning with `$`. There are no databases, no sync, no lock files — just text
+you can read, grep, and edit by hand.
 
 Under the hood it is **double-entry**: money never appears or disappears, it
 only moves from one bucket to another, and every transaction sums to zero. You
@@ -54,13 +54,13 @@ Record a few transactions. `plc ledger add` formats the line, writes it into
 today's ledger, and prints the file's path:
 
     $ plc ledger add 3000 opening balance -a bnp -c opening --income
-    ~/vault/notes/management/daily/2026/07/2026-07-19+ledger.md
+    ~/vault/notes/management/ledger/2026/07/2026-07-19+ledger.md
     $ plc ledger add 2400 July pay -a bnp -c salary --income
-    ~/vault/notes/management/daily/2026/07/2026-07-19+ledger.md
+    ~/vault/notes/management/ledger/2026/07/2026-07-19+ledger.md
     $ plc ledger add 200 ATM -a bnp --to cash
-    ~/vault/notes/management/daily/2026/07/2026-07-19+ledger.md
+    ~/vault/notes/management/ledger/2026/07/2026-07-19+ledger.md
     $ plc ledger add 4.50 Blue Bottle -a cash -c coffee
-    ~/vault/notes/management/daily/2026/07/2026-07-19+ledger.md
+    ~/vault/notes/management/ledger/2026/07/2026-07-19+ledger.md
 
 That leaves one file on disk, seeded with a note header and holding four
 transactions (the accounting on the head line, the memo indented below):
@@ -643,9 +643,20 @@ precedence is `--cur` > `$PLC_CURRENCY` > `.plc/config` > `EUR`. The
 
 ## Storage
 
-Transactions live in one file per day under the daily tree:
+Transactions live in one file per day, in a tree of their own:
 
-    $PALACE_DIR/notes/management/daily/YYYY/MM/YYYY-MM-DD+ledger.md
+    $PALACE_DIR/notes/management/ledger/YYYY/MM/YYYY-MM-DD+ledger.md
+
+Before 0.1.49 they were in `notes/management/daily`, beside the daily notes.
+While one is there, `plc ledger` does nothing but say so, since a day could end
+up in two files; this moves them, and links to them still hold:
+
+    $ plc doctor --fix
+
+That run repairs nothing else of the ledger's: it lists that for the next. One
+whose place is taken stays where it is: merge the two by hand. `plc doctor`
+also names any `+ledger.md` elsewhere in the vault, which `plc ledger` never
+reads.
 
 Each file is an ordinary note (stamped header + `@ledger` tag) whose body is
 transaction lines. `plc` only ever appends; edit the files freely by hand.
