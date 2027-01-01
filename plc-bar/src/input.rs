@@ -195,8 +195,10 @@ impl Input {
         if menu.taken().1 == self.text[open.start..self.cursor] {
             return Err(format!("nothing else to link named {typed}"));
         }
-        self.past.push((self.text.clone(), self.cursor));
+        let before = (self.text.clone(), self.cursor);
         self.take(&menu);
+        self.move_places(&before.0);
+        self.past.push(before);
         Ok(())
     }
 
@@ -254,9 +256,7 @@ impl Input {
             false => menu.and_then(|m| m.after(&self.text, self.cursor)),
         };
         if self.text != before.0 {
-            for at in self.behind.iter_mut().chain(&mut self.ahead) {
-                *at = moved(*at, &before.0, &self.text);
-            }
+            self.move_places(&before.0);
         }
         let typing = matches!(self.step, Step::Word | Step::Space);
         let joins = was == Step::Word && typing;
@@ -501,6 +501,14 @@ impl Input {
             self.behind.push(self.cursor);
             self.ahead.clear();
             self.cursor = to;
+        }
+    }
+
+    /// Keep the places to go back and forward to where they were in `old`,
+    /// the text before an edit.
+    fn move_places(&mut self, old: &str) {
+        for at in self.behind.iter_mut().chain(&mut self.ahead) {
+            *at = moved(*at, old, &self.text);
         }
     }
 
@@ -1004,6 +1012,9 @@ mod tests {
             ("@zz|", ">", "@zz|", "nothing to link named zz"),
             ("@bank|", ">", "@bank|", "nothing else to link named bank"),
             ("bank|", ">", "bank|", "Tab"),
+            // A jump is gone back from to the same place in the text.
+            ("one @ba two|", "^s@ba$>^i", "one @bank two|", ""),
+            ("one @lea two|", "^s@lea$>$^i", "one @lease_paris two|", ""),
             ("@bank |", ">", "@bank |", "Tab"),
             ("|", ">", "|", "Tab"),
         ] {
