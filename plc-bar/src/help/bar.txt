@@ -9,8 +9,8 @@ and print the path of the note.
     > plc bar -n idea           # into the note plc note idea prints
     > plc bar -n                # the same, its name asked first
     > plc bar -x call -t pr     # signed call, under a @pr line
-    > plc bar -n -x call idea   # with -n or -m, a NAME can come last
-    > plc bar -m                # a murmur note, its name asked first
+    > plc bar -n -x call idea   # with -n, a NAME can come last
+    > plc bar -k murmur rain    # write or change the murmur note rain
     > plc bar -e idea           # change the text of the note idea
     > plc bar -e "$(plc todo)"  # change the last todo note
 
@@ -20,13 +20,14 @@ FLAGS
     -n, --note        The note of this NAME, asked for when not given: found
                       anywhere in the vault or made in the notes dir, as plc
                       add does.
-    -m, --murmur      The murmur note of this NAME, asked for when not given:
-                      a new one, made when saved, or the text of the one plc
-                      murmur finds, to change.
+    -k, --kind        KIND [NAME]: the note of this name and kind, one you
+                      name yourself. A new one, made when saved, or the text
+                      of the one plc KIND finds, to change.
+    -m, --murmur      The same as -k murmur.
     -e, --edit        Change the text of the note of this NAME, asked for
                       when not given, or at this PATH: one there already. Its
                       stamp and the tags on top are kept, and not shown.
-    -x, --postfix     Sign it TEXT rather than isg.
+    -x, --postfix     Sign it TEXT rather than as sign in .plcrc.
     -t, --tag         Add a @TAG line above the text.
 
     -h, --help        This page.

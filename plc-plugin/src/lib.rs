@@ -22,7 +22,7 @@ use std::path::{absolute, Path, PathBuf};
 use std::process::ExitCode;
 use std::time::SystemTime;
 
-use plc_core::kind::{self, MURMUR, NOTE};
+use plc_core::kind::{self, Naming, NOTE};
 use plc_core::note::NoteOpts;
 use plc_core::rc::{self, Rc};
 use plc_core::settings::{self, Kind, Settings};
@@ -163,8 +163,8 @@ impl Context {
             Target::Note(name) => {
                 shot::named(&palace, &NOTE, name).map(drop)
             }
-            Target::Murmur(name) => {
-                shot::named(&palace, &MURMUR, name).map(drop)
+            Target::Named(kind, name) => {
+                shot::named(&palace, given(kind)?, name).map(drop)
             }
             Target::Daily => shot::check(false),
             Target::Weekly => shot::check(true),
@@ -197,8 +197,8 @@ impl Context {
             Target::Note(name) => {
                 shot::leave_named(&palace, &NOTE, name, text, &opts)
             }
-            Target::Murmur(name) => {
-                shot::leave_named(&palace, &MURMUR, name, text, &opts)
+            Target::Named(kind, name) => {
+                shot::leave_named(&palace, given(kind)?, name, text, &opts)
             }
         }
     }
@@ -230,10 +230,21 @@ impl Context {
         Ok(self.find(name)?.filter(|path| holds(path)))
     }
 
-    /// The note a [`Shot::murmur`] `name` goes to, when it holds something.
-    pub fn murmur(&self, name: &str) -> Result<Option<PathBuf>, String> {
-        let path = shot::named(&Palace::resolve()?, &MURMUR, name)?;
+    /// The note a [`Shot::named`] `name` of `kind` goes to, when it holds
+    /// something.
+    pub fn named(
+        &self,
+        kind: &str,
+        name: &str,
+    ) -> Result<Option<PathBuf>, String> {
+        let path = shot::named(&Palace::resolve()?, given(kind)?, name)?;
         Ok(holds(&path).then_some(path))
+    }
+
+    /// Whether notes of `kind` are named by hand, as [`Context::named`] and
+    /// [`Shot::named`] need.
+    pub fn check_kind(&self, kind: &str) -> Result<(), String> {
+        given(kind).map(drop)
     }
 
     /// All a link can name, by name: the vault's notes, and the accounts and
@@ -294,6 +305,16 @@ impl Context {
     }
 }
 
+/// The kind of note `name`, whose notes are named by hand.
+fn given(name: &str) -> Result<&'static kind::Kind, String> {
+    let is_it = |k: &&kind::Kind| k.name == name || k.aliases.contains(&name);
+    match kind::kinds().iter().find(is_it) {
+        Some(kind) if kind.naming == Naming::Given => Ok(kind),
+        Some(_) => Err(format!("{name} notes are not named by hand")),
+        None => Err(format!("no kind of note is named {name}")),
+    }
+}
+
 fn real(path: &Path) -> Result<PathBuf, String> {
     fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))
 }
@@ -318,7 +339,8 @@ enum Target {
     Daily,
     Weekly,
     Note(String),
-    Murmur(String),
+    /// Of a kind whose notes are named by hand, by its name.
+    Named(String, String),
 }
 
 /// A shot to take: a block in the daily, the weekly or a named note, or a
@@ -349,10 +371,11 @@ impl Shot {
         Shot { target: Target::Note(name.into()), ..Shot::default() }
     }
 
-    /// A shot into the note `plc murmur` finds or makes by this name. It is
+    /// A shot into the note `plc <kind>` finds or makes by this `name`. It is
     /// the text of a new one, and a block at the end of one there already.
-    pub fn murmur(name: impl Into<String>) -> Shot {
-        Shot { target: Target::Murmur(name.into()), ..Shot::default() }
+    pub fn named(kind: impl Into<String>, name: impl Into<String>) -> Shot {
+        let target = Target::Named(kind.into(), name.into());
+        Shot { target, ..Shot::default() }
     }
 
     /// Make a file of it beside the daily or weekly note, as `plc shot -n`.
@@ -368,7 +391,7 @@ impl Shot {
         self
     }
 
-    /// What signs the stamp in place of `isg`, as `plc shot -x`.
+    /// What signs the stamp in place of the user, as `plc shot -x`.
     pub fn postfix(mut self, postfix: impl Into<String>) -> Shot {
         self.postfix = Some(postfix.into());
         self

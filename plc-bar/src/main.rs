@@ -24,7 +24,7 @@ use plc_plugin::{link, wrap, Context, Open, Shot};
     bin_name = "plc bar",
     version,
     override_help = include_str!("help/bar.txt"),
-    group = ArgGroup::new("named").args(["note", "murmur"])
+    group = ArgGroup::new("named").args(["note", "kind", "murmur"])
 )]
 struct Cli {
     /// Go to this week's note rather than today's.
@@ -45,48 +45,64 @@ struct Cli {
         short = 'e',
         long = "edit",
         value_name = "NAME|PATH",
-        conflicts_with_all = ["weekly", "note", "murmur", "postfix", "tag"]
+        conflicts_with_all = [
+            "weekly", "note", "kind", "murmur", "postfix", "tag",
+        ]
     )]
     edit: Option<Option<PathBuf>>,
-    /// Write the murmur note NAME, asked for when not given, or change its
-    /// text when plc murmur finds one.
+    /// Write the note NAME of this KIND, one whose notes are named by hand,
+    /// or change its text when plc KIND finds one. NAME comes after it, and
+    /// is asked for when not given.
+    #[arg(
+        short = 'k',
+        long = "kind",
+        value_name = "KIND",
+        conflicts_with_all = ["weekly", "postfix", "tag"]
+    )]
+    kind: Option<String>,
+    /// The same as -k murmur NAME.
     #[arg(
         short = 'm',
         long = "murmur",
         value_name = "NAME",
-        conflicts_with_all = ["weekly", "note", "postfix", "tag"]
+        conflicts_with_all = ["weekly", "postfix", "tag"]
     )]
     murmur: Option<Option<String>>,
-    /// Sign the shot TEXT rather than isg.
+    /// What -k or -m say: the kind, and the name when it is known.
+    #[arg(skip)]
+    named: Option<(String, Option<String>)>,
+    /// Sign the shot TEXT rather than as the user does.
     #[arg(short = 'x', long = "postfix", value_name = "TEXT")]
     postfix: Option<String>,
     /// Put a `@TAG` line above the text.
     #[arg(short = 't', long = "tag", value_name = "TAG")]
     tag: Option<String>,
-    /// The NAME of -n or -m, when flags come between.
+    /// The NAME of -k, or of -n or -m when flags come between.
     #[arg(value_name = "NAME", requires = "named")]
     name: Option<String>,
 }
 
 impl Cli {
-    /// Give -n or -m the NAME that came after other flags.
+    /// Give -k, -n or -m the NAME that came after it or other flags.
     fn join_name(&mut self) -> Result<(), String> {
+        let murmur = self.murmur.take().map(|name| ("murmur".into(), name));
+        self.named = self.kind.take().map(|kind| (kind, None)).or(murmur);
         let Some(name) = self.name.take() else { return Ok(()) };
-        let slot = match self.note {
-            Some(_) => &mut self.note,
-            None => &mut self.murmur,
+        let slot = match &mut self.named {
+            Some((_, slot)) => slot,
+            None => self.note.get_or_insert_default(),
         };
-        if let Some(Some(first)) = slot {
+        if let Some(first) = slot {
             return Err(format!("one NAME, not {first:?} and {name:?}"));
         }
-        *slot = Some(Some(name));
+        *slot = Some(name);
         Ok(())
     }
 
     fn shot(&self) -> Shot {
-        let shot = match (&self.note, &self.murmur) {
+        let shot = match (&self.note, &self.named) {
             (Some(Some(name)), _) => Shot::note(name),
-            (_, Some(Some(name))) => Shot::murmur(name),
+            (_, Some((kind, Some(name)))) => Shot::named(kind, name),
             _ if self.weekly => Shot::weekly(),
             _ => Shot::daily(),
         };
@@ -102,14 +118,14 @@ impl Cli {
 
     /// Whether it goes to a note of its own name, not a day's or a week's.
     fn is_named(&self) -> bool {
-        self.note.is_some() || self.murmur.is_some()
+        self.note.is_some() || self.named.is_some()
     }
 
     /// Where the shot goes and under what, for people: `daily`, `call` and
     /// `@pr`.
     fn label(&self) -> Vec<String> {
-        if let Some(Some(name)) = &self.murmur {
-            return vec!["murmur".into(), name.trim().to_string()];
+        if let Some((kind, Some(name))) = &self.named {
+            return vec![kind.clone(), name.trim().to_string()];
         }
         let note = match &self.note {
             Some(Some(name)) => name.trim(),
@@ -133,15 +149,16 @@ fn main() -> ExitCode {
 fn take(ctx: &Context, mut cli: Cli) -> Result<String, String> {
     let look = Look::of(ctx)?;
     cli.join_name()?;
-    let mut note = match (&cli.edit, &cli.murmur) {
+    let mut note = match (&cli.edit, &cli.named) {
         (Some(Some(at)), _) => Some(open(ctx, at)?),
-        (_, Some(Some(name))) => murmur(ctx, name)?,
+        (_, Some((kind, Some(name)))) => named(ctx, kind, name)?,
+        (_, Some((kind, None))) => ctx.check_kind(kind).map(|()| None)?,
         _ => None,
     };
     if note.is_none() && cli.edit.is_none() {
         // With a name still to be asked, the shot is to no note yet.
-        match (&cli.note, &cli.murmur) {
-            (Some(None), _) | (_, Some(None)) => {
+        match (&cli.note, &cli.named) {
+            (Some(None), _) | (_, Some((_, None))) => {
                 ctx.check_marks(&cli.shot())?;
             }
             _ => ctx.check(&cli.shot())?,
@@ -159,11 +176,12 @@ fn take(ctx: &Context, mut cli: Cli) -> Result<String, String> {
         let page = Name::new(ctx, "note", Context::note);
         cli.note = Some(Some(ask(&mut bar, page)?));
     }
-    if let Some(None) = cli.murmur {
-        let page = Name::new(ctx, "murmur", Context::murmur).opened();
+    if let Some((kind, slot @ None)) = &mut cli.named {
+        let find = |ctx: &Context, name: &str| ctx.named(kind, name);
+        let page = Name::new(ctx, kind, find).opened();
         let name = ask(&mut bar, page)?;
-        note = murmur(ctx, &name)?;
-        cli.murmur = Some(Some(name));
+        note = named(ctx, kind, &name)?;
+        *slot = Some(name);
     }
     match note {
         Some(note) => edit(ctx, bar, note),
@@ -195,9 +213,13 @@ fn existing(ctx: &Context, name: &str) -> Result<PathBuf, String> {
     ctx.find(name)?.ok_or_else(|| page::no_note(name))
 }
 
-/// The murmur note `name`, opened, if there is one.
-fn murmur(ctx: &Context, name: &str) -> Result<Option<Open>, String> {
-    ctx.murmur(name)?.map(|path| ctx.open(&path)).transpose()
+/// The note `name` of `kind`, opened, if there is one.
+fn named(
+    ctx: &Context,
+    kind: &str,
+    name: &str,
+) -> Result<Option<Open>, String> {
+    ctx.named(kind, name)?.map(|path| ctx.open(&path)).transpose()
 }
 
 fn shoot(

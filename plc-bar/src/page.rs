@@ -73,7 +73,7 @@ pub trait Page {
 
     /// What is asked for and the text it is for, when the answer is typed
     /// in the status line under that text.
-    fn under(&self) -> Option<(&'static str, &Input)> {
+    fn under(&self) -> Option<(&str, &Input)> {
         None
     }
 
@@ -260,7 +260,7 @@ impl To {
                 None => To::New,
             },
             // One there already is edited, not shot into.
-            _ if cli.murmur.is_some() => To::New,
+            _ if cli.named.is_some() => To::New,
             _ => To::Dated,
         })
     }
@@ -296,8 +296,8 @@ impl Page for NewShot<'_> {
     }
 
     fn name(&self) -> Option<usize> {
-        let after_murmur = usize::from(self.cli.murmur.is_some());
-        self.cli.is_named().then_some(after_murmur)
+        let after_kind = usize::from(self.cli.named.is_some());
+        self.cli.is_named().then_some(after_kind)
     }
 
     fn tab(&mut self) {
@@ -326,8 +326,8 @@ impl Page for NewShot<'_> {
         bar: &mut Bar,
         text: &Input,
     ) -> io::Result<Result<(), String>> {
-        // As on the command line, -m goes with none of them.
-        if self.cli.murmur.is_some() {
+        // As on the command line, -k goes with none of them.
+        if self.cli.named.is_some() {
             return Ok(Ok(()));
         }
         match letter {
@@ -418,7 +418,7 @@ impl Page for Value<'_> {
         self.ctx.check_marks(&shot).map(|()| true)
     }
 
-    fn under(&self) -> Option<(&'static str, &Input)> {
+    fn under(&self) -> Option<(&str, &Input)> {
         Some((self.of, self.text))
     }
 }
@@ -427,9 +427,9 @@ impl Page for Value<'_> {
 pub struct Name<'a> {
     ctx: &'a Context,
     /// What kind of note, for people.
-    of: &'static str,
+    of: &'a str,
     /// The note there already of a name, if there is one.
-    find: Find,
+    find: Find<'a>,
     /// Whether there must be one.
     there: bool,
     /// Whether one there is opened next.
@@ -439,7 +439,8 @@ pub struct Name<'a> {
     seen: Seen,
 }
 
-type Find = fn(&Context, &str) -> Result<Option<PathBuf>, String>;
+type Find<'a> =
+    Box<dyn Fn(&Context, &str) -> Result<Option<PathBuf>, String> + 'a>;
 
 /// What the name typed so far stands for.
 #[derive(Default)]
@@ -450,8 +451,12 @@ struct Seen {
 }
 
 impl<'a> Name<'a> {
-    pub fn new(ctx: &'a Context, of: &'static str, find: Find) -> Name<'a> {
-        let seen = Seen::default();
+    pub fn new(
+        ctx: &'a Context,
+        of: &'a str,
+        find: impl Fn(&Context, &str) -> Result<Option<PathBuf>, String> + 'a,
+    ) -> Name<'a> {
+        let (find, seen) = (Box::new(find), Seen::default());
         Name { ctx, of, find, there: false, opened: false, text: None, seen }
     }
 
@@ -496,7 +501,7 @@ impl Page for Name<'_> {
         self.text.is_none() && !name.trim().is_empty()
     }
 
-    fn under(&self) -> Option<(&'static str, &Input)> {
+    fn under(&self) -> Option<(&str, &Input)> {
         self.text.map(|text| (self.of, text))
     }
 

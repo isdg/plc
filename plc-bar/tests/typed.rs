@@ -379,6 +379,25 @@ fn a_shot_goes_where_the_last_key_says() {
 }
 
 #[test]
+fn a_note_of_any_kind_is_written_then_changed() {
+    let home = Home::new("typed-kind");
+    let plugins = home.0.join(".plc/.plugins");
+    fs::create_dir_all(&plugins).unwrap();
+    let kind = "names = given\ndir = notes/cooking\ncode = re\n";
+    fs::write(plugins.join("recipe.kind"), kind).unwrap();
+    let name = ("recipe name", "soup\r");
+    let args = &["-k", "recipe"];
+    let new = home.typed(args, &[name, ("recipe   soup   new", "lee\r")]);
+    assert!(new.contains("\n\n@recipe\n") && new.ends_with("\nlee\n"));
+    let args = &["-k", "recipe", "soup"];
+    let changed = home.typed(args, &[("soup   editing", "k\r")]);
+    assert_eq!(changed, new.replace("\nlee\n", "\nleek\n"));
+    assert!(home.0.join("palace/notes/cooking/soup.md").is_file());
+    let same = home.typed(&["-k", "murmur", "rain"], &[("new", "x\r")]);
+    assert!(same.contains("\n\n@murmur\n"), "{same}");
+}
+
+#[test]
 fn a_new_murmur_takes_no_flag() {
     let home = Home::new("typed-murmur-flags");
     let all = [ALT_X, ALT_T, ALT_N, ALT_W].concat() + "it rains";

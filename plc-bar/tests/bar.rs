@@ -151,3 +151,33 @@ fn a_note_that_is_off_is_refused_before_it_is_typed() {
         assert!(err.starts_with(want), "{args:?}: {err}");
     }
 }
+
+#[test]
+fn a_kind_is_one_whose_notes_are_named_by_hand() {
+    let home = Home::new("kind");
+    for (args, want) in [
+        (&["-k", "murmur"][..], "bar: needs a terminal"),
+        (&["-k", "murmur", "rain"], "bar: needs a terminal"),
+        (&["-k", "note", "idea"], "bar: needs a terminal"),
+        (&["-k", "murmur", "a/b"], "bar: name must not contain a path"),
+        (&["-k", "todo"], "bar: todo notes are not named by hand"),
+        (&["-k", "isg", "isg0"], "bar: isg notes are not named by hand"),
+        (&["-k", "nope", "x"], "bar: no kind of note is named nope"),
+    ] {
+        let err = home.bar(args).stderr;
+        let err = String::from_utf8_lossy(&err).into_owned();
+        assert!(err.starts_with(want), "{args:?}: {err}");
+    }
+    for args in [
+        &["-k"][..],
+        &["-k", "murmur", "-w"],
+        &["-k", "murmur", "-m"],
+        &["-k", "murmur", "-n", "x"],
+        &["-k", "murmur", "-x", "a"],
+    ] {
+        assert_eq!(home.bar(args).status.code(), Some(2), "{args:?}");
+    }
+    fs::write(home.0.join(".plc/.plcrc"), "vault = ~/palace\n").unwrap();
+    let err = String::from_utf8(home.bar(&[]).stderr).unwrap();
+    assert!(err.starts_with("bar: no signature: add `sign"), "{err}");
+}
