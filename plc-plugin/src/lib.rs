@@ -25,11 +25,14 @@ use std::time::SystemTime;
 use plc_core::kind::{self, MURMUR, NOTE};
 use plc_core::note::NoteOpts;
 use plc_core::rc::{self, Rc};
+use plc_core::settings::{self, Kind, Settings};
 use plc_core::vault::Palace;
 use plc_core::{cli, notes, shot};
 
 pub use plc_core::at::link;
+pub use plc_core::complete;
 pub use plc_core::edit::Open;
+pub use plc_core::fold_name;
 pub use plc_core::rc::expand_tilde;
 pub use plc_core::wrap;
 
@@ -231,6 +234,31 @@ impl Context {
         Ok(holds(&path).then_some(path))
     }
 
+    /// All a link can name, by name: the vault's notes, and the accounts and
+    /// categories declared. One no terminal can show is left out.
+    pub fn links(&self) -> Result<Vec<Linked>, String> {
+        let root = self.vault()?;
+        let notes = notes::walk(&root).filter_map(|path| {
+            let at = path.strip_prefix(&root).unwrap_or(&path);
+            let of = at.display().to_string();
+            Some(Linked { name: notes::stem(&path)?.to_string(), of })
+        });
+        // As plc-lsp has it: no config is one that declares nothing.
+        let config = fs::read_to_string(Settings::path(&root));
+        let declared = settings::declarations(&config.unwrap_or_default());
+        let declared = declared.into_iter().map(|d| {
+            let of = match d.kind {
+                Kind::Account => "account",
+                Kind::Category => "category",
+            };
+            Linked { name: d.name, of: of.to_string() }
+        });
+        let shown = |l: &Linked| !l.of.contains(char::is_control);
+        let mut links: Vec<_> = notes.chain(declared).filter(shown).collect();
+        links.sort();
+        Ok(links)
+    }
+
     /// The plugin's own setting `key`, `<name>.<key> = …` in `.plcrc`, as
     /// written. A path in it may need [`expand_tilde`].
     pub fn setting(&self, key: &str) -> Result<Option<String>, String> {
@@ -266,6 +294,15 @@ impl Context {
 
 fn real(path: &Path) -> Result<PathBuf, String> {
     fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// What a link can name.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct Linked {
+    pub name: String,
+    /// What it is, for people: a note's path in the vault, or `account` or
+    /// `category`.
+    pub of: String,
 }
 
 fn holds(path: &Path) -> bool {
