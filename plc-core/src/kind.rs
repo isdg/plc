@@ -139,6 +139,9 @@ pub struct KindFile {
     pub path: PathBuf,
     /// The kind it declares, or why plc can't use it.
     pub kind: Result<Kind, String>,
+    /// How it clashes with another enabled one, if it does. Both are used:
+    /// which of them to change is not plc's to say.
+    pub clash: Option<String>,
     /// The keys in it that plc does not know; they are ignored.
     pub unknown: Vec<&'static str>,
 }
@@ -156,7 +159,8 @@ impl KindFile {
             let kind = parse(leak(name), leak(&text), &mut unknown)?;
             check(&kind, others).map(|()| kind)
         });
-        KindFile { name: name.to_string(), path, kind, unknown }
+        let (name, clash) = (name.to_string(), None);
+        KindFile { name, path, kind, clash, unknown }
     }
 }
 
@@ -165,13 +169,11 @@ fn leak(text: &str) -> &'static str {
     Box::leak(text.into())
 }
 
-/// The kind files linked in `dir`. Of two that clash, the first by name can
-/// be used.
+/// The kind files linked in `dir`, by name.
 fn load(dir: &Path) -> Vec<KindFile> {
     let entries = fs::read_dir(dir).into_iter().flatten().flatten();
     let mut links: Vec<PathBuf> = entries.map(|e| e.path()).collect();
     links.sort();
-    let mut kinds = BUILT_IN.to_vec();
     let mut files = Vec::new();
     for link in links {
         let Some(name) = plugins::kind_name(&link) else { continue };
@@ -179,9 +181,15 @@ fn load(dir: &Path) -> Vec<KindFile> {
             Ok(path) => dir.join(path),
             Err(_) => link.clone(),
         };
-        let file = KindFile::read(name, path, &kinds);
-        kinds.extend(file.kind.as_ref().ok());
-        files.push(file);
+        files.push(KindFile::read(name, path, BUILT_IN));
+    }
+    let kinds: Vec<Kind> =
+        files.iter().filter_map(|file| file.kind.clone().ok()).collect();
+    for file in &mut files {
+        let Ok(kind) = &file.kind else { continue };
+        let others: Vec<Kind> =
+            kinds.iter().filter(|k| k.name != kind.name).copied().collect();
+        file.clash = check(kind, &others).err();
     }
     files
 }
@@ -246,8 +254,11 @@ fn check(kind: &Kind, others: &[Kind]) -> Result<(), String> {
         let what = "is not two lowercase letters or digits";
         return Err(format!("code: `{code}` {what}"));
     }
-    if OTHER_CODES.contains(&code) || others.iter().any(|k| k.code == code) {
+    if OTHER_CODES.contains(&code) {
         return Err(format!("code: `{code}` is taken"));
+    }
+    if let Some(other) = others.iter().find(|k| k.code == code) {
+        return Err(format!("code: `{code}` is that of {}", other.name));
     }
     if !note::is_tag(tag) {
         return Err(format!("tag: `{tag}` must not contain brackets"));
@@ -387,7 +398,8 @@ mod tests {
             assert!(with("code", code).is_err(), "{code}");
         }
         for dir in [
-            "/", "/a", ".", "./a", "..", "a/../b", "notes/.a", "notes",
+            "/", "/a", ".", "./a", "..", "a/../b", "notes/.a",
+            "notes",
             "notes/management/todo", "notes/management/Todo",
             "notes/management/daily/x", "notes/triage",
         ] {
@@ -405,25 +417,31 @@ mod tests {
     }
 
     #[test]
-    fn of_two_that_clash_the_first_is_used() {
+    fn two_that_clash_are_both_used_and_say_so() {
         let dir = Dir::new("load");
         let write = |name: &str, text: &str| {
             fs::write(dir.0.join(name), text).unwrap();
         };
-        write("b.kind", "names = week\ndir = notes/b\ncode = xx\n");
-        write("a.kind", "names = week\ndir = notes/a\ncode = xx\n");
+        let week = |dir| format!("names = week\ndir = {dir}\ncode = xx\n");
+        write("a.kind", &week("notes/a"));
+        write("b.kind", &week("notes/b"));
         write("plc-voice", "a program\n");
         write("a.new-1", "");
         symlink("gone.kind", dir.0.join("c.kind")).unwrap();
         let files = load(&dir.0);
         let found: Vec<_> = files
             .iter()
-            .map(|f| (f.name.as_str(), f.kind.as_ref().err()))
-            .map(|(name, why)| (name, why.map(String::as_str)))
+            .map(|f| (f.name.as_str(), f.kind.is_ok(), f.clash.as_deref()))
             .collect();
-        let taken = Some("code: `xx` is taken");
-        let want = [("a", None), ("b", taken), ("c", Some("missing"))];
+        let with = |other| format!("code: `xx` is that of {other}");
+        let (a, b) = (with("a"), with("b"));
+        let want = [
+            ("a", true, Some(b.as_str())),
+            ("b", true, Some(a.as_str())),
+            ("c", false, None),
+        ];
         assert_eq!(found, want);
+        assert_eq!(files[2].kind, Err("missing".to_string()));
         assert_eq!(files[2].path, dir.0.join("gone.kind"));
         assert!(load(&dir.0.join("none")).is_empty());
     }

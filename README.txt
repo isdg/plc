@@ -980,7 +980,8 @@ help, and has plc init create the dir. names says which command it gets:
   - Two kinds share no name, code or dir, nor is the dir of one in that of
     another: plc plugin enable says what is in the way.
   - The link leads to your file, so a change to it counts at once. One that
-    breaks it takes away that command alone; plc doctor says why.
+    breaks it takes away that command alone, and one that makes two kinds
+    clash takes away neither: plc doctor says what is wrong.
   - plc plugin disable recipe leaves the file and the notes, which plc recent
     then shows by their path.
 

@@ -195,12 +195,14 @@ fn list() -> Result<String, String> {
             Some(what) => (plugin.name, "broken", format!("{path} ({what})")),
         });
     }
-    for KindFile { name, path, kind, .. } in kind::enabled() {
+    for KindFile { name, path, kind, clash, .. } in kind::enabled() {
+        let state = if kind.is_ok() { "enabled" } else { "broken" };
         let path = rc::tilde(path);
-        rows.push(match kind {
-            Ok(_) => (name.clone(), "enabled", path),
-            Err(why) => (name.clone(), "broken", format!("{path} ({why})")),
-        });
+        let shown = match kind.as_ref().err().or(clash.as_ref()) {
+            Some(why) => format!("{path} ({why})"),
+            None => path,
+        };
+        rows.push((name.clone(), state, shown));
     }
     rows.sort();
     for (name, path) in available() {

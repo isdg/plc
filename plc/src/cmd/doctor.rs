@@ -68,8 +68,8 @@ fn config_section() -> String {
     lines.join("\n")
 }
 
-/// Enabled plugins that can't run, and kinds of note plc can't use or reads
-/// only in part.
+/// Enabled plugins that can't run, and kinds of note plc can't use, that
+/// clash or that it reads only in part.
 fn plugin_findings() -> Vec<String> {
     let wrong = |plugin: plugin::Plugin| {
         let problem = plugin.problem()?;
@@ -79,13 +79,13 @@ fn plugin_findings() -> Vec<String> {
     let plugins = plugin::enabled().into_iter().filter_map(wrong);
     let kinds = kind::enabled().iter().flat_map(|file| {
         let path = rc::tilde(&file.path);
-        let broken = file.kind.as_ref().err();
-        let broken = broken
+        let wrong = file.kind.as_ref().err().or(file.clash.as_ref());
+        let wrong = wrong
             .map(|why| format!("  ! plugin {}: {path} ({why})", file.name));
         let unknown = file.unknown.iter().map(move |key| {
             format!("  ! {path}: unknown key `{key}` (ignored)")
         });
-        broken.into_iter().chain(unknown)
+        wrong.into_iter().chain(unknown)
     });
     plugins.chain(kinds).collect()
 }

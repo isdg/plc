@@ -117,7 +117,7 @@ fn what_is_no_kind_is_refused() {
     ok(&mut enable(&home, "kinds/recipe.kind"));
     home.write("kinds/soup.kind", "names = week\ndir = notes/s\ncode = re");
     let err = fail(&mut enable(&home, "kinds/soup.kind"));
-    assert!(err.ends_with("code: `re` is taken"), "{err}");
+    assert!(err.ends_with("code: `re` is that of recipe"), "{err}");
     home.write("moved/recipe.kind", &format!("{RECIPE}code = rc\n"));
     ok(&mut enable(&home, "moved/recipe.kind"));
     let list = plugins(&home);
@@ -136,6 +136,32 @@ fn a_kind_and_a_program_cant_share_a_name() {
     ok(&mut enable(&home, "kinds/recipe.kind"));
     let err = fail(&mut enable(&home, "bin/plc-recipe"));
     assert_eq!(err, "plugin: recipe is a plc command already");
+}
+
+#[test]
+fn a_kind_changed_into_another_stops_neither() {
+    let home = enabled("kinds-clash", RECIPE);
+    let soup = "names = week\ndir = notes/soup\ncode = so\n";
+    home.write("kinds/soup.kind", soup);
+    ok(&mut enable(&home, "kinds/soup.kind"));
+    for (key, of_recipe, of_soup) in [
+        ("code = so", "code: `so` is that of soup", "is that of recipe"),
+        ("dir = notes/soup/x", "the dir of soup", "the dir of recipe"),
+    ] {
+        home.write("kinds/recipe.kind", &format!("{RECIPE}{key}\n"));
+        for command in ["soup", "recipe"] {
+            ok(&mut home.plc(&[command, "-n"]));
+            ok(&mut home.plc(&["config", command]));
+        }
+        ok(&mut home.plc(&["recent", "-k", "so"]));
+        ok(&mut home.plc(&["recent", "-h"]));
+        for out in [ok(&mut home.plc(&["doctor"])), plugins(&home)] {
+            assert!(out.contains(of_recipe), "{out}");
+            assert!(out.contains(of_soup), "{out}");
+        }
+        let err = fail(&mut enable(&home, "kinds/recipe.kind"));
+        assert!(err.contains(of_recipe), "{err}");
+    }
 }
 
 #[test]
