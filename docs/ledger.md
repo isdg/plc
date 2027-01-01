@@ -519,11 +519,11 @@ onto each:
           assign them: plc doctor --fix (frozen git-style ^id)
 
 `plc doctor --fix` applies the safe repairs — importing undeclared names into an
-already-active guard, setting the default currency, and assigning the missing
-ids — while leaving judgement calls (an unused
-declaration might be a typo *or* a real bucket you've yet to use, and two
-transactions sharing an id must be told apart by hand) for you to resolve with
-the printed command.
+already-active guard, setting the default currency (to what amounts without one
+are read as already, else the one used most), and assigning the missing ids —
+while leaving judgement calls (an unused declaration might be a typo *or* a real
+bucket you've yet to use, and two transactions sharing an id must be told apart
+by hand) for you to resolve with the printed command.
 
 ---
 

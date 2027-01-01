@@ -1594,15 +1594,26 @@ fn audit(palace: &Palace, fix: bool) -> Result<String, String> {
 
     // No default currency pinned in the config (relying on PLC_CURRENCY/EUR).
     if settings.currency.is_none() {
-        let dominant = ledger::currencies(&root, &currency_from(&settings))?
-            .into_iter()
-            .max_by_key(|(_, n)| *n)
-            .map(|(c, _)| c);
+        let current = currency_from(&settings);
+        let used = ledger::currencies(&root, "")?;
+        // Pinning another would change what an amount without one means.
+        let is_read_as_current = used.iter().any(|(c, _)| c.is_empty());
+        let dominant = match is_read_as_current {
+            true => Some(current),
+            false => used
+                .into_iter()
+                .max_by_key(|(c, n)| (*n, *c == current))
+                .map(|(c, _)| c),
+        };
         match dominant {
             Some(c) => {
                 fixable += 1;
+                let why = match is_read_as_current {
+                    true => "amounts without one are read as",
+                    false => "ledgers use",
+                };
                 findings.push(format!(
-                    "  ! no default currency in .plc/config — ledgers use {c}"
+                    "  ! no default currency in .plc/config — {why} {c}"
                 ));
                 findings.push(format!(
                     "      set it: add `currency = {c}` (or `plc doctor --fix`)"

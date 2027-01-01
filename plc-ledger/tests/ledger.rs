@@ -177,3 +177,34 @@ fn check_mark_records_current_balances_once_books_pass() {
     ok(&mut home.ledger(&["undo"]));
     assert!(ok(&mut home.ledger(&["undo"])).contains("checkpoint"));
 }
+
+#[test]
+fn doctor_pins_the_currency_amounts_are_read_as() {
+    let dollars = "$ 2026-07-19 10:00:00 +0200 -7.00 USD  @cash #taxi\n";
+    let bare = "$ 2026-07-19 09:00:00 +0200 -5.00  @cash #food\n";
+    for (n, (text, env, pinned)) in [
+        // However many say USD, the one that says nothing is in EUR.
+        (format!("{bare}{dollars}{dollars}{dollars}"), None, "EUR"),
+        (format!("{bare}{dollars}"), Some("CHF"), "CHF"),
+        // With none of those, what is used most is the default.
+        (dollars.to_string(), None, "USD"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let home = Home::with_vault(&format!("pin-{n}"));
+        let name = "2026/07/2026-07-19+ledger.md";
+        home.write(&format!("palace/notes/management/ledger/{name}"), &text);
+        let run = |args: &[&str]| {
+            let mut cmd = home.ledger(args);
+            cmd.envs(env.map(|currency| ("PLC_CURRENCY", currency)));
+            cmd
+        };
+        let before = ok(&mut run(&["report"]));
+        let fixed = ok(run(&["--fix"]).env(API_ENV, doctor_api()));
+        assert!(fixed.contains(&format!("set currency = {pinned}")), "{fixed}");
+        assert_eq!(ok(&mut run(&["report"])), before);
+        // And so without the variable, now that it is pinned.
+        assert_eq!(ok(&mut home.ledger(&["report"])), before);
+    }
+}
