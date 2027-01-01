@@ -278,9 +278,12 @@ fn no_rewrite_loses_what_was_written() {
         "    #food 20.00 USD\n    #taxi 10.00\n",
         "    #food 20.00\n    #taxi 10.00\n    = 70.00 counted by hand\n",
         "    #food\n    #birthday\n",
+        "    #food 20.00 USD\n    #taxi 10.00\n    paid in USD\n",
+        "    #food 20.00\n    #refund +5.00\n    got 5.00 back\n",
+        "    #food\n    = 70.00 USD\n    EUR to USD\n",
         "    #food 20.00\n    #taxi 10.00\n    = 70.00\n    = 80.00\n",
         "    #food\n    = 70.00 USD\n",
-        "    \\\\o/\n",
+        "    \\o/\n",
     ]
     .iter()
     .enumerate()
@@ -323,4 +326,26 @@ fn a_rewrite_keeps_what_is_beside_an_entry() {
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.starts_with("account cash\r\n$-4.00 EUR"), "{text:?}");
     assert!(text.ends_with("$ -2,00 @y\r\n"), "{text:?}");
+}
+
+#[test]
+fn a_rewrite_takes_each_way_to_say_the_same() {
+    let home = Home::with_vault("same");
+    let at = "2026-07-19 09:00:00 +0200";
+    let text = format!(
+        "$ ^aaaaaaaaaaaa {at} -30 EUR @[[cash]] #[[Food]] =70.00\n\n\
+         $ ^bbbbbbbbbbbb {at} 5 @cash >@bank\n\n\
+         $ ^cccccccccccc {at} -30 @cash\n    #food 20\n    #x 10.0 EUR\n    \
+         = 35.00 EUR\n    5 USD = 4.50 EUR\n"
+    );
+    let rel = "palace/notes/management/ledger/2026/07/2026-07-19+ledger.md";
+    let file = home.write(rel, &text);
+    let rename = ["account", "--physical", "-r", "cash", "wallet"];
+    let said = ok(&mut home.ledger(&rename));
+    assert!(said.contains("3 transaction(s)"), "{said}");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(!text.contains("cash"), "{text}");
+    for part in ["= 70.00 EUR", "> @bank", "#food  -20.00 EUR", "= 35.00\n"] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
 }

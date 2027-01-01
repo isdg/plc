@@ -34,7 +34,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use chrono::{DateTime, Datelike, FixedOffset, NaiveDate};
-use plc_core::{ascii_lower, fold_name};
+use plc_core::{ascii_lower, fold_name, unspaced};
 use plc_core::at::fits_ledger;
 use plc_core::calendar::last_day_of_month;
 use plc_core::notes::TIMESTAMP_FMT;
@@ -686,40 +686,94 @@ fn ends_entry(line: &str) -> bool {
 /// What a line that declares a name starts with.
 const DIRECTIVES: [&str; 3] = ["account ", "category ", "commodity "];
 
-/// Whether `written` has all that `text` says: each word, and each amount with
-/// its sign. Brackets, `_`, case and escapes are how it is said, a zero says
-/// nothing, and a currency is said once for all.
-fn says_all(written: &str, text: &str) -> bool {
-    let words = |text: &str| -> Vec<String> {
-        let text = text.replace("[[", "").replace("]]", "").replace('_', " ");
-        text.split_whitespace().map(str::to_string).collect()
-    };
-    let mut left: Vec<String> = words(written);
-    let codes = left.clone();
-    words(text).iter().all(|word| {
-        if is_currency_code(word) {
-            return codes.contains(word);
-        }
+/// A word of an entry, or an amount with what it is an amount of: the
+/// category or `=` before it, and the currency after it.
+enum Said {
+    Word(String),
+    Amount {
+        of: Option<String>,
+        sign: Option<char>,
+        minor: i64,
+        code: Option<String>,
+    },
+}
+
+/// What `text` says. Brackets, case, escapes and the space after a `=` or `>`
+/// are how it is said.
+fn said(text: &str) -> Vec<Said> {
+    let text = unlinked(text);
+    let mut words: Vec<&str> = Vec::new();
+    for word in text.split_whitespace() {
+        let sigils = ['$', '#', '~', '=', '\\'];
         let escaped = word.strip_prefix('\\');
-        let word = escaped
-            .filter(|rest| rest.starts_with(['$', '#', '~', '=', '@', '\\']))
-            .unwrap_or(word);
-        let same = |other: &String| match parse_amount(word) {
-            None => {
-                let other = other.trim_start_matches('\\');
-                fold_name(other) == fold_name(word)
+        let word = escaped.filter(|w| w.starts_with(sigils)).unwrap_or(word);
+        match word.strip_prefix(['=', '>']) {
+            Some(rest) if !rest.is_empty() => words.extend([&word[..1], rest]),
+            _ => words.push(word),
+        }
+    }
+    let mut out = Vec::new();
+    let mut before = "";
+    let mut words = words.into_iter().peekable();
+    while let Some(word) = words.next() {
+        out.push(match parse_amount(word) {
+            None => Said::Word(fold_name(word)),
+            Some((_, minor)) => Said::Amount {
+                of: before.starts_with(['#', '=']).then(|| fold_name(before)),
+                sign: word.chars().next().filter(|c| "+-".contains(*c)),
+                minor,
+                code: words
+                    .next_if(|next| is_currency_code(next))
+                    .map(str::to_string),
+            },
+        });
+        before = word;
+    }
+    out
+}
+
+/// `text` with each `[[a name]]` as the one word `a_name`.
+fn unlinked(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some((before, link)) = rest.split_once("[[") {
+        let Some((name, after)) = link.split_once("]]") else {
+            break;
+        };
+        out.push_str(before);
+        out.push_str(&unspaced(name));
+        rest = after;
+    }
+    out + rest
+}
+
+/// Whether `written`, an entry in `currency`, has all that `text` says: each
+/// word, and each amount of the same thing, its sign and currency too when it
+/// has them. An entry's own amount may go when it is zero.
+fn says_all(written: &str, text: &str, currency: &str) -> bool {
+    let mut left = said(written);
+    said(text).iter().all(|this| {
+        let same = |other: &Said| match (this, other) {
+            (Said::Word(a), Said::Word(b)) => a == b,
+            (
+                Said::Amount { of, sign, minor, code },
+                Said::Amount { of: o, sign: s, minor: m, code: c },
+            ) => {
+                let c = c.as_deref().unwrap_or(currency);
+                (of, minor) == (o, m)
+                    && code.as_deref().is_none_or(|code| code == c)
+                    && sign.is_none_or(|x| (x == '-') == (*s == Some('-')))
             }
-            Some((_, minor)) => parse_amount(other).is_some_and(|(neg, m)| {
-                let sign = word.chars().next().filter(|c| "+-".contains(*c));
-                m == minor && sign.is_none_or(|sign| neg == (sign == '-'))
-            }),
+            _ => false,
         };
         match left.iter().position(same) {
             Some(at) => {
-                left.swap_remove(at);
+                left.remove(at);
                 true
             }
-            None => parse_amount(word).is_some_and(|(_, minor)| minor == 0),
+            None => {
+                matches!(this, Said::Amount { of: None, minor: 0, .. })
+            }
         }
     })
 }
@@ -827,7 +881,7 @@ fn survives(t: &Transaction, default_currency: &str) -> bool {
 fn can_write(lines: &[&str], span: &Span, default_currency: &str) -> bool {
     let text = lines[span.lines.clone()].join("\n");
     survives(&span.txn, default_currency)
-        && says_all(&format_entry(&span.txn), &text)
+        && says_all(&format_entry(&span.txn), &text, &span.txn.currency)
 }
 
 /// Whether the entry `id` of the ledger at `path` can be written anew as `t`,
