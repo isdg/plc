@@ -326,6 +326,24 @@ fn a_rewrite_keeps_what_is_beside_an_entry() {
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.starts_with("account cash\r\n$-4.00 EUR"), "{text:?}");
     assert!(text.ends_with("$ -2,00 @y\r\n"), "{text:?}");
+    let err = fail(&mut home.ledger(&["check"]));
+    assert!(err.contains(":2: unparsed $ line: $-4.00 EUR"), "{err}");
+}
+
+#[test]
+fn a_memo_can_start_with_a_price() {
+    let home = Home::with_vault("price");
+    let text = "$ ^aaaaaaaaaaaa 2026-07-19 09:00:00 +0200 -30.00 EUR  @cash \
+                #food\n    $5 tip to Bob\n    = -30.00\n";
+    let rel = "palace/notes/management/ledger/2026/07/2026-07-19+ledger.md";
+    let file = home.write(rel, text);
+    for _ in 0..2 {
+        assert!(ok(&mut home.ledger(&["check"])).contains("1 balance"));
+        assert!(ok(&mut home.ledger(&["reg"])).contains("$5 tip to Bob"));
+        ok(&mut home.ledger(&["fmt"]));
+    }
+    ok(&mut home.ledger(&["rm", "aaaaaaaaaaaa"]));
+    assert_eq!(std::fs::read_to_string(&file).unwrap().trim(), "");
 }
 
 #[test]

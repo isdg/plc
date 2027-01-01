@@ -673,14 +673,34 @@ struct Span {
     txn: Transaction,
 }
 
-/// Whether `line` ends the entry above it: it is meant as an entry, even one
-/// that can't be read, or declares a name.
+/// Whether `line` ends the entry above it: it is an entry or declares a name.
 fn ends_entry(line: &str) -> bool {
-    let amount = |c: char| c.is_ascii_digit() || "+-".contains(c);
+    is_entry(line) || DIRECTIVES.iter().any(|word| line.starts_with(word))
+}
+
+/// Whether `line` is meant as an entry, even one that can't be read.
+fn is_entry(line: &str) -> bool {
     let rest = line.trim_start().strip_prefix('$');
     rest.is_some_and(|r| {
-        r.is_empty() || r.starts_with(|c: char| c.is_whitespace() || amount(c))
-    }) || DIRECTIVES.iter().any(|word| line.starts_with(word))
+        r.is_empty() || r.starts_with(char::is_whitespace) || is_glued(r)
+    })
+}
+
+/// Whether `rest`, right after a `$`, is an entry without its space and not a
+/// price: `$5 EUR @cash` is one, `$5 tip` is memo.
+fn is_glued(rest: &str) -> bool {
+    let mut words = rest.split_whitespace();
+    let first = words.next().unwrap_or_default();
+    let is_amount = first.starts_with(|c: char| {
+        c.is_ascii_digit() || "+-".contains(c)
+    });
+    let is_date = NaiveDate::parse_from_str(first, "%Y-%m-%d").is_ok();
+    first.starts_with(['^', '@'])
+        || is_date
+        || is_amount
+            && words
+                .find(|word| !is_currency_code(word))
+                .is_some_and(|word| word.starts_with('@'))
 }
 
 /// What a line that declares a name starts with.
@@ -1806,8 +1826,7 @@ fn unparsed_lines(root: &Path, default_currency: &str) -> Vec<String> {
         let Ok(content) = fs::read_to_string(path) else { continue };
         let rel = path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/");
         for (n, line) in content.lines().enumerate() {
-            let sigil = line.trim_start().strip_prefix('$').is_some_and(|r| r.is_empty() || r.starts_with(char::is_whitespace));
-            if sigil && parse_line(line, default_currency).is_none() {
+            if is_entry(line) && parse_line(line, default_currency).is_none() {
                 out.push(format!("  {rel}:{}: unparsed $ line: {}", n + 1, line.trim()));
             }
         }
