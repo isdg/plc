@@ -92,6 +92,18 @@ fn a_postfixed_note_is_marked_and_followed() {
 }
 
 #[test]
+fn a_postfixed_follow_up_takes_its_letter() {
+    let (home, dir) = isg_home("isg-postfix-follow");
+    ok(&mut home.plc(&["isg", "-n"]));
+    let made = ok(&mut home.plc(&["isg", "-nf", "-x", "rev"]));
+    assert_eq!(made, display(&dir.join("isg0a+rev.md")));
+    let next = ok(&mut home.plc(&["isg", "-nf"]));
+    assert_eq!(next, display(&dir.join("isg0b.md")));
+    let given = ok(&mut home.plc(&["isg", "-nf", "0", "-x", "a b"]));
+    assert_eq!(given, display(&dir.join("isg0c+a+b.md")));
+}
+
+#[test]
 fn a_stale_pointer_falls_back_to_the_newest_file() {
     let (home, dir) = isg_home("isg-stale");
     ok(&mut home.plc(&["isg", "-n"]));

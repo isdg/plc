@@ -25,6 +25,12 @@ pub fn next(prefix: &str, names: &[String]) -> String {
 /// The index a note belongs to: 52 for `isg52.md`, `isg52b.md` and
 /// `isg52+review.md`. `None` for anything else.
 pub fn base_of(prefix: &str, name: &str) -> Option<u64> {
+    parse(prefix, name).map(|(base, _)| base)
+}
+
+/// The index and the follow-up letters, if any, in the name of a numbered
+/// note, less its postfix: 52 and `b` for `isg52b+review.md`.
+fn parse<'a>(prefix: &str, name: &'a str) -> Option<(u64, &'a str)> {
     let stem = notes::stem(Path::new(name))?.strip_prefix(prefix)?;
     let stem = stem.split('+').next().unwrap_or(stem);
     let split = stem
@@ -34,7 +40,7 @@ pub fn base_of(prefix: &str, name: &str) -> Option<u64> {
     if !letters.chars().all(|c| c.is_ascii_lowercase()) {
         return None;
     }
-    digits.parse().ok()
+    Some((digits.parse().ok()?, letters))
 }
 
 /// The file of the next follow-up of `base`: `isg<base><letter>.md`, where the
@@ -43,25 +49,17 @@ pub fn follow_up(prefix: &str, names: &[String], base: u64) -> String {
     let max = names
         .iter()
         .filter_map(|n| letters_of(prefix, n, base))
-        .filter_map(|s| letters_to_num(&s))
+        .filter_map(letters_to_num)
         .max();
     let next = num_to_letters(max.map_or(1, |m| m + 1));
     format!("{prefix}{base}{next}.md")
 }
 
-/// If `name` is a follow-up of `base` (`isg<base><letters>.md` with one or
-/// more lowercase letters), return its letters.
-fn letters_of(prefix: &str, name: &str, base: u64) -> Option<String> {
-    let stem = notes::stem(Path::new(name))?.strip_prefix(prefix)?;
-    let split = stem.find(|c: char| !c.is_ascii_digit()).unwrap_or(stem.len());
-    let (digits, letters) = stem.split_at(split);
-    if digits.parse::<u64>().ok()? != base || letters.is_empty() {
-        return None;
-    }
-    letters
-        .chars()
-        .all(|c| c.is_ascii_lowercase())
-        .then(|| letters.to_string())
+/// The letters of `name` if it is a follow-up of `base`: `b` for 52 and
+/// `isg52b.md`.
+fn letters_of<'a>(prefix: &str, name: &'a str, base: u64) -> Option<&'a str> {
+    let (of, letters) = parse(prefix, name)?;
+    (of == base && !letters.is_empty()).then_some(letters)
 }
 
 /// Bijective base-26: "a"→1, "z"→26, "aa"→27. `None` if empty or non-lowercase.
@@ -166,8 +164,10 @@ mod tests {
     #[test]
     fn letters_of_a_follow_up() {
         let letters = |name| letters_of("isg", name, 52);
-        assert_eq!(letters("isg52a.md"), Some("a".to_string()));
-        assert_eq!(letters("sub/isg52a.md"), Some("a".to_string()));
+        assert_eq!(letters("isg52a.md"), Some("a"));
+        assert_eq!(letters("sub/isg52a.md"), Some("a"));
+        assert_eq!(letters("isg52a+rev.md"), Some("a"));
+        assert_eq!(letters("isg52+rev.md"), None); // base, postfixed
         assert_eq!(letters("isg52.md"), None); // base, not a follow-up
         assert_eq!(letters("isg5a.md"), None); // wrong base
         assert_eq!(letters("isg52A.md"), None); // uppercase rejected
