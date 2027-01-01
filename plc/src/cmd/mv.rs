@@ -31,23 +31,27 @@ fn answer(palace: &Palace, args: &MvArgs) -> Result<String, String> {
     let from = note::named(root, &args.note)?
         .ok_or_else(|| format!("no such note: {}", args.note))?;
     let mut unread = Vec::new();
-    let texts = notes::walk(root).filter_map(|path| {
+    let texts = notes::walk(root).map(|path| {
         // One that can't be read still holds its name.
         let text = match fs::read_to_string(&path) {
             Ok(text) => text,
-            Err(_) if path != from => {
+            Err(_) => {
                 unread.push(path.clone());
                 String::new()
             }
-            Err(_) => return None,
         };
-        Some((path, text))
+        (path, text)
     });
-    let plan = rename::plan(root, kind::kinds(), &from, &args.name, texts)?;
+    let mut plan = rename::plan(root, kind::kinds(), &from, &args.name, texts)?;
     if args.dry_run {
         return Ok(preview(root, &plan, &unread));
     }
     plan.apply()?;
+    // What is left in the note itself is at its new path now.
+    let places = plan.kept.iter_mut().map(|(path, _)| path);
+    for path in places.chain(&mut unread).filter(|path| **path == from) {
+        path.clone_from(&plan.to);
+    }
     note::repoint(palace, &plan.from, &plan.to)
         .map_err(|e| format!("renamed, but not as the last note: {e}"))?;
     eprintln!("{}", summary(root, &plan, &unread));

@@ -94,3 +94,19 @@ fn a_note_that_cannot_be_read_is_named() {
     let out = home.plc(&["mv", "a", "x"]).output().unwrap();
     assert!(stderr(&out).ends_with(want), "{}", stderr(&out));
 }
+
+#[test]
+fn what_is_left_in_the_note_itself_is_listed_where_it_is() {
+    let home = with_vault("mv-own");
+    home.write("palace/notes/a.md", "`[[a]]`\n");
+    let out = home.plc(&["mv", "a", "x"]).output().unwrap();
+    assert!(stderr(&out).ends_with("\n        notes/x.md:1"));
+    fs::write(home.path("palace/notes/b.md"), b"@b \xff\n").unwrap();
+    let plan = ok(&mut home.plc(&["mv", "-n", "b", "y"]));
+    let want = "1 note(s) not read, nor their links\n        ";
+    assert!(plan.ends_with(&format!("{want}notes/b.md")), "{plan}");
+    let out = home.plc(&["mv", "b", "y"]).output().unwrap();
+    assert!(stderr(&out).ends_with(&format!("{want}notes/y.md")));
+    let held = fs::read(home.path("palace/notes/y.md")).unwrap();
+    assert_eq!(held, b"@b \xff\n");
+}
