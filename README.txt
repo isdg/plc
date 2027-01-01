@@ -150,8 +150,7 @@ note of its own, add -n:
 
     -n, --new            with -x, make …+TEXT.md
 
-A …+TEXT.md that exists is reopened, with -n or without, and -x ledger
-always names a note of its own.
+A …+TEXT.md that exists is reopened, with -n or without.
 
 -------------------------------------------------------------------------------
 THE VAULT
@@ -217,7 +216,7 @@ being today's, or +N/-N days from today, as plc stat reads it:
                           with no date, every day's up to today
     -l, --list            list the notes, the latest day first, by their
                           paths in the dir plc config daily prints; a
-                          +ledger note or a shot file is none
+                          shot file is none
     --last                print the last note there is, up to today's,
                           making none
 
@@ -254,8 +253,8 @@ it takes no -x. Without --fold, a daily note is one day.
 A block the note holds already is not appended again, so a second --fold
 changes nothing. A shot written again after its fold, from an editor that
 still had it open, comes back and is folded again, as a second block.
-Shots elsewhere (plc shot -p) and +ledger notes are left alone; a daily
-note that linked its own shots now links itself.
+Shots elsewhere (plc shot -p) are left alone; a daily note that linked its
+own shots now links itself.
 
 -------------------------------------------------------------------------------
 PLC WEEKLY
@@ -333,8 +332,8 @@ into the same file, as a block of its own, or with -H after a blank line.
     > plc shot -n                 # a file of its own
 
 The last note is recorded in ~/.plc/<vault>/last-shot, a weekly one in
-last-weekly-shot too; when it is gone, --last is the newest shot file. A
-+ledger postfix always makes a file, and neither it nor -p is recorded.
+last-weekly-shot too; when it is gone, --last is the newest shot file. One
+taken with -p is not recorded.
 
 plc daily --fold moves a day's shot files into its daily note, and plc
 weekly --fold those beside the weekly notes into their week's.
@@ -487,8 +486,9 @@ shown as one.
 -3m does not work: plc's argument parser reads it as flags, so an amount
 back carries no sign.
 
-Every note in the vault counts but those in hidden directories and the
-+ledger notes, whose transactions plc ledger stat counts. A note's text
+Every note in the vault counts but those in hidden directories and those a
+program makes, such as ledgers, whose transactions plc ledger stat counts.
+A note's text
 belongs to the stamp above it, "<signature> YYYY-MM-DD HH:MM:SS +ZZZZ":
 the header plc seeds, or one written inline, so a note kept for weeks
 counts on each day it grew. Stamps, the signature that starts a stamp
@@ -544,8 +544,11 @@ The type says where the note is:
     ds    a shot                  ws    a weekly shot
     td    a todo note             mm    a murmur note
     ig    an isg note             pt    TOP.md
-    nt    a note where plc note   lr    a +ledger note
-          puts them               --    any other, by its path
+    nt    a note where plc note   --    any other, by its path
+          puts them
+
+and a kind of note you enabled, or that an enabled plugin makes, has its own:
+lr, say, for those of plc ledger.
 
 A note is dated by its mtime, so an edit in any editor counts, but so does
 a git pull that writes it. A shot in a daily or weekly note is dated by its
@@ -584,7 +587,8 @@ A plugin, in this repo; its second name is yours to choose, or leave out:
 Plain-text, double-entry ledgers kept in the same vault — one +ledger.md
 file per day, in notes/management/ledger by YYYY/MM. Those of a plc before
 0.1.49 are among the daily notes: plc doctor --fix moves them, and plc ledger
-waits until it has. Quick tour:
+waits until it has. Do that before a plc daily --fold, which would take one
+named as a shot is, 2026-07-19T14.03+ledger.md, for a shot. Quick tour:
 
     > plc ledger add 4.50 Blue Bottle -a cash -c coffee    # an expense
     > plc ledger add 2400 pay -a bnp -c salary --income    # income
@@ -848,8 +852,7 @@ is piped, from a transcriber say.
                         -n does: YYYY-MM-DDTHH.MM+voice.md, stamped isg+voice
     -f, --file FILE     transcribe a recording, which stays as it is
     -i, --inbox         transcribe every recording in voice.inbox
-    -x, --postfix TEXT  add +TEXT to the signature; ledger needs -n, as a
-                        +ledger note is a file of its own
+    -x, --postfix TEXT  add +TEXT to the signature
     -t, --tag TAG       put a @TAG line above the text
 
 What you record away from this machine, on a phone say, comes in with -i.
@@ -976,6 +979,10 @@ help, and has plc init create the dir. names says which command it gets:
     given    you name each note, as with plc murmur
     week     one a week, recipe-2026-W53, as with plc todo
     index    recipe0, recipe1 and follow-ups, recipe1a, as with plc isg
+    one      there is one, as with plc top: file = notes/recipes.md says
+             which, in place of dir
+    own      none: another program makes them, and plc stat leaves out what
+             they say
 
   - Two kinds share no name, code or dir, nor is the dir of one in that of
     another: plc plugin enable says what is in the way.
@@ -985,7 +992,8 @@ help, and has plc init create the dir. names says which command it gets:
   - plc plugin disable recipe leaves the file and the notes, which plc recent
     then shows by their path.
 
-What needs a command of its own is a program instead, as below.
+What needs a command of its own is a program instead, as below. It can have
+a kind of note too.
 
 -------------------------------------------------------------------------------
 WRITING A PLUGIN
@@ -1032,6 +1040,23 @@ plc_plugin::Plugin::new("jot")
 
 plc then runs it with PLC_PLUGIN_API ending in +doctor, and --fix as its
 only argument, if any.
+
+A plugin that makes notes of its own says where, and the type plc recent is
+to show them as:
+
+```rust
+plc_plugin::Plugin::new("ledger")
+    .kind("notes/management/ledger", "lr")
+    .run(|ctx| Ok(String::new()))
+```
+
+plc asks for it when the plugin is enabled, and again when its binary has
+changed, by running it with no argument and PLC_PLUGIN_API ending in +kind.
+It keeps the answer in ~/.plc/.plugins/.kept, so the notes are still known
+once the plugin is disabled; a second plc plugin disable has plc forget them. On a
+machine where the plugin was never enabled they are notes like any other.
+
+A program that does not name PLC_PLUGIN_API can't answer, and is not run.
 
 -------------------------------------------------------------------------------
 HOW IT RUNS DAY TO DAY
