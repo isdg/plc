@@ -166,6 +166,29 @@ fn the_last_shot_is_where_the_last_one_went() {
 }
 
 #[test]
+fn a_weekly_shot_is_recorded_twice_and_any_other_once() {
+    for new in [&[][..], &["-n"]] {
+        let home = with_rc("shot-recorded");
+        let recorded = |name: &str| {
+            let path = home.path(".plc/palace").join(name);
+            let mark = fs::read_to_string(path).ok()?;
+            let note = home.path("palace").join(mark.lines().next()?);
+            Some(display(&note))
+        };
+        let take = |args: &[&str]| shot(&home, &[args, new].concat());
+        let daily = take(&["-i", "a"]);
+        assert_eq!(recorded("last-shot"), Some(daily));
+        assert_eq!(recorded("last-weekly-shot"), None);
+        let weekly = take(&["-w", "-i", "b"]);
+        assert_eq!(recorded("last-shot"), Some(weekly.clone()));
+        assert_eq!(recorded("last-weekly-shot"), Some(weekly.clone()));
+        let daily = take(&["-i", "c"]);
+        assert_eq!(recorded("last-shot"), Some(daily));
+        assert_eq!(recorded("last-weekly-shot"), Some(weekly));
+    }
+}
+
+#[test]
 fn a_shot_file_with_text_has_its_tag() {
     let home = with_rc("shot-file-tag");
     for to in [&["-n"][..], &["-w", "-n"], &["-p", "@notes/inbox"]] {

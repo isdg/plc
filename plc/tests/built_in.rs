@@ -121,6 +121,7 @@ fn a_shot_into_a_note_that_is_off_is_refused() {
     let off = "shot: weekly is off: run plc plugin enable weekly";
     assert_eq!(fail(&mut shot(&["-w", "-i", "x"])), off);
     turn(&home, "enable", "daily");
+    assert_eq!(fail(&mut shot(&["-w", "-i", "x"])), off);
     ok(&mut shot(&["-i", "after"]));
     let day = fs::read_to_string(ok(&mut home.plc(&["daily"]))).unwrap();
     assert!(day.contains("before") && day.contains("after"), "{day}");
