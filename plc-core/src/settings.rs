@@ -1,4 +1,5 @@
-//! Per-vault `plc` settings, stored as plain text at `<PALACE_DIR>/.plc/config`.
+//! Per-vault `plc` settings, this machine's own: plain text at
+//! `<plc home>/<vault name>/config` (see [`Settings::path`]).
 //!
 //! The format is deliberately minimal and hand-editable: `key = value` lines at
 //! the top, then `[categories]` / `[accounts]` sections with one normalized name
@@ -23,7 +24,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::ascii_lower;
+use crate::{ascii_lower, vault};
+
+const CONFIG: &str = "config";
 
 /// Normalize a ledger name — an account (`@`), category (`#`), or tag (`~`):
 /// drop any `|alias`/`#heading`/`^block` suffix, then ASCII-lowercase, trim
@@ -39,7 +42,7 @@ pub fn normalize_name(s: &str) -> String {
     ascii_lower(&words.join("_"))
 }
 
-/// The parsed `.plc/config`. A missing file loads as [`Settings::default`].
+/// The parsed config. A missing file loads as [`Settings::default`].
 #[derive(Default, Debug, PartialEq, Eq)]
 pub struct Settings {
     /// Vault default currency (already upper-cased); `None` → fall back to `EUR`.
@@ -50,14 +53,14 @@ pub struct Settings {
     pub accounts: Vec<String>,
 }
 
-/// The kind of ledger name a `.plc/config` line declares.
+/// The kind of ledger name a config line declares.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Category,
     Account,
 }
 
-/// A declared name, normalized, with its 0-based line in `.plc/config`.
+/// A declared name, normalized, with its 0-based line in the config.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Declaration {
     pub name: String,
@@ -114,12 +117,29 @@ pub fn declarations(text: &str) -> Vec<Declaration> {
 }
 
 impl Settings {
-    /// The config path for a vault root.
+    /// The config in use for a vault root: the one in its state dir, or the
+    /// one in the vault while that is the only one (`plc doctor --fix` moves
+    /// it) or the vault can have no state dir.
     pub fn path(root: &Path) -> PathBuf {
-        root.join(".plc").join("config")
+        let old = Self::in_vault(root);
+        match Self::in_state(root) {
+            Ok(path) if path.exists() || !old.is_file() => path,
+            _ => old,
+        }
     }
 
-    /// Load `<root>/.plc/config`, or defaults when it is absent/unreadable.
+    /// Where the config belongs: this machine's state dir for the vault.
+    pub fn in_state(root: &Path) -> Result<PathBuf, String> {
+        Ok(vault::state_dir(root)?.join(CONFIG))
+    }
+
+    /// Where plc before 0.2.14 kept it, tracked with the vault.
+    pub fn in_vault(root: &Path) -> PathBuf {
+        root.join(".plc").join(CONFIG)
+    }
+
+    /// Load the config at [`Settings::path`], or defaults when it is
+    /// absent/unreadable.
     pub fn load(root: &Path) -> Settings {
         fs::read_to_string(Self::path(root))
             .map(|text| Self::parse(&text))
@@ -143,11 +163,18 @@ impl Settings {
         s
     }
 
-    /// Write the config in canonical form (creating `.plc/`). Comments a user may
-    /// have added are not preserved — this is a managed file.
+    /// Write the config to [`Settings::path`] in canonical form, creating its
+    /// dir. Comments a user may have added are not preserved — this is a
+    /// managed file.
     pub fn save(&self, root: &Path) -> Result<(), String> {
-        let dir = root.join(".plc");
-        fs::create_dir_all(&dir).map_err(|e| format!("settings: {e}"))?;
+        let path = Self::path(root);
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir).map_err(|e| format!("settings: {e}"))?;
+        }
+        fs::write(path, self.render()).map_err(|e| format!("settings: {e}"))
+    }
+
+    fn render(&self) -> String {
         let mut out = String::from("# plc settings — managed by `plc ledger` (safe to hand-edit)\n");
         if let Some(c) = &self.currency {
             out.push_str(&format!("currency = {c}\n"));
@@ -162,7 +189,7 @@ impl Settings {
             out.push_str(a);
             out.push('\n');
         }
-        fs::write(Self::path(root), out).map_err(|e| format!("settings: {e}"))
+        out
     }
 }
 
@@ -181,34 +208,15 @@ fn insert_name(list: &mut Vec<String>, raw: &str) {
 mod tests {
     use super::*;
 
-    fn tmp(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("plc-set-{tag}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    #[test]
-    fn missing_file_is_default() {
-        let root = tmp("missing");
-        assert_eq!(Settings::load(&root), Settings::default());
-        fs::remove_dir_all(&root).ok();
-    }
-
     #[test]
     fn parses_currency_and_sections() {
-        let root = tmp("parse");
-        fs::create_dir_all(root.join(".plc")).unwrap();
-        fs::write(
-            Settings::path(&root),
-            "# a comment\ncurrency = usd\n\n[categories]\nFood/Groceries\nrent\n\n[accounts]\nRevolut\ncash\n",
-        )
-        .unwrap();
-        let s = Settings::load(&root);
+        let s = Settings::parse(
+            "# a comment\ncurrency = usd\n\n[categories]\n\
+             Food/Groceries\nrent\n\n[accounts]\nRevolut\ncash\n",
+        );
         assert_eq!(s.currency.as_deref(), Some("USD"));
         assert_eq!(s.categories, vec!["food/groceries", "rent"]); // normalized
         assert_eq!(s.accounts, vec!["cash", "revolut"]); // sorted
-        fs::remove_dir_all(&root).ok();
     }
 
     #[test]
@@ -236,8 +244,7 @@ mod tests {
     }
 
     #[test]
-    fn save_load_round_trip_and_dedup() {
-        let root = tmp("rt");
+    fn render_parse_round_trip_and_dedup() {
         let s = Settings {
             currency: Some("EUR".into()),
             categories: {
@@ -249,9 +256,7 @@ mod tests {
             },
             accounts: vec!["cash".into()],
         };
-        s.save(&root).unwrap();
-        assert_eq!(Settings::load(&root), s);
+        assert_eq!(Settings::parse(&s.render()), s);
         assert_eq!(s.categories, vec!["food", "rent"]);
-        fs::remove_dir_all(&root).ok();
     }
 }

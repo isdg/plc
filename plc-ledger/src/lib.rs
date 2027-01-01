@@ -1867,7 +1867,7 @@ fn scan_declarations(root: &Path) -> Declarations {
 
 /// Under `--strict`: names used by transactions but never declared (likely
 /// typos), as sorted diagnostic lines. Declarations come from in-file directive
-/// lines plus the caller's `.plc/config` sets and default currency. Empty when
+/// lines plus the caller's config sets and default currency. Empty when
 /// everything checks out.
 fn undeclared(
     root: &Path,
@@ -1906,7 +1906,7 @@ fn undeclared(
 
 /// Every account and category name actually used across all ledgers, sorted and
 /// de-duplicated (accounts, categories). The `uncategorized` suspense bucket is
-/// excluded. Used by `plc ledger acct/cat --import` to seed `.plc/config`.
+/// excluded. Used by `plc ledger acct/cat --import` to seed the config.
 pub fn names(root: &Path, default_currency: &str) -> Result<(Vec<String>, Vec<String>), String> {
     let (items, _) = collect(root, default_currency, &Filter::default())?;
     let txns: Vec<Transaction> = items.into_iter().map(|(_, t)| t).collect();

@@ -241,11 +241,12 @@ fn moving_changes_no_ledger() {
     home.write(&format!("{DAILY}/{name}"), text);
     let out = ok(&mut doctor(&home, &["--fix"]));
     assert!(out.contains("moved 1 to"), "{out}");
-    assert!(out.contains("no default currency in .plc/config"), "{out}");
+    let unset = "no default currency in ~/.plc/palace/config";
+    assert!(out.contains(unset), "{out}");
     assert!(!out.contains("fixed: set") && !out.contains("assigned"));
     let moved = fs::read_to_string(home.path(LEDGER).join(name)).unwrap();
     assert_eq!(moved, text);
-    assert!(!home.path("palace/.plc/config").exists());
+    assert!(!home.path(".plc/palace/config").exists());
 }
 
 #[test]

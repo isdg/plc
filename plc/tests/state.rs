@@ -1,5 +1,5 @@
-//! End to end: machine state lives in `<plc home>/<vault name>`, while the
-//! vault's own `.plc` keeps only the settings that travel with it.
+//! End to end: machine state lives in `<plc home>/<vault name>`, not in the
+//! vault's own `.plc`, where only `plc doctor --fix` touches the settings.
 
 mod common;
 

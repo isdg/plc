@@ -1,5 +1,5 @@
 //! The vault as the server sees it: every note's name and outbound links,
-//! plus the ledger names declared in `.plc/config`. Pure and synchronous;
+//! plus the ledger names declared in its config. Pure and synchronous;
 //! the server decides when to load, patch or rebuild it.
 
 use std::collections::{BTreeMap, HashMap};
@@ -28,6 +28,8 @@ pub struct Note {
 
 pub struct Vault {
     root: PathBuf,
+    /// The root as given: a symlink's own name is that of the state dir.
+    given: PathBuf,
     enc: Encoding,
     notes: BTreeMap<PathBuf, Note>,
     names: HashMap<String, Vec<PathBuf>>,
@@ -42,18 +44,32 @@ pub enum Target<'a> {
     Missing,
 }
 
+/// `path` with symlinks resolved, so a vault reached through one (or
+/// macOS's `/tmp` → `/private/tmp`) still matches. A deleted file resolves
+/// through its parent.
+pub fn real(path: &Path) -> PathBuf {
+    if let Ok(p) = fs::canonicalize(path) {
+        return p;
+    }
+    match (path.parent().map(fs::canonicalize), path.file_name()) {
+        (Some(Ok(dir)), Some(name)) => dir.join(name),
+        _ => path.to_path_buf(),
+    }
+}
+
 impl Vault {
     /// Walk `root` for notes, skipping hidden directories, and read the
     /// ledger config. Unreadable or non-UTF-8 files are left out.
     pub fn load(root: &Path, enc: Encoding) -> Self {
         let mut vault = Vault {
-            root: root.to_path_buf(),
+            root: real(root),
+            given: root.to_path_buf(),
             enc,
             notes: BTreeMap::new(),
             names: HashMap::new(),
             ledger: Vec::new(),
         };
-        for path in notes::walk(root) {
+        for path in notes::walk(&vault.root.clone()) {
             if let Ok(text) = fs::read_to_string(&path) {
                 vault.upsert(&path, &text);
             }
@@ -66,12 +82,24 @@ impl Vault {
         &self.root
     }
 
+    pub fn given(&self) -> &Path {
+        &self.given
+    }
+
     pub fn encoding(&self) -> Encoding {
         self.enc
     }
 
     pub fn config_path(&self) -> PathBuf {
-        Settings::path(&self.root)
+        Settings::path(&self.given)
+    }
+
+    /// Whether `path`, with symlinks resolved, is where the config is or may
+    /// come to be.
+    pub fn is_config(&self, path: &Path) -> bool {
+        let new = Settings::in_state(&self.given).ok();
+        let old = Settings::in_vault(&self.given);
+        new.into_iter().chain([old]).any(|config| real(&config) == path)
     }
 
     /// Whether `path` is a note this vault indexes: a `.md` file under the
@@ -260,6 +288,7 @@ mod tests {
     fn vault(files: &[(&str, &str)], config: &str) -> Vault {
         let mut v = Vault {
             root: PathBuf::from("/v"),
+            given: PathBuf::from("/v"),
             enc: Encoding::Utf16,
             notes: BTreeMap::new(),
             names: HashMap::new(),

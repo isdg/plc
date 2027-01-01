@@ -90,7 +90,8 @@ Editors and scripts that need the absolute path can ask plc for it:
     ~/.plc/
       .plcrc                  # your defaults; plc only reads it
       <vault>/                # this machine's state for a vault, named
-                              # after its root: last-transactions, and
+                              # after its root: config, plc ledger's
+                              # settings; last-transactions; and
                               # last-shot, last-weekly-shot and last-KIND,
                               # the note each used last
       .plugins/               # links to the plugins you enabled
@@ -107,8 +108,9 @@ reports) any key but these:
                               # on: mon … sun, or in full (default: monday)
     <plugin>.<key> = …        # a setting of an enabled plugin
 
-plc never writes .plcrc, so it can be a link into your dotfiles. What travels with a vault
-stays inside it, in <vault>/.plc/ (see THE VAULT).
+plc never writes .plcrc, so it can be a link into your dotfiles. Nothing
+in ~/.plc travels with a vault, and two vaults of one name share a
+<vault>/ dir.
 
 plc doctor verifies .plcrc, that the vault resolves, and its state dir.
 
@@ -131,6 +133,22 @@ From a plc before 0.2.0:
      -m is plc bar -k murmur now.
   4. Ledgers have a dir of their own since 0.1.49: plc doctor --fix moves
      them, and plc ledger waits for that. Do it before a plc daily --fold.
+
+-------------------------------------------------------------------------------
+UPGRADING TO 0.2.14
+-------------------------------------------------------------------------------
+
+The settings of plc ledger are no longer tracked with the vault: they are
+in ~/.plc/<vault>/config. Those in <vault>/.plc/config are used until you
+move them:
+
+    > plc doctor --fix
+
+Build plc-ledger, plc-lsp and each plugin that completes links again first:
+an older one still looks in the vault.
+
+With the vault on several machines, do that on each before it pulls the
+removal: one that pulls first has no settings left to move.
 
 -------------------------------------------------------------------------------
 ENVIRONMENT
@@ -186,7 +204,6 @@ plc init creates the canonical tree (idempotent — existing dirs are left
 alone):
 
     <PALACE_DIR>/
-      .plc/                   # travels with the vault: config
       notes/
         management/
           daily/YYYY/MM/…     # plc daily, plc shot
@@ -654,7 +671,7 @@ arithmetic in the amount. You can declare a vocabulary of accounts
 (--physical) and categories (--ephemeral) with plc ledger account -a NAME
 that add validates against — and rename one across every ledger with
 plc ledger account -r OLD NEW (ids preserved) — and reverse a mistake with
-plc ledger undo. Settings live in .plc/config.
+plc ledger undo. Settings live in ~/.plc/<vault>/config.
 
 Every added transaction carries a stable ^-prefixed short hash (git-commit
 style); plc ledger edit <id> targets one by that hash (a unique prefix, like
@@ -697,13 +714,14 @@ to become one _ (not +, which joins a --postfix); a link's path, |alias,
 #heading and ^block stay as written. --fix renames them, unless a new name
 is taken.
 
-Last come the checks of each enabled plugin. plc ledger audits .plc/config
-— accounts/categories used but not declared (or vice versa), a name
-declared as both @ and #, a missing default currency, transactions missing
-a stable ^id — printing a fix command for each; --fix imports the names,
-sets the currency and backfills the ids. Ledgers still among the daily
-notes come first: the --fix that moves them repairs nothing else of the
-ledger's, but lists it for the next.
+Last come the checks of each enabled plugin. plc ledger first looks for
+settings still in the vault, which --fix moves to ~/.plc/<vault>/config,
+unless others are there. It then audits them — accounts/categories used but
+not declared (or vice versa), a name declared as both @ and #, a missing
+default currency, transactions missing a stable ^id — printing a fix command
+for each; --fix imports the names, sets the currency and backfills the ids.
+Ledgers still among the daily notes come first: the --fix that moves them
+repairs nothing else of the ledger's, but lists it for the next.
 
     > plc doctor
     > plc doctor --fix
@@ -1225,7 +1243,7 @@ hidden directories.
     definition    on a link: the note it names; @note#Heading and
                   @note#^block land on that line, [[#Heading]] stays in
                   the current note. A name with no note but declared in
-                  .plc/config (@revolut, #food/groceries) lands on
+                  plc ledger's config (@revolut, #food/groceries) lands on
                   its declaration.
     references    on a link: every link to the same target; anywhere
                   else: the current note's backlinks.

@@ -1,0 +1,100 @@
+//! End to end: the settings are this machine's, in `<plc home>/<vault name>`,
+//! where `plc doctor --fix` moves those an older plc kept in the vault.
+
+mod common;
+
+use std::fs;
+
+use common::{ok, Home};
+use plc_plugin::{doctor_api, API_ENV};
+
+const OLD: &str = "palace/.plc/config";
+const NEW: &str = ".plc/palace/config";
+const TEXT: &str = "# mine\ncurrency = CHF\n\n[accounts]\ncash\n";
+const HEAD: &str = "where the ledger settings are";
+
+fn doctor(home: &Home, args: &[&str]) -> String {
+    ok(home.ledger(args).env(API_ENV, doctor_api()))
+}
+
+fn read(home: &Home, rel: &str) -> String {
+    fs::read_to_string(home.path(rel)).unwrap()
+}
+
+fn declare(home: &Home, name: &str) {
+    ok(&mut home.ledger(&["account", "-a", name, "--physical"]));
+}
+
+#[test]
+fn new_settings_go_to_the_state_dir() {
+    let home = Home::with_vault("config-new");
+    declare(&home, "bnp");
+    assert!(read(&home, NEW).contains("bnp"));
+    assert!(!home.path("palace/.plc").exists());
+    assert!(!doctor(&home, &[]).contains(HEAD));
+}
+
+#[test]
+fn settings_in_the_vault_are_used_until_moved() {
+    let home = Home::with_vault("config-old");
+    home.write(OLD, TEXT);
+    declare(&home, "bnp");
+    assert!(!home.path(NEW).exists());
+    let held = read(&home, OLD);
+    assert!(held.contains("CHF") && held.contains("bnp"), "{held}");
+}
+
+#[test]
+fn doctor_moves_the_settings_as_they_are() {
+    let home = Home::with_vault("config-move");
+    home.write(OLD, TEXT);
+    let out = doctor(&home, &[]);
+    assert!(out.contains("! in the vault: ~/palace/.plc/config"), "{out}");
+    assert_eq!(read(&home, OLD), TEXT);
+
+    let out = doctor(&home, &["--fix"]);
+    assert!(out.contains("fixed: moved ~/palace/.plc/config"), "{out}");
+    assert_eq!(read(&home, NEW), TEXT);
+    assert!(!home.path(OLD).exists());
+    assert_eq!(fs::read_dir(home.path(".plc/palace")).unwrap().count(), 1);
+    assert!(ok(&mut home.ledger(&["account"])).contains("cash"));
+    assert!(!doctor(&home, &["--fix"]).contains(HEAD));
+}
+
+#[test]
+fn doctor_deletes_a_copy_in_the_vault() {
+    let home = Home::with_vault("config-copy");
+    home.write(OLD, TEXT);
+    home.write(NEW, TEXT);
+    assert!(doctor(&home, &[]).contains("is a copy of"));
+    assert!(home.path(OLD).exists());
+    assert!(doctor(&home, &["--fix"]).contains("fixed: deleted"));
+    assert!(!home.path(OLD).exists());
+    assert_eq!(read(&home, NEW), TEXT);
+}
+
+#[test]
+fn doctor_leaves_settings_whose_place_is_taken() {
+    let home = Home::with_vault("config-both");
+    home.write(OLD, TEXT);
+    let new = "currency = EUR\n";
+    home.write(NEW, new);
+    for args in [&[][..], &["--fix"]] {
+        let out = doctor(&home, args);
+        assert!(out.contains("~/palace/.plc/config is not read"), "{out}");
+        assert_eq!(read(&home, OLD), TEXT);
+        assert_eq!(read(&home, NEW), new);
+    }
+}
+
+#[test]
+fn with_no_state_dir_the_settings_stay_in_the_vault() {
+    let home = Home::new("config-dot");
+    let vault = home.vault(".notes");
+    home.write(".notes/.plc/config", TEXT);
+    let mut cmd = home.ledger(&["--fix"]);
+    cmd.env("PALACE_DIR", &vault).env(API_ENV, doctor_api());
+    assert!(!ok(&mut cmd).contains(HEAD));
+    let mut cmd = home.ledger(&["account"]);
+    assert!(ok(cmd.env("PALACE_DIR", &vault)).contains("cash"));
+}

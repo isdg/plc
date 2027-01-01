@@ -458,7 +458,7 @@ refuse an undeclared one — so `-c cofee` is caught instead of silently creatin
 a bogus category. Accounts and categories are the same essence (named ledger
 buckets), so one command — `plc ledger account` (alias `acc`) — manages both:
 `--physical` for accounts (`@`), `--ephemeral` for categories (`#`). Declarations
-live in `.plc/config` (see §9):
+live in the config (see §9):
 
     plc ledger account                          list every declared account + category
     plc ledger account -a cash bnp --physical   add account(s)
@@ -488,7 +488,7 @@ legs (`@revolut` with `#revolut`). `plc doctor` flags any pre-existing
 clash.
 
 `plc ledger check --strict` reports the same undeclared names across the whole
-journal at once (reading `.plc/config` plus any in-file `account NAME` /
+journal at once (reading the config plus any in-file `account NAME` /
 `category NAME` / `commodity CODE` directive lines; the default currency
 counts as declared):
 
@@ -499,15 +499,15 @@ counts as declared):
 
 ## 7.1 `plc doctor`
 
-`doctor` compares `.plc/config` against the names actually used in your ledgers
-and reports what's off, with a repair command for each finding:
+`doctor` compares the config (§9) against the names actually used in your
+ledgers and reports what's off, with a repair command for each finding:
 
     $ plc doctor
       ! 1 categories used but not declared:
           #transport  (plc ledger account -a transport --ephemeral)
       ! 1 categories declared but never used (typo/stale?):
           #rent  (plc ledger account -d rent --ephemeral)
-      ! no default currency in .plc/config — ledgers use EUR
+      ! no default currency in ~/.plc/palace/config — ledgers use EUR
       · accounts: guard off (12 used, none declared) — `plc ledger account --import --physical`
 
 It also backfills any transaction still missing a stable `^id` (§3.1) — an entry
@@ -580,10 +580,14 @@ re-parsing the file, so they still work after a `fmt` reflow or a hand-edit.
 
 ---
 
-# 9 Settings (`.plc/config`)
+# 9 Settings (`~/.plc/<vault>/config`)
 
-Per-vault settings live in a plain-text file at `<PALACE_DIR>/.plc/config`,
-hand-editable or managed by the `acct`/`cat` commands:
+Per-vault settings live in a plain-text file at `~/.plc/<vault>/config`, where
+`<vault>` is the name of the vault's directory. They are this machine's, and
+not tracked with the vault. Before 0.2.14 they were in
+`<PALACE_DIR>/.plc/config`: that one is used until `plc doctor --fix` moves it,
+and no longer once there is one in `~/.plc`. The file is
+hand-editable or managed by `plc ledger account`:
 
     # plc settings
     currency = EUR
@@ -597,7 +601,7 @@ hand-editable or managed by the `acct`/`cat` commands:
     cash
 
 `currency` is the vault default when a transaction omits one; the full
-precedence is `--cur` > `$PLC_CURRENCY` > `.plc/config` > `EUR`. The
+precedence is `--cur` > `$PLC_CURRENCY` > config > `EUR`. The
 `[categories]` / `[accounts]` sections are the declared vocabulary from §7.
 
 ---
@@ -664,10 +668,10 @@ reads.
 
 Each file is an ordinary note (stamped header + `@ledger` tag) whose body is
 transaction lines. `plc` only ever appends; edit the files freely by hand.
-Settings live in the vault, at `<PALACE_DIR>/.plc/config`; this machine's
-recent-transaction log lives in `~/.plc/<vault>/`.
+Settings and the recent-transaction log are this machine's, in
+`~/.plc/<vault>/`.
 
 ## Environment
 
     PALACE_DIR    the vault root (else `vault` in `~/.plc/.plcrc`)
-    PLC_CURRENCY  default currency, overriding `.plc/config` (default: EUR)
+    PLC_CURRENCY  default currency, overriding the config (default: EUR)

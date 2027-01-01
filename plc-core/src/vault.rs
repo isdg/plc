@@ -91,30 +91,35 @@ impl Palace {
         &self.root
     }
 
-    /// The vault's own plc directory, `<root>/.plc`: the settings that
-    /// travel with the vault (`config`). A pure path: callers
-    /// `create_dir_all` before writing into it.
+    /// The vault's own plc directory, `<root>/.plc`: what older plc kept
+    /// there, and the state of a vault that can have no [`state_dir`].
+    /// A pure path: callers `create_dir_all` before writing into it.
     pub fn plc_dir(&self) -> PathBuf {
         self.root.join(".plc")
     }
 
-    /// This machine's state for the vault, `<plc home>/<vault name>`, named
-    /// after the root's basename: caches and `last-*` pointers, never synced.
-    /// A pure path, like [`Palace::plc_dir`].
+    /// This machine's [`state_dir`] for the vault.
     pub fn state_dir(&self) -> Result<PathBuf, String> {
-        let home = rc::home()?;
-        let root = std::path::absolute(&self.root);
-        let root = root.map_err(|e| format!("palace: {e}"))?;
-        // A dot name could collide with `.plcrc` or other plc files.
-        let usable = |n: &&OsStr| !n.as_encoded_bytes().starts_with(b".");
-        match root.file_name().filter(usable) {
-            Some(name) => Ok(home.join(name)),
-            None => Err(format!(
-                "palace: vault '{}' can't name a state dir in {}: \
-                 its name must not be empty or start with '.'",
-                root.display(),
-                rc::tilde(&home)
-            )),
-        }
+        state_dir(&self.root)
+    }
+}
+
+/// This machine's state for the vault at `root`, `<plc home>/<vault name>`,
+/// named after the root's basename: its settings, caches and `last-*`
+/// pointers, never synced. A pure path, like [`Palace::plc_dir`].
+pub fn state_dir(root: &Path) -> Result<PathBuf, String> {
+    let home = rc::home()?;
+    let root = std::path::absolute(root);
+    let root = root.map_err(|e| format!("palace: {e}"))?;
+    // A dot name could collide with `.plcrc` or other plc files.
+    let usable = |n: &&OsStr| !n.as_encoded_bytes().starts_with(b".");
+    match root.file_name().filter(usable) {
+        Some(name) => Ok(home.join(name)),
+        None => Err(format!(
+            "palace: vault '{}' can't name a state dir in {}: \
+             its name must not be empty or start with '.'",
+            root.display(),
+            rc::tilde(&home)
+        )),
     }
 }

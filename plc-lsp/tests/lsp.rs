@@ -114,7 +114,8 @@ impl Lsp {
                         },
                         "semanticTokens": { "refreshSupport": watch },
                         "didChangeWatchedFiles": {
-                            "dynamicRegistration": watch
+                            "dynamicRegistration": watch,
+                            "relativePatternSupport": watch
                         }
                     }
                 }
@@ -371,6 +372,34 @@ fn file_events_keep_a_watching_index_fresh() {
 
     let registered = "client/registerCapability".to_string();
     assert!(lsp.server_requests.contains(&registered));
+}
+
+#[test]
+fn the_config_is_read_from_the_state_dir_of_the_name_given() {
+    let vault = Vault::new("state");
+    let home = Vault(vault.0.with_extension("home"));
+    fs::create_dir_all(home.0.join(".plc/palace")).unwrap();
+    std::os::unix::fs::symlink(&vault.0, home.0.join("palace")).unwrap();
+    let config = home.0.join(".plc/palace/config");
+    fs::write(&config, "\n\n[accounts]\nrevolut\n").unwrap();
+    let mut cmd = Lsp::command(&home.0);
+    cmd.env("PALACE_DIR", home.0.join("palace"));
+    let mut lsp = Lsp::spawn(cmd, false, true);
+    let a = vault.uri("notes/a.md");
+    let gd = |lsp: &mut Lsp, needle| {
+        targets(&lsp.at("textDocument/definition", &a, inside(A, needle)))
+    };
+    let uri = home.uri(".plc/palace/config");
+    assert_eq!(gd(&mut lsp, "[[revolut"), [(uri.clone(), 3)]);
+
+    fs::write(&config, "[accounts]\nnope\n").unwrap();
+    file_event(&mut lsp, uri.clone(), 2);
+    assert_eq!(gd(&mut lsp, "[[nope"), [(uri.clone(), 1)]);
+
+    // With no event, opening a note is enough.
+    fs::write(&config, "[accounts]\nrevolut\n").unwrap();
+    lsp.open(&a, A);
+    assert_eq!(gd(&mut lsp, "[[revolut"), [(uri, 1)]);
 }
 
 #[test]

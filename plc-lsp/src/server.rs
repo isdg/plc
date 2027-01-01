@@ -12,7 +12,7 @@ use plc_core::complete::Opened;
 use plc_core::settings::Kind;
 use plc_core::rename::{self, Rename};
 use plc_core::{
-    fold_name, kind, links, normalize_target, notes, vault::palace_dir,
+    fold_name, kind, links, normalize_target, notes, rc, vault::palace_dir,
 };
 use serde_json::Value;
 use tokio::sync::OnceCell;
@@ -21,7 +21,7 @@ use tower_lsp::lsp_types::*;
 use tower_lsp::{Client, LanguageServer};
 
 use crate::pos::{Encoding, LineIndex};
-use crate::vault::{find_anchor, line_location, Target, Vault};
+use crate::vault::{find_anchor, line_location, real, Target, Vault};
 
 const WATCH_ID: &str = "plc-watch";
 const PREVIEW_LINES: usize = 12;
@@ -32,6 +32,8 @@ struct Setup {
     root: Option<PathBuf>,
     enc: Encoding,
     watch: bool,
+    /// Whether it can watch a dir outside the workspace.
+    watch_outside: bool,
     /// Whether the client re-asks for tokens when told to.
     refresh: bool,
     /// Whether it can rename a file as part of an edit.
@@ -49,19 +51,6 @@ pub struct Backend {
     open: DashMap<PathBuf, Url>,
     /// Set once the client accepted our file watchers.
     watching: AtomicBool,
-}
-
-/// `path` with symlinks resolved, so a vault reached through one (or
-/// macOS's `/tmp` → `/private/tmp`) still matches. A deleted file resolves
-/// through its parent.
-fn real(path: &Path) -> PathBuf {
-    if let Ok(p) = fs::canonicalize(path) {
-        return p;
-    }
-    match (path.parent().map(fs::canonicalize), path.file_name()) {
-        (Some(Ok(dir)), Some(name)) => dir.join(name),
-        _ => path.to_path_buf(),
-    }
 }
 
 fn file_path(uri: &Url) -> Option<PathBuf> {
@@ -114,7 +103,7 @@ impl Backend {
         };
         let (root, enc) = {
             let v = lock.read().unwrap();
-            (v.root().to_path_buf(), v.encoding())
+            (v.given().to_path_buf(), v.encoding())
         };
         let load = move || Vault::load(&root, enc);
         let Ok(mut fresh) = tokio::task::spawn_blocking(load).await else {
@@ -264,12 +253,21 @@ impl Backend {
     }
 
     async fn register_watchers(&self) {
-        let watchers = ["**/*.md", "**/.plc/config"]
+        let inside = ["**/*.md", "**/.plc/config"]
+            .map(|glob| GlobPattern::String(glob.into()));
+        let can = self.setup.get().is_some_and(|s| s.watch_outside);
+        // The home, as the vault's own dir there may be yet to come.
+        let home = rc::home().ok().filter(|dir| can && dir.is_dir());
+        let outside = home.and_then(|dir| {
+            Some(GlobPattern::Relative(RelativePattern {
+                base_uri: OneOf::Right(Url::from_directory_path(dir).ok()?),
+                pattern: "*/config".into(),
+            }))
+        });
+        let watchers = inside
             .into_iter()
-            .map(|glob| FileSystemWatcher {
-                glob_pattern: GlobPattern::String(glob.into()),
-                kind: None,
-            })
+            .chain(outside)
+            .map(|glob_pattern| FileSystemWatcher { glob_pattern, kind: None })
             .collect();
         let options = DidChangeWatchedFilesRegistrationOptions { watchers };
         let registration = Registration {
@@ -370,12 +368,15 @@ impl LanguageServer for Backend {
         let general = p.capabilities.general.as_ref();
         let offered = general.and_then(|g| g.position_encodings.as_deref());
         let enc = Encoding::negotiate(offered);
-        let watch = p
+        let watched = p
             .capabilities
             .workspace
             .as_ref()
-            .and_then(|w| w.did_change_watched_files)
-            .and_then(|w| w.dynamic_registration)
+            .and_then(|w| w.did_change_watched_files);
+        let watch =
+            watched.and_then(|w| w.dynamic_registration).unwrap_or(false);
+        let watch_outside = watched
+            .and_then(|w| w.relative_pattern_support)
             .unwrap_or(false);
         let refresh = p
             .capabilities
@@ -397,12 +398,12 @@ impl LanguageServer for Backend {
         let root = palace_dir()
             .ok()
             .filter(|d| d.is_dir())
-            .or_else(|| workspace_root(&p))
-            .map(|d| real(&d));
+            .or_else(|| workspace_root(&p));
         let _ = self.setup.set(Setup {
             root,
             enc,
             watch,
+            watch_outside,
             refresh,
             moves,
         });
@@ -470,6 +471,10 @@ impl LanguageServer for Backend {
             self.open.insert(path, uri.clone());
         }
         self.refresh(&uri).await;
+        // Not every client can watch the config, outside the workspace.
+        if let Some(lock) = self.vault().await {
+            lock.write().unwrap().reload_ledger();
+        }
     }
 
     async fn did_change(&self, p: DidChangeTextDocumentParams) {
@@ -492,9 +497,11 @@ impl LanguageServer for Backend {
         let Some(lock) = self.vault().await else {
             return;
         };
-        let config = lock.read().unwrap().config_path();
         for change in p.changes {
-            if file_path(&change.uri).as_ref() == Some(&config) {
+            let path = file_path(&change.uri);
+            let is_config = path
+                .is_some_and(|path| lock.read().unwrap().is_config(&path));
+            if is_config {
                 lock.write().unwrap().reload_ledger();
             } else if !self.docs.contains_key(&change.uri) {
                 self.refresh(&change.uri).await;

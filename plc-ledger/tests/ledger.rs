@@ -118,7 +118,8 @@ fn doctor_reports_unformatted_ledgers() {
     assert!(fixed.contains("fixed: set currency = EUR"), "{fixed}");
     let text = doctor(&[]);
     assert!(!text.contains("  ! "), "{text}");
-    assert!(home.path("palace/.plc/config").is_file());
+    assert!(home.path(".plc/palace/config").is_file());
+    assert!(!home.path("palace/.plc").exists());
 }
 
 #[test]
@@ -230,7 +231,7 @@ fn doctor_repairs_nothing_in_a_currency_that_is_none() {
         let want = format!("the default currency `{currency}` is no code");
         assert!(out.contains(&want), "{out}");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
-        assert!(!home.path("palace/.plc/config").exists());
+        assert!(!home.path(".plc/palace/config").exists());
     }
 }
 

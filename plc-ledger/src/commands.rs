@@ -28,14 +28,16 @@ use plc_cli::calview::{self, Cells, ColorArgs, Format, Heat, Layout};
 use plc_core::calendar::{self, MonthStats, YearStats};
 use plc_core::note::{self, NoteOpts};
 use plc_core::notes::TIMESTAMP_FMT;
+use plc_core::rc;
 use plc_core::settings::{normalize_name, Settings};
 use plc_core::vault::Palace;
 use plc_core::when::{self, Scope};
 use plc_ledger::{self as ledger, Filter, Kind, Measure, State, Transaction};
 
+use crate::config;
 use crate::place::{self, LEDGER};
 
-/// The vault's default currency: `$PLC_CURRENCY` if set, else the `.plc/config`
+/// The vault's default currency: `$PLC_CURRENCY` if set, else the config's
 /// `currency`, else `EUR`. (`ledger add --cur` overrides this per transaction.)
 fn resolved_currency(palace: &Palace) -> String {
     currency_from(&Settings::load(palace.root()))
@@ -1241,7 +1243,7 @@ fn used_names(txn: &Transaction) -> (Vec<String>, Vec<String>) {
 }
 
 /// Reject an account/category absent from a *non-empty* declared set. With
-/// `declare_new`, add the unknown names to `.plc/config` and proceed instead.
+/// `declare_new`, add the unknown names to the config and proceed instead.
 fn guard_declared(
     palace: &Palace,
     settings: &mut Settings,
@@ -1514,7 +1516,7 @@ fn diff_names(used: &[String], declared: &[String]) -> (Vec<String>, Vec<String>
     (undeclared, unused)
 }
 
-/// The ledger health section of `plc doctor`: compare `.plc/config` against the
+/// The ledger health section of `plc doctor`: compare the config against the
 /// names actually used in the ledgers, report anything off, and propose (or,
 /// with `--fix`, apply) repairs.
 ///
@@ -1522,24 +1524,26 @@ fn diff_names(used: &[String], declared: &[String]) -> (Vec<String>, Vec<String>
 /// only those use would pass for unused. A run that moves some only says
 /// what else it found: nobody could have read that before asking for it.
 pub fn doctor(palace: &Palace, fix: bool) -> Result<String, String> {
+    let config = config::doctor(palace.root(), fix)?;
     let (placed, moved) = place::doctor(palace.root(), fix)?;
     if place::check(palace.root()).is_err() {
-        return Ok(placed);
+        return Ok([config, placed].concat());
     }
-    Ok([placed, audit(palace, fix && !moved)?].concat())
+    Ok([config, placed, audit(palace, fix && !moved)?].concat())
 }
 
 fn audit(palace: &Palace, fix: bool) -> Result<String, String> {
     let mut settings = Settings::load(palace.root());
+    let config = rc::tilde(&Settings::path(palace.root()));
     let current = currency_from(&settings);
     if ledger::currency_code(&current).as_ref() != Some(&current) {
         // Each repair that writes an entry would write it in there, and no
         // report could read that one again.
         return Ok(format!(
-            "\n  Doctor — .plc/config vs the ledgers\n\n  \
+            "\n  Doctor — {config} vs the ledgers\n\n  \
              ! the default currency `{current}` is no code such as EUR, so\n      \
              nothing is repaired: mend $PLC_CURRENCY, or currency in\n      \
-             .plc/config\n"
+             {config}\n"
         ));
     }
     let root = palace.root().join(LEDGER);
@@ -1631,7 +1635,7 @@ fn audit(palace: &Palace, fix: bool) -> Result<String, String> {
                     false => "ledgers use",
                 };
                 findings.push(format!(
-                    "  ! no default currency in .plc/config — {why} {c}"
+                    "  ! no default currency in {config} — {why} {c}"
                 ));
                 findings.push(format!(
                     "      set it: add `currency = {c}` (or `plc doctor --fix`)"
@@ -1641,8 +1645,9 @@ fn audit(palace: &Palace, fix: bool) -> Result<String, String> {
                     fixed.push(format!("set currency = {c}"));
                 }
             }
-            None => findings
-                .push("  · no default currency in .plc/config (defaults to EUR)".to_string()),
+            None => findings.push(format!(
+                "  · no default currency in {config} (defaults to EUR)"
+            )),
         }
     }
 
@@ -1691,7 +1696,7 @@ fn audit(palace: &Palace, fix: bool) -> Result<String, String> {
     }
     let mut out = vec![
         String::new(),
-        "  Doctor — .plc/config vs the ledgers".to_string(),
+        format!("  Doctor — {config} vs the ledgers"),
         String::new(),
     ];
     out.extend(findings);
