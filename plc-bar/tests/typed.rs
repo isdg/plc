@@ -473,3 +473,23 @@ fn a_shot_is_not_lost_to_a_note_that_is_off() {
         fs::create_dir(home.0.join("palace/notes")).unwrap();
     }
 }
+
+#[test]
+fn a_jump_goes_to_its_label_and_saves_nothing() {
+    let home = Home::new("typed-jump");
+    let note = home.typed(
+        &[],
+        &[
+            (DAILY, "the lease he leaves"),
+            ("he leaves", "\x1bj"),
+            ("jump: ", "le"),
+            ("the ledse he lesves", "s"),
+            ("the lease he leaves", "\x1bj"),
+            ("jump: ", "he"),
+            ("jump: he", "\r"),
+            // The nearest is the last word but one.
+            (DAILY, "if \r"),
+        ],
+    );
+    assert!(note.ends_with("the lease if he leaves\n"), "{note}");
+}

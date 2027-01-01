@@ -1,11 +1,14 @@
 //! A text being typed: its cursor, and the keys that edit it.
 
+use std::ops::Range;
+
 use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers,
 };
 use plc_plugin::wrap::columns;
 use unicode_segmentation::UnicodeSegmentation as _;
 
+use crate::jump::Jump;
 use crate::search::Search;
 use crate::{place, wrap};
 
@@ -20,6 +23,7 @@ pub struct Input {
     killed: String,
     step: Step,
     search: Option<Search>,
+    jump: Option<Jump>,
     /// What was searched for last.
     sought: String,
 }
@@ -54,29 +58,35 @@ pub enum Asked {
     Clear,
     /// To go to the start of this row, with `go_to_row`.
     Window(Spot),
+    /// To jump among the rows in view, with `jump_in`.
+    Jump,
     /// What Alt and this letter are for: nothing in a text.
     Alt(char),
+}
+
+/// The lower case of `c`, a Russian letter as the Latin one on its key.
+pub(crate) fn latin_twin(c: char) -> char {
+    const RUSSIAN: &str = "йцукенгшщзфывапролдячсмитьХЪБЮ";
+    const LATIN: &str = "qwertyuiopasdfghjklzxcvbnm{}<>";
+    let mut pairs = RUSSIAN.chars().zip(LATIN.chars());
+    let lower = c.to_lowercase().next().unwrap_or(c);
+    let twin = pairs.find(|&(key, _)| key == c || key == lower);
+    twin.map_or(lower, |(_, latin)| latin)
 }
 
 /// The key's code, a Russian letter under Ctrl or Alt as the Latin one on
 /// the same key: shortcuts are where they are, whatever the layout. Ctrl-[,
 /// -m and -i are the keys they were before terminals told them apart.
 pub fn latin(key: &KeyEvent) -> KeyCode {
-    const RUSSIAN: &str = "йцукенгшщзфывапролдячсмитьХЪБЮ";
-    const LATIN: &str = "qwertyuiopasdfghjklzxcvbnm{}<>";
     let shortcut = KeyModifiers::CONTROL | KeyModifiers::ALT;
     match key.code {
         KeyCode::Char(c) if key.modifiers.intersects(shortcut) => {
-            let mut pairs = RUSSIAN.chars().zip(LATIN.chars());
-            let lower = c.to_lowercase().next().unwrap_or(c);
-            let twin = pairs.find(|&(key, _)| key == c || key == lower);
             let ctrl = key.modifiers == KeyModifiers::CONTROL;
-            let latin = twin.map_or(lower, |(_, latin)| latin);
-            match latin {
+            match latin_twin(c) {
                 '[' if ctrl => KeyCode::Esc,
                 'm' if ctrl => KeyCode::Enter,
                 'i' if ctrl => KeyCode::Tab,
-                _ => KeyCode::Char(latin),
+                latin => KeyCode::Char(latin),
             }
         }
         code => code,
@@ -116,6 +126,24 @@ impl Input {
         self.search.as_ref()
     }
 
+    /// The jump open in it.
+    pub fn jump(&self) -> Option<&Jump> {
+        self.jump.as_ref()
+    }
+
+    /// Open a jump among these `rows` of the text wrapped to `width`, if
+    /// there is a text.
+    pub fn jump_in(&mut self, rows: Range<usize>, width: usize) {
+        if self.text.is_empty() {
+            return;
+        }
+        let all = wrap(&self.text, width);
+        if let Some([first, .., last] | [first @ last]) = all.get(rows) {
+            let view = first.start..last.end;
+            self.jump = Some(Jump::new(view, self.cursor));
+        }
+    }
+
     /// Start over with `text`, its cursor at the end. Undo can't go back
     /// past it: the text there may by now be elsewhere.
     pub fn replace(&mut self, text: &str) {
@@ -140,12 +168,13 @@ impl Input {
         let asked = match event {
             Event::Paste(text) => {
                 self.step = Step::Other;
-                match &mut self.search {
-                    Some(search) => {
-                        search.add(&self.text, &clean(text));
-                        self.cursor = search.at();
-                    }
-                    None => self.insert(text),
+                if let Some(search) = &mut self.search {
+                    search.add(&self.text, &clean(text));
+                    self.cursor = search.at();
+                } else if let Some(jump) = &mut self.jump {
+                    jump.add(&self.text, &clean(text));
+                } else {
+                    self.insert(text);
                 }
                 None
             }
@@ -168,7 +197,7 @@ impl Input {
         let alt = has(KeyModifiers::ALT);
         let by_word = ctrl || alt;
         let was = std::mem::take(&mut self.step);
-        if self.search_key(key) {
+        if self.search_key(key) || self.jump_key(key) {
             return None;
         }
         match latin(key) {
@@ -208,6 +237,7 @@ impl Input {
                 self.step = Step::Window(spot);
                 return Some(Asked::Window(spot));
             }
+            KeyCode::Char('j') if alt => return Some(Asked::Jump),
             KeyCode::Char(c) if alt => return Some(Asked::Alt(c)),
             KeyCode::Char(c) => {
                 self.insert(c.encode_utf8(&mut [0; 4]));
@@ -269,6 +299,34 @@ impl Input {
             }
             _ => false,
         }
+    }
+
+    /// Take `key` in the jump, if one is open; false when it is for the
+    /// text, which closes the jump.
+    fn jump_key(&mut self, key: &KeyEvent) -> bool {
+        let Some(mut jump) = self.jump.take() else { return false };
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        match latin(key) {
+            KeyCode::Char(c) if !ctrl && !alt => {
+                if let Some(at) = jump.labelled(c) {
+                    self.cursor = at;
+                    return true;
+                }
+                jump.add(&self.text, c.encode_utf8(&mut [0; 4]));
+            }
+            KeyCode::Char('h') if ctrl => jump.back(&self.text),
+            KeyCode::Backspace if !ctrl && !alt => jump.back(&self.text),
+            KeyCode::Enter if !alt && !is_shifted(key) => {
+                self.cursor = jump.nearest().unwrap_or(self.cursor);
+                return true;
+            }
+            KeyCode::Esc => return true,
+            KeyCode::Char('c' | 'g') if ctrl => return true,
+            _ => return false,
+        }
+        self.jump = Some(jump);
+        true
     }
 
     /// The keys a shell edits its line with.
@@ -730,6 +788,75 @@ mod tests {
         ] {
             assert_eq!(after(text, &keys(typed)), want, "{text} {typed}");
         }
+    }
+
+    /// The text after Alt-j among its `rows`, and then what is `typed`.
+    fn jumped(text: &str, rows: Range<usize>, typed: &str) -> String {
+        let cursor = text.find('|').unwrap();
+        let text = text.replacen('|', "", 1);
+        let mut input = Input { text, cursor, ..Input::default() };
+        let open = Event::Key(KeyEvent::new(KeyCode::Char('о'), ALT));
+        assert_eq!(input.on(&open, 80), Some(Asked::Jump));
+        input.jump_in(rows, 80);
+        for (code, mods) in keys(typed) {
+            input.on(&Event::Key(KeyEvent::new(code, mods)), 80);
+        }
+        let mut text = input.text;
+        text.insert(input.cursor, '|');
+        text
+    }
+
+    #[test]
+    fn a_jump_goes_to_the_label_typed() {
+        for (text, typed, want) in [
+            // `a` may be typed next, so the labels are `s`, then `d`.
+            ("|a lease he leaves", "les", "a |lease he leaves"),
+            ("|a lease he leaves", "led", "a lease he |leaves"),
+            ("|a lease he leaves", "leav$", "a lease he |leaves"),
+            ("|a lease he leaves", "le$", "a |lease he leaves"),
+            ("a |lease he leaves", "le$", "a lease he |leaves"),
+            ("a |lease he leaves", "led", "a |lease he leaves"),
+            ("a lease he leaves|", "les", "a lease he |leaves"),
+            // By the key, on either layout.
+            ("|a lease he leaves", "leы", "a |lease he leaves"),
+            ("|да дом", "доa", "да |дом"),
+            // Keys that leave it where it was; the next is for the text.
+            ("|a lease", "le!x", "x|a lease"),
+            ("|a lease", "le^cx", "x|a lease"),
+            ("|a lease", "$x", "x|a lease"),
+            ("|a lease", "zz$x", "x|a lease"),
+            ("a lease|", "le^ax", "x|a lease"),
+            // Backspace takes back a letter.
+            ("|a lease", "lx<$", "a |lease"),
+            ("|a lease", "l<<e$", "a l|ease"),
+            ("|", "a", "a|"),
+        ] {
+            assert_eq!(jumped(text, 0..1, typed), want, "{text} {typed}");
+        }
+    }
+
+    #[test]
+    fn a_jump_stays_among_the_rows_in_view() {
+        assert_eq!(jumped("|\nab\nab", 0..2, "ab$"), "\n|ab\nab");
+        assert_eq!(jumped("|\nab\nab", 2..3, "ab$"), "\nab\n|ab");
+    }
+
+    #[test]
+    fn a_jump_says_how_it_goes() {
+        let mut input = Input::holding("lease leaves");
+        input.jump_in(0..1, 80);
+        let mut says = |typed: &str| {
+            for (code, mods) in keys(typed) {
+                input.on(&Event::Key(KeyEvent::new(code, mods)), 80);
+            }
+            input.jump().map(|j| (j.label(), j.labels()))
+        };
+        let label = |text: &str, labels| Some((text.to_string(), labels));
+        assert_eq!(says(""), label("jump: ", vec![]));
+        assert_eq!(says("le"), label("jump: le", vec![(8, 's'), (2, 'd')]));
+        assert_eq!(says("z"), label("jump, no match: lez", vec![]));
+        assert_eq!(says("!"), None);
+        assert_eq!(input.text(), "lease leaves");
     }
 
     #[test]

@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use plc_bar::event::{Event, KeyCode, KeyEventKind};
 use plc_bar::input::{latin, Asked, Input, Spot};
+use plc_bar::jump::Jump;
 use plc_bar::search::Search;
 use plc_bar::style::Stylize as _;
 use plc_bar::{Bar, Prompt, Span, View};
@@ -17,6 +18,7 @@ use crate::Cli;
 
 const STASHED: &str = "1 stashed (ctrl-shift-s)";
 const SEARCHING: &[&str] = &["enter stay", "esc back"];
+const JUMPING: &[&str] = &["enter nearest", "esc back"];
 const ASKING: &[&str] = &["enter set", "esc back"];
 /// How long to wait for a key; the bar only changes on one.
 const WAIT: Duration = Duration::from_secs(3600);
@@ -111,7 +113,9 @@ pub fn typed<P: Page>(
             Some(Asked::Clear) => bar.clear()?,
             Some(Asked::Alt(c)) => alert = page.flag(c, bar, input)?.err(),
             // The rows in view are not those of what is typed.
-            Some(Asked::Window(_)) if page.under().is_some() => {}
+            Some(Asked::Window(_) | Asked::Jump)
+                if page.under().is_some() => {}
+            Some(Asked::Jump) => input.jump_in(bar.rows(), width),
             Some(Asked::Window(spot)) => {
                 let rows = bar.rows();
                 let row = match spot {
@@ -138,21 +142,23 @@ fn show<P: Page>(
     alert: Option<String>,
 ) -> io::Result<()> {
     let search = input.search();
+    let jump = input.jump();
+    let labels = jump.map(Jump::labels).unwrap_or_default();
+    let finding = search.map(|search| (search.label(), SEARCHING));
+    let finding = finding.or(jump.map(|jump| (jump.label(), JUMPING)));
     let under = page.under();
     let prompt = under.map(|(label, _)| {
         Prompt { label, text: input.text(), cursor: input.cursor() }
     });
     let name = match prompt {
         Some(_) => Some(0),
-        None => page.name().filter(|_| alert.is_none() && search.is_none()),
+        None => page.name().filter(|_| alert.is_none() && finding.is_none()),
     };
-    let (status, keys, details) = match (alert, search) {
+    let (status, keys, details) = match (alert, finding) {
         (Some(alert), _) => {
             (vec![vec![alert.yellow()]], &[][..], &[][..])
         }
-        (_, Some(search)) => {
-            (parts([search.label()]), SEARCHING, page.details())
-        }
+        (_, Some((label, keys))) => (parts([label]), keys, page.details()),
         _ => (page.status(), page.keys(), page.details()),
     };
     let text = under.map_or(input, |(_, text)| text);
@@ -160,6 +166,7 @@ fn show<P: Page>(
         text: text.text(),
         cursor: Some(text.cursor()),
         mark: search.and_then(Search::found).filter(|_| prompt.is_none()),
+        labels: &labels,
         prompt,
         status,
         name,

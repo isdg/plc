@@ -3,6 +3,7 @@
 //! returns.
 
 pub mod input;
+pub mod jump;
 pub mod search;
 
 use std::fs::File;
@@ -132,6 +133,8 @@ pub struct View<'a> {
     pub cursor: Option<usize>,
     /// What of `text` to show in reverse, in bytes: a match.
     pub mark: Option<Range<usize>>,
+    /// Letters drawn over the text, in its place, each at a byte of `text`.
+    pub labels: &'a [(usize, char)],
     /// Shown dim after `text`: a guess, or what to do when there is none.
     pub dim: &'a str,
     /// Has the cursor when there is one; that of `text` only keeps its row
@@ -433,11 +436,21 @@ fn lines(
         let mark = view.mark.clone().unwrap_or_default();
         let (from, to) = (within(mark.start), within(mark.end));
         let piece = |of: Range<usize>| plain[of].replace('\t', TAB);
-        line.push(piece(0..from).stylize());
-        if from < to {
-            line.push(piece(from..to).reverse());
+        let labels: Vec<_> = view
+            .labels
+            .iter()
+            .filter(|(at, _)| row_of(&rows, *at) == i)
+            .map(|(at, label)| (at - row.start, *label))
+            .collect();
+        if labels.is_empty() {
+            line.push(piece(0..from).stylize());
+            if from < to {
+                line.push(piece(from..to).reverse());
+            }
+            line.push(piece(to..dim).stylize());
+        } else {
+            line.extend(labelled(plain, labels, room));
         }
-        line.push(piece(to..dim).stylize());
         line.push(guess.replace('\t', TAB).dim());
         lines.push(line);
     }
@@ -489,10 +502,47 @@ fn wrap(text: &str, room: usize) -> Vec<Range<usize>> {
     rows
 }
 
+/// `row` with `labels` over what is at their bytes, as wide as it was. One
+/// past its end is after it, or over its last letter when there is no room.
+fn labelled(
+    row: &str,
+    mut labels: Vec<(usize, char)>,
+    room: usize,
+) -> Vec<Span> {
+    labels.sort_unstable();
+    let piece = |of: Range<usize>| row[of].replace('\t', TAB).stylize();
+    let mut line = Vec::new();
+    let mut from = 0;
+    for (at, label) in labels {
+        let at = at.min(row.len());
+        let under = match row[at..].graphemes(true).next() {
+            Some(under) => at..at + under.len(),
+            None if columns(row) < room => at..at,
+            None => {
+                let last = row.grapheme_indices(true).next_back();
+                last.map_or(0, |(i, _)| i)..at
+            }
+        };
+        if under.start < from {
+            continue;
+        }
+        line.push(piece(from..under.start));
+        line.push(label.to_string().magenta().bold().reverse());
+        let wide = columns(&row[under.clone()]);
+        line.push(" ".repeat(wide.saturating_sub(1)).stylize());
+        from = under.end;
+    }
+    line.push(piece(from..row.len()));
+    line
+}
+
+fn row_of(rows: &[Range<usize>], at: usize) -> usize {
+    rows.partition_point(|row| row.start <= at).saturating_sub(1)
+}
+
 /// The row and column of the byte `at` of `text`.
 fn place(text: &str, rows: &[Range<usize>], at: usize) -> (usize, usize) {
-    let after = rows.partition_point(|row| row.start <= at);
-    let row = after.saturating_sub(1);
+    let row = row_of(rows, at);
     (row, columns(&text[rows[row].start..at]))
 }
 
@@ -985,6 +1035,24 @@ mod tests {
         assert_eq!(shown(Some(1..5)), (text.clone(), "ne t".into()));
         assert_eq!(shown(Some(4..7)), (text.clone(), "two".into()));
         assert_eq!(shown(None), (text, String::new()));
+    }
+
+    #[test]
+    fn a_label_is_over_the_text_which_stays_in_place() {
+        let shown = |text, labels: &[(usize, char)], width| {
+            let view = View { text, labels, ..View::default() };
+            let lines = lines(Look::Fx, &view, width, 24).0;
+            plain(&lines[2..lines.len() - 2]).join("|")
+        };
+        assert_eq!(shown("lease leaves", &[(8, 's'), (2, 'd')], 20),
+            "┃ ledse lesves");
+        assert_eq!(shown("a\tb", &[(1, 's')], 20), "┃ as   b");
+        assert_eq!(shown("a日b", &[(1, 's')], 20), "┃ as b");
+        // At the end of a line, and on the next row when it goes on there.
+        assert_eq!(shown("ab\ncd", &[(2, 's')], 20), "┃ abs|┃ cd");
+        assert_eq!(shown("one two", &[(4, 's')], 6), "┃ one |┃ swo");
+        // With no room after it.
+        assert_eq!(shown("abcd", &[(4, 's')], 6), "┃ abcs");
     }
 
     #[test]

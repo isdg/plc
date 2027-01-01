@@ -107,7 +107,7 @@ impl Search {
 
 /// Where `query` is in `text`, in whole graphemes. Its case counts only when
 /// it has a capital letter.
-fn matches(text: &str, query: &str) -> Vec<Range<usize>> {
+pub(crate) fn matches(text: &str, query: &str) -> Vec<Range<usize>> {
     if query.is_empty() {
         return Vec::new();
     }

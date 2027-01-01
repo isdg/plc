@@ -63,6 +63,9 @@ KEYS
     ctrl-r, ctrl-s    Search up or down for what you type next, around the
                       ends of the text; again for the next match. enter
                       stays there, esc goes back.
+    alt-j             Jump in the text in view: type what is there, a letter
+                      or more, then the label that shows after it. enter
+                      goes to the nearest, esc goes back.
     ctrl-_, ctrl-/    Undo: a word typed, or any other edit, a cleared text
                       too.
     ctrl-y            Put back what ctrl-c, ctrl-w, ctrl-u, ctrl-k, alt-d or
