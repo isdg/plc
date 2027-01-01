@@ -72,3 +72,34 @@ fn a_root_needs_no_vault() {
     let err = String::from_utf8_lossy(&gone.stderr).to_string();
     assert_eq!(err, "orphans: cannot open gone\n");
 }
+
+#[test]
+fn a_mention_is_shown_under_the_note() {
+    let v = Vault::new("mentions");
+    let notes = v.0.join("notes");
+    let long = "so much text stands before the one place it is said, ";
+    let own = "@triage\n\nReading list\n";
+    fs::write(notes.join("reading_list.md"), own).unwrap();
+    fs::write(
+        notes.join("b.md"),
+        format!("{long}reading list\n\nmy Reading\nList, a reading list\n"),
+    )
+    .unwrap();
+    fs::write(notes.join("often.md"), "@b reading-list\n\n".repeat(7))
+        .unwrap();
+    let out = stdout(&v.orphans(&["-m"]).output().unwrap());
+    let want = format!(
+        "  {}/reading_list.md\n      \
+         b.md:1  …the one place it is said, reading list\n      \
+         b.md:3  my Reading List, a reading list\n      \
+         b.md:4  List, a reading list\n      \
+         often.md:1  @b reading-list\n      \
+         often.md:3  @b reading-list\n      … and 5 more\n",
+        notes.display()
+    );
+    assert!(out.contains(&want), "{out}");
+    assert!(out.contains("Said, not linked:  1 / 6"), "{out}");
+    assert!(!out.contains("lone.md"), "{out}");
+    let plain = stdout(&v.orphans(&[]).output().unwrap());
+    assert!(!plain.contains("reading_list"), "{plain}");
+}

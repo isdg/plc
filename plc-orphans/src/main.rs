@@ -27,6 +27,9 @@ struct Cli {
     /// Show mtime + size next to each path.
     #[arg(short = 'v', long = "verbose")]
     verbose: bool,
+    /// List instead the notes no link leads to that others name in prose.
+    #[arg(short = 'm', long = "mentions")]
+    mentions: bool,
 }
 
 fn main() -> ExitCode {
@@ -36,7 +39,8 @@ fn main() -> ExitCode {
             Some(root) => root,
             None => ctx.vault()?.join("notes"),
         };
-        report::report(&root, &root.to_string_lossy(), cli.verbose)
+        let shown = root.to_string_lossy();
+        report::report(&root, &shown, cli.verbose, cli.mentions)
     })
 }
 

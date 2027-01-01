@@ -451,7 +451,7 @@ nothing; a name that is no note and no link is an error.
 PLC ORPHANS
 -------------------------------------------------------------------------------
 
-Usage: plc orphans [-r DIR] [-v]
+Usage: plc orphans [-r DIR] [-v] [-m]
 
 A plugin, in this repo:
 
@@ -463,6 +463,15 @@ take part in this graph.
 
     -r, --root DIR   search root (default: <PALACE_DIR>/notes)
     -v, --verbose    show mtime + size beside each path
+    -m, --mentions   list instead the notes no link leads to, though others
+                     say their name, and the first 5 places that do:
+                     reading_list as "reading list" or "Reading-list" too.
+                     Code, web addresses and stamps don't count, nor do
+                     names under 8 letters, or 6 in several words: they are
+                     said too often to mean the note
+
+A tag is a link out, so a note plc seeded with one is no orphan, but -m
+lists it while nothing links to it.
 
 -------------------------------------------------------------------------------
 PLC RANDOM

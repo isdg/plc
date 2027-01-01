@@ -4,11 +4,16 @@ PLC ORPHANS
 List the notes with no links in or out.
 
     > plc orphans
+    > plc orphans -m            # where a link could go
 
 FLAGS
 
     -r, --root        Search this directory (default: notes in the vault).
     -v, --verbose     Show when each was modified, and its size.
+    -m, --mentions    List instead the notes no link leads to, though others
+                      say their name, and where: reading_list as "reading
+                      list" too. A name under 8 letters, or 6 in several
+                      words, is not looked for.
 
     -h, --help        This page.
     -V, --version     Print the version.
