@@ -121,8 +121,6 @@ fn a_bad_postfix_or_vault_is_an_error() {
     };
     home.rc("jot.sign = a/b\n");
     fails("jot: --postfix must not contain a path separator: a/b");
-    home.rc("jot.sign = ledger\n");
-    fails("jot: a +ledger postfix makes a file, not a block");
     fs::write(home.0.join(".plc/.plcrc"), "").unwrap();
     fails("jot: palace: no vault");
 }

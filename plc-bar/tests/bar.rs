@@ -56,7 +56,6 @@ fn what_cannot_be_saved_is_refused_before_it_is_typed() {
         (&["-n", "-x", "call", "idea"], "bar: needs a terminal"),
         (&["-n", "-x", "call", "a/b"], "bar: name must not contain a path"),
         (&["-n", "my", "idea"], r#"bar: one NAME, not "my" and "idea""#),
-        (&["-n", "-x", "ledger"], "bar: a +ledger postfix makes a file"),
         (&["-w"], "bar: needs a terminal; plc shot -i TEXT does not"),
     ] {
         let out = home.bar(args);

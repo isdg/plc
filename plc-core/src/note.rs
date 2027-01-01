@@ -66,12 +66,6 @@ impl NoteOpts {
         }
     }
 
-    /// Whether the postfix names a ledger, always a file of its own.
-    pub fn is_ledger(&self) -> bool {
-        let postfix = self.postfix.as_deref();
-        postfix.is_some_and(|p| p == "ledger" || p.ends_with("+ledger"))
-    }
-
     /// The tag, as it goes between the brackets of its line.
     pub fn tag(&self) -> Option<&str> {
         self.tag.as_deref()
@@ -284,8 +278,7 @@ pub fn ensure_named_note(
 }
 
 /// The plain note, `<root>/<subdir>/<filename>`, when the postfix goes
-/// into it as a block: not with `new`, nor when the postfixed note exists. A
-/// `+ledger` note is a ledger, never folded.
+/// into it as a block: not with `new`, nor when the postfixed note exists.
 fn fold_target(
     root: &Path,
     subdir: &str,
@@ -295,7 +288,7 @@ fn fold_target(
 ) -> Option<PathBuf> {
     let dir = root.join(subdir);
     let own = dir.join(postfixed(filename, opts.postfix.as_deref()?));
-    (!new && !opts.is_ledger() && !own.exists()).then(|| dir.join(filename))
+    (!new && !own.exists()).then(|| dir.join(filename))
 }
 
 /// [`ensure_note`] for a day's or week's note, but a postfix [`fold_target`]

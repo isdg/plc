@@ -136,7 +136,7 @@ fn a_shot_of_its_own_is_a_file_beside_the_note() {
         (&["-w", "-n"], "/weekly/"),
         (&["-H", "-i", "x"], "/daily/"),
         (&["-w", "-H", "-i", "x"], "/weekly/"),
-        (&["-x", "ledger"], "/daily/"),
+        (&["-n", "-x", "ledger"], "/daily/"),
         (&["-p", "@notes/inbox"], "/inbox/"),
     ] {
         let path = shot(&home, args);
@@ -158,7 +158,6 @@ fn the_last_shot_is_where_the_last_one_went() {
     assert_eq!(last(&[]), week);
     let day = shot(&home, &["-i", "three"]);
     shot(&home, &["-p", "@notes/inbox"]);
-    shot(&home, &["-x", "ledger"]);
     assert_eq!(last(&[]), day);
     assert_eq!(last(&["-w"]), week);
 

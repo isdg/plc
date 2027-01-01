@@ -56,14 +56,14 @@ fn is_named_ledger(path: &Path) -> bool {
     name.is_some_and(|name| name.ends_with("+ledger.md"))
 }
 
-/// Whether `text` is more than a new note is seeded with: a stamp, which a
-/// transaction's line reads as too, then tags.
+/// Whether the ledger would read something in `text`: an entry, even one it
+/// can't make out, or a name declared.
 fn says_something(text: &str) -> bool {
-    let mut lines = text.lines().peekable();
-    let is_entry = |line: &str| line.trim_start().starts_with('$');
-    lines.next_if(|l| !is_entry(l) && notes::stamp(l).is_some());
-    let mut below = lines.filter(|line| !line.trim().is_empty());
-    below.any(|line| lone_link(line).is_none())
+    const DECLARES: [&str; 3] = ["account ", "category ", "commodity "];
+    text.lines().any(|line| {
+        line.trim_start().starts_with('$')
+            || DECLARES.iter().any(|word| line.starts_with(word))
+    })
 }
 
 /// Whether `line` is the tag a ledger is seeded with. `plc daily -x ledger`

@@ -334,8 +334,7 @@ fn what_a_flag_cannot_take_is_asked_again() {
         &[
             (DAILY, ALT_X),
             ("postfix: ", "a/b\r"),
-            ("a/b   --postfix must not contain a path", "\x15ledger\r"),
-            ("ledger   a +ledger postfix makes a file", "\x15a\nb\r"),
+            ("a/b   --postfix must not contain a path", "\x15a\nb\r"),
             ("a b   a postfix is one line", "\x03mail\r"),
             ("daily   mail     ", ALT_T),
             ("tag: ", "a]\r"),
@@ -424,4 +423,24 @@ fn a_prompt_has_the_keys_of_a_text() {
     );
     assert!(note.contains("call 20"), "{note}");
     assert!(note.ends_with("all calls\n"), "{note}");
+}
+
+#[test]
+fn a_note_of_a_plugins_own_is_not_wrapped() {
+    let home = Home::new("typed-own");
+    let kept = home.0.join(".plc/.plugins");
+    fs::create_dir_all(&kept).unwrap();
+    let kind = "names = own\ndir = notes/money\ncode = mo\n";
+    fs::write(kept.join("money.kind"), kind).unwrap();
+    let long = format!("a{}", " word".repeat(20));
+    for (dir, lines) in [("money", 1), ("other", 2)] {
+        let dir = home.0.join("palace/notes").join(dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.md");
+        fs::write(&path, "x\n").unwrap();
+        let typed = format!("\x15{long}\r");
+        let steps = [("a   editing", typed.as_str())];
+        let note = home.typed(&["-e", path.to_str().unwrap()], &steps);
+        assert_eq!(note.lines().count(), lines, "{note}");
+    }
 }

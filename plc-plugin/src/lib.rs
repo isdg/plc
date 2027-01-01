@@ -154,10 +154,7 @@ impl Context {
 
     /// Whether `shot` can be taken, to find out before the work it is for.
     pub fn check(&self, shot: &Shot) -> Result<(), String> {
-        let opts = shot.opts()?;
-        if !shot.new {
-            shot::check(&opts)?;
-        }
+        shot.opts()?;
         let palace = Palace::resolve()?;
         match &shot.target {
             Target::Note(name) => {

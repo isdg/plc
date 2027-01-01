@@ -106,7 +106,7 @@ fn take(
     opts: &NoteOpts,
 ) -> Result<PathBuf, String> {
     let err = |e: String| format!("shot: {e}");
-    if !(args.new || args.no_header || opts.is_ledger()) {
+    if !(args.new || args.no_header) {
         let text = args.inline.as_deref();
         return shot::leave(palace, args.weekly, text, opts).map_err(err);
     }

@@ -116,13 +116,12 @@ fn a_name_is_no_recording_and_picks_the_note_alone() {
 #[test]
 fn what_is_no_text_writes_nothing() {
     let home = Home::new("refused");
-    let cases: [(&[&str], &[u8], &str); 6] = [
+    let cases: [(&[&str], &[u8], &str); 5] = [
         (&[], b"", "voice: no text"),
         (&[], b" \n\t\n", "voice: no text"),
         (&[], b"\xff\xfe", "voice: stdin is not UTF-8 text"),
         (&["-x", " "], b"x", "voice: --postfix must not be blank"),
         (&["-x", "a/b"], b"x", "voice: --postfix must not contain a path"),
-        (&["-x", "ledger"], b"x", "voice: a +ledger postfix makes a file"),
     ];
     for (args, text, want) in cases {
         let err = fail(pipe(home.voice(args), text));
@@ -153,8 +152,8 @@ fn a_recording_is_refused_before_it_starts() {
     let run = |args: &[&str]| fail(home.voice(args).output().unwrap());
     let memo = home.write("memo.m4a", "sound");
     let memo = memo.to_str().unwrap();
-    let err = run(&["-f", memo, "-x", "ledger"]);
-    assert!(err.contains("+ledger postfix makes a file"), "{err}");
+    let err = run(&["-f", memo, "-x", "a/b"]);
+    assert!(err.contains("must not contain a path separator"), "{err}");
     let err = run(&["-f", memo]);
     assert!(err.starts_with("voice: no speech model is set"), "{err}");
     assert!(err.contains("\n    curl -L --fail "), "{err}");

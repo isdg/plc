@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use plc_core::notes;
-use plc_plugin::{doctor_api, API_ENV};
+use plc_plugin::{doctor_api, kind_api, API_ENV};
 
 use common::{fail, ok, Home};
 
@@ -164,13 +164,18 @@ fn a_note_that_only_has_the_name_is_no_ledger() {
     assert!(!out.contains("where the ledgers are"), "{out}");
     assert!(note.exists());
 
-    // An entry, a rule or a balance typed there makes it one.
+    fs::write(&note, format!("{seeded}\nask the bank\n")).unwrap();
+    ok(&mut home.ledger(&["reg"]));
+
+    // What the ledger would read there makes it one.
     for line in [
         "$ -5 EUR @cash #food",
         "$ 2026-07-19 09:00:00 +0200 -5 EUR @cash #food",
+        "$ 2026-07-19 09:00:00 +0200 @cash = 5",
         "$",
-        "@cash = 5",
-        "= #food",
+        "account cash",
+        "category food",
+        "commodity EUR",
     ] {
         fs::write(&note, format!("{seeded}\n{line}\n")).unwrap();
         let err = fail(&mut home.ledger(&["reg"]));
@@ -263,4 +268,14 @@ fn a_dir_that_cant_be_read_may_hold_a_ledger() {
         assert!(!fixed.status.success());
         assert!(!home.path(LEDGER).exists());
     }
+}
+
+#[test]
+fn plc_is_told_of_the_tree() {
+    let home = Home::with_vault("place-kind");
+    let mut asked = home.ledger(&[]);
+    asked.env(API_ENV, kind_api());
+    let want = "names = own\ndir = notes/management/ledger\ncode = lr";
+    assert_eq!(ok(&mut asked), want);
+    assert!(!home.path(LEDGER).exists());
 }

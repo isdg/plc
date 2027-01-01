@@ -28,24 +28,14 @@ fn target(weekly: bool, opts: &NoteOpts) -> Result<Target, String> {
     Ok(dated::weekly(day, today, rc::week_start()?))
 }
 
-/// Whether a shot with `opts` can be a block.
-pub fn check(opts: &NoteOpts) -> Result<(), String> {
-    if opts.is_ledger() {
-        return Err("a +ledger postfix makes a file, not a block".into());
-    }
-    Ok(())
-}
-
 /// Leave a shot as a block in its `target`, seeded first if need be,
-/// record it and return the note's path. A `+ledger` postfix is refused:
-/// it names a file of its own.
+/// record it and return the note's path.
 pub fn leave(
     palace: &Palace,
     weekly: bool,
     text: Option<&str>,
     opts: &NoteOpts,
 ) -> Result<PathBuf, String> {
-    check(opts)?;
     let target = target(weekly, opts)?;
     let dir = palace.root().join(&target.subdir);
     let path = dir.join(&target.filename);
@@ -78,7 +68,6 @@ pub fn leave_named(
     text: Option<&str>,
     opts: &NoteOpts,
 ) -> Result<PathBuf, String> {
-    check(opts)?;
     let path = named(palace, kind, name)?;
     note::leave_named_block(&path, name, kind.tag, text, opts)
         .and_then(|()| match *kind == NOTE {
@@ -90,7 +79,7 @@ pub fn leave_named(
 }
 
 /// Leave a shot as a [`file`] beside its `target` note, and return its
-/// path. It is recorded too, but for a `+ledger` one, which is no shot.
+/// path. It is recorded too.
 pub fn leave_file(
     palace: &Palace,
     weekly: bool,
@@ -100,12 +89,7 @@ pub fn leave_file(
 ) -> Result<PathBuf, String> {
     let dir = palace.root().join(target(weekly, opts)?.subdir);
     file(&dir, text, header, opts)
-        .and_then(|path| {
-            if !opts.is_ledger() {
-                record(palace, weekly, &path)?;
-            }
-            Ok(path)
-        })
+        .and_then(|path| record(palace, weekly, &path).map(|()| path))
         .map_err(|e| e.to_string())
 }
 
@@ -139,11 +123,8 @@ pub fn file(
 }
 
 /// The day, time and postfix in `stem` when it names a shot file,
-/// `YYYY-MM-DDTHH.MM[+postfix]`, but a `+ledger` one, which is no shot.
+/// `YYYY-MM-DDTHH.MM[+postfix]`.
 pub fn file_name(stem: &str) -> Option<(NaiveDate, NaiveTime, Option<&str>)> {
-    if stem.ends_with("+ledger") {
-        return None;
-    }
     let (head, postfix) = match stem.split_once('+') {
         Some((_, "")) => return None,
         Some((head, postfix)) => (head, Some(postfix)),

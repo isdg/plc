@@ -156,13 +156,11 @@ fn new_needs_a_postfix_and_no_fold() {
 }
 
 #[test]
-fn a_ledger_is_never_folded() {
+fn a_ledger_postfix_is_like_any_other() {
     let home = with_daily("postfix-ledger");
-    for postfix in ["ledger", "a ledger"] {
-        let got = daily(&home, &["-x", postfix]);
-        assert!(got.ends_with("ledger.md"), "{got}");
-    }
-    assert_eq!(added(&home), "");
+    daily(&home, &["-x", "ledger"]);
+    assert!(added(&home).contains("ledger 20"), "{}", added(&home));
+    assert_eq!(files(&home), ["2026-11-10.md"]);
 }
 
 #[test]
