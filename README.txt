@@ -66,11 +66,13 @@ The method's own documents live in docs/, kept as they were written:
 SETUP
 -------------------------------------------------------------------------------
 
-Build and install the binary, point it at a vault, and scaffold it:
+Build and install the binary, point it at a vault, say who signs your notes,
+and scaffold it:
 
     > cargo install --path plc   # → ~/.cargo/bin/plc
     > mkdir -p ~/.plc
     > echo 'vault = ~/vault' > ~/.plc/.plcrc
+    > echo 'sign = ada' >> ~/.plc/.plcrc
     > plc init
     init: ~/vault — 10 created, 0 already present (10 dirs)
 
@@ -97,6 +99,8 @@ Editors and scripts that need the absolute path can ask plc for it:
 reports) any key but these:
 
     vault = ~/vault           # the vault, unless $PALACE_DIR is set
+    sign = ada                # who signs the stamp of a note, in one word:
+                              # without it plc opens notes but makes none
     notes = notes/inbox       # where plc note puts notes: under the vault
                               # when relative (default: notes/triage)
     week_start = saturday     # the day weekly and todo notes start a week
@@ -129,7 +133,7 @@ todo, murmur, isg) take:
                          the extension (2026-07-14T20.28.md → …+TEXT.md);
                          each run of spaces inside TEXT becomes one + too
                          (-x "a  b" → …+a+b.md), and to the stamp's
-                         prefix (isg+TEXT 2026-07-14 20:28:00 +0200)
+                         prefix (ada+TEXT 2026-07-14 20:28:00 +0200)
     -t, --tag TAG        seed an extra @TAG line into the new
                          note's body, under its stamp (so not with
                          shot -H)
@@ -181,14 +185,15 @@ alone):
 Every note plc creates (when the file is absent or empty) is seeded with a
 header: a stamp line and a @tag link, e.g.
 
-    isg 2026-07-19 15:22:06 +0200
+    ada 2026-07-19 15:22:06 +0200
 
     @daily
 
-The stamp prefix is the author handle isg (except isg notes, which lead with
-their own index), joined by a --postfix as the filename is: isg+review,
-isg0+review. plc only creates/append; it never rewrites your body, so you
-can edit freely by hand.
+The stamp prefix is sign in .plcrc (except in numbered notes, which lead with
+their own name), joined by a --postfix as the filename is: ada+review,
+isg0+review. Change sign, and plc recent shows the shots signed before with
+the old one in their name. plc only creates/append; it never rewrites your
+body, so you can edit freely by hand.
 
 -------------------------------------------------------------------------------
 PLC INIT
@@ -299,7 +304,7 @@ Usage: plc shot [-w] [-n] [-i TEXT] [-H] | -p PATH [-i TEXT] [-H]
 Take a timestamped snapshot: a block in today's daily note, or in this
 week's with -w. The note's path is printed:
 
-    isg 2026-07-14 20:28:00 +0200    # TEXT <now> with -x TEXT
+    ada 2026-07-14 20:28:00 +0200    # TEXT <now> with -x TEXT
 
     @TAG                             # with -t only
     the text                         # with -i only
@@ -716,8 +721,8 @@ daily, weekly and shot are in plc itself, and on until you disable them. One
 that is off has no command, and with daily or weekly go its type in plc
 recent, its key in plc config and its dir in plc init. Its notes stay, as any
 others. What would write to them stops instead: with daily off, plc shot, plc
-bar and plc voice go to the weekly note with -w, or to one by name. plc ledger
-has notes of its own, and does without.
+bar and plc voice go to the weekly note with -w, and the last two to one by
+name too. plc ledger has notes of its own, and does without.
 
   - An enabled plugin is a link in ~/.plc/.plugins to the path it was found
     at, so installing it again there needs no second enable.
@@ -732,7 +737,7 @@ PLC BAR
 -------------------------------------------------------------------------------
 
 Usage: plc bar [-w | -n [NAME]] [-x TEXT] [-t TAG]
-       plc bar -m [NAME] | -e [NAME|PATH]
+       plc bar -k KIND [NAME] | -e [NAME|PATH]
 
 A plugin, in this repo: it takes a shot typed in place in the terminal, with
 no editor, and prints the path of its note:
@@ -746,15 +751,17 @@ no editor, and prints the path of its note:
     -w, --weekly        go to this week's note rather than today's
     -n, --note [NAME]   go to the note NAME, asked for when not given, found
                         or made as plc note does
-    -m, --murmur [NAME] go to the murmur note NAME, asked for when not given;
-                        change its text when plc murmur finds one
+    -k, --kind KIND     go to the note NAME of this kind, one you name
+                        yourself as with plc murmur, asked for when not
+                        given; change its text when plc KIND finds one
+    -m, --murmur [NAME] the same as -k murmur
     -e, --edit [NAME|PATH]
                         change the text of the note NAME, asked for when not
                         given, or of the one at PATH; it makes none
-    -x, --postfix TEXT  sign it TEXT rather than isg, as plc shot does
+    -x, --postfix TEXT  sign it TEXT, as plc shot does
     -t, --tag TAG       put a @TAG line above the text
 
-The NAME of -n or -m can come after the other flags: plc bar -n -x call idea.
+The NAME of -n can come after the other flags: plc bar -n -x call idea.
 
 To set it up:
 
@@ -879,7 +886,7 @@ is piped, from a transcriber say.
     NAME                go to the note NAME, found or made as plc note does
     -w, --weekly        go to this week's note rather than today's
     -n, --new           make a file of its own beside the note, as plc shot
-                        -n does: YYYY-MM-DDTHH.MM+voice.md, stamped isg+voice
+                        -n does: YYYY-MM-DDTHH.MM+voice.md, stamped ada+voice
     -f, --file FILE     transcribe a recording, which stays as it is
     -i, --inbox         transcribe every recording in voice.inbox
     -x, --postfix TEXT  add +TEXT to the signature
