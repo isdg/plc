@@ -5,3 +5,4 @@ Turn a plugin off: plc NAME is no command any more. Its binary or file
 stays, and so do the notes of a kind.
 
     > plc plugin disable voice
+    > plc plugin disable daily  # in plc itself; enable daily turns it on

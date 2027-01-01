@@ -2,7 +2,8 @@ PLC PLUGIN
 ==========
 
 List the plugins. One is a program named plc-NAME, or the file of a kind of
-note, NAME.kind; each adds a command, plc NAME.
+note, NAME.kind; each adds a command, plc NAME. daily, weekly and shot are in
+plc itself, and on until you disable them.
 
     > plc plugin                    # those enabled, and those on PATH
     > plc plugin enable voice       # plc voice now runs plc-voice

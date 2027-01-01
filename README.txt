@@ -27,7 +27,9 @@ are shared across every note type — including ledgers.
     plc config     show the vault, notes dir, category or note kind paths
     plc plugin     turn plugins on and off: commands and kinds of note
 
-plc -h lists them on one screen, and plc COMMAND -h explains each.
+plc -h lists them on one screen, and plc COMMAND -h explains each. daily,
+weekly and shot are plugins that come in plc: on, until you turn one off (see
+PLC PLUGIN).
 
 These are plugins in this repo, each installed and enabled by itself (see
 PLC PLUGIN):
@@ -704,8 +706,18 @@ adds a command by itself:
     > plc plugin enable voice --as v      # plc v runs it too
     > plc plugin disable voice            # its binary stays
     > plc plugin
-      voice  enabled    ~/.cargo/bin/plc-voice
-      mail   available  ~/.cargo/bin/plc-mail
+      daily   enabled    built in
+      weekly  enabled    built in
+      shot    available  built in
+      voice   enabled    ~/.cargo/bin/plc-voice
+      mail    available  ~/.cargo/bin/plc-mail
+
+daily, weekly and shot are in plc itself, and on until you disable them. One
+that is off has no command, and with daily or weekly go its type in plc
+recent, its key in plc config and its dir in plc init. Its notes stay, as any
+others. What would write to them stops instead: with daily off, plc shot, plc
+bar and plc voice go to the weekly note with -w, or to one by name. plc ledger
+has notes of its own, and does without.
 
   - An enabled plugin is a link in ~/.plc/.plugins to the path it was found
     at, so installing it again there needs no second enable.
