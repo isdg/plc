@@ -98,3 +98,22 @@ fn with_no_state_dir_the_settings_stay_in_the_vault() {
     let mut cmd = home.ledger(&["account"]);
     assert!(ok(cmd.env("PALACE_DIR", &vault)).contains("cash"));
 }
+
+#[test]
+fn doctor_keeps_settings_linked_into_the_vault() {
+    use std::os::unix::fs::symlink;
+    for (tag, to, at) in [
+        ("config-link", "palace/.plc/config", ".plc/palace/config"),
+        ("config-dir-link", "palace/.plc", ".plc/palace"),
+    ] {
+        let home = Home::with_vault(tag);
+        home.write(OLD, TEXT);
+        let at = home.path(at);
+        fs::create_dir_all(at.parent().unwrap()).unwrap();
+        symlink(home.path(to), at).unwrap();
+        let out = doctor(&home, &["--fix"]);
+        assert!(!out.contains(HEAD), "{out}");
+        assert_eq!(read(&home, OLD), TEXT);
+        assert_eq!(read(&home, NEW), TEXT);
+    }
+}
