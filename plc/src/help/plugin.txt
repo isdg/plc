@@ -14,3 +14,12 @@ COMMANDS
 
     enable NAME|PATH  Turn one on.
     disable NAME      Turn one off.
+
+FLAGS
+
+    -f, --format      How they are listed:
+                        list        a row each (default)
+                        tsv         name, state, what it is (program, or how
+                                    its notes are named: given, week, index,
+                                    one, own or dated), their type in plc
+                                    recent and where they are, for scripts

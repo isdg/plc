@@ -665,6 +665,12 @@ adds a command by itself:
       voice   enabled    ~/.cargo/bin/plc-voice
       mail    available  ~/.cargo/bin/plc-mail
 
+For a script or an editor that wants a command of its own for each kind of
+note, plc plugin -f tsv has a row of five columns for each plugin: its name and
+state, what it is, the type of its notes in plc recent and where they are. What
+it is says what the command takes: given, week, index, one, own or dated, as
+names in ADDING A KIND OF NOTE, or program.
+
 daily, weekly and shot are in plc itself, and on until you disable them. One
 that is off has no command, and with daily or weekly go its type in plc
 recent, its key in plc config and its dir in plc init. Its notes stay, as any

@@ -515,3 +515,35 @@ fn two_builds_of_a_plugin_are_not_asked_in_turn() {
     }
     assert_eq!(asked(), once);
 }
+
+#[test]
+fn a_script_can_tell_what_each_plugin_is() {
+    let home = with_money("plugin-tsv");
+    home.kinds();
+    home.write(".plc/.plugins/bad.kind", "names = week\n");
+    let tsv = || {
+        let out = ok(&mut plc(&home, &["plugin", "-f", "tsv"]));
+        let root = display(&home.path(""));
+        out.replace(&root, "").replace('\t', " ")
+    };
+    let notes = "palace/notes";
+    let want = [
+        format!("daily enabled dated dl {notes}/management/daily"),
+        format!("weekly enabled dated wk {notes}/management/weekly"),
+        "shot enabled command  ".to_string(),
+        "bad broken kind  ".to_string(),
+        format!("isg enabled index ig {notes}/me/writing/isg"),
+        "money enabled program  bin/plc-money".to_string(),
+        format!("murmur enabled given mm {notes}/me/writing/murmur"),
+        format!("todo enabled week td {notes}/management/todo"),
+        "top enabled one pt palace/TOP.md".to_string(),
+    ];
+    assert_eq!(tsv().lines().collect::<Vec<_>>(), want);
+    ok(&mut plc(&home, &["plugin", "disable", "weekly"]));
+    assert!(tsv().contains("weekly available dated wk"));
+    // With no vault the rest is still known.
+    home.write(".plc/.plcrc", "sign = isg\n");
+    assert!(tsv().contains("\nisg enabled index ig \n"), "{}", tsv());
+    let both = ["plugin", "-f", "tsv", "enable", "money"];
+    assert_eq!(plc(&home, &both).output().unwrap().status.code(), Some(2));
+}

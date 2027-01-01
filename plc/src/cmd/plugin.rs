@@ -24,10 +24,10 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use clap::{Args, Subcommand};
-use plc_core::kind::{self, Kind, KindFile};
+use clap::{Args, Subcommand, ValueEnum};
+use plc_core::kind::{self, Kind, KindFile, Naming};
 use plc_core::plugins::{self, is_name};
-use plc_core::rc;
+use plc_core::{rc, vault};
 use plc_plugin::{doctor_api, kind_api, API, API_ENV, PREFIX};
 
 /// Names of `plc-*` binaries that are no plugins.
@@ -40,9 +40,26 @@ const PATIENCE: Duration = Duration::from_secs(5);
 const LONGEST: u64 = 64 * 1024;
 
 #[derive(Args)]
+#[command(args_conflicts_with_subcommands = true)]
 pub struct PluginArgs {
+    /// How to list them: a `list`, or `tsv` with what each is, its type in
+    /// plc recent and where its notes are.
+    #[arg(
+        short = 'f',
+        long,
+        value_enum,
+        value_name = "FORMAT",
+        default_value_t = Format::List
+    )]
+    format: Format,
     #[command(subcommand)]
     cmd: Option<Cmd>,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Format {
+    List,
+    Tsv,
 }
 
 #[derive(Subcommand)]
@@ -91,7 +108,10 @@ impl Plugin {
 
 pub fn run(args: PluginArgs) -> Result<String, String> {
     match args.cmd {
-        None => list(),
+        None => Ok(match args.format {
+            Format::List => list(),
+            Format::Tsv => tsv(),
+        }),
         Some(Cmd::Enable { plugin, name }) => enable(&plugin, name),
         Some(Cmd::Disable { name }) => disable(&name),
     }
@@ -315,42 +335,110 @@ fn find(name: &str) -> Option<Plugin> {
     Some(Plugin { name: name.to_string(), path })
 }
 
-fn list() -> Result<String, String> {
-    let built_in = plugins::BUILT_IN.iter().map(|name| {
-        let state = if plugins::is_off(name) { "available" } else { "enabled" };
-        (name.to_string(), state, "built in".to_string())
-    });
-    let mut rows: Vec<(String, &str, String)> = Vec::new();
-    for plugin in enabled() {
-        let path = rc::tilde(&plugin.path);
-        rows.push(match plugin.problem() {
-            None => (plugin.name, "enabled", path),
-            Some(what) => (plugin.name, "broken", format!("{path} ({what})")),
+/// A plugin, as it is listed.
+struct Row {
+    name: String,
+    state: &'static str,
+    /// What `plc NAME` is: how the notes of its kind are named, a `program`,
+    /// or a `command` of plc for no kind.
+    what: &'static str,
+    /// The type of its notes in `plc recent`, if it has any.
+    code: &'static str,
+    /// Where its notes are, or the program is, in full.
+    place: String,
+    /// What is said of it to people.
+    shown: String,
+}
+
+impl Row {
+    fn program(name: String, path: &Path, problem: Option<&str>) -> Row {
+        let shown = rc::tilde(path);
+        Row {
+            name,
+            state: if problem.is_some() { "broken" } else { "enabled" },
+            what: "program",
+            code: "",
+            place: path.display().to_string(),
+            shown: match problem {
+                Some(what) => format!("{shown} ({what})"),
+                None => shown,
+            },
+        }
+    }
+
+    /// One whose command is for the notes of `kind`. With no vault to find
+    /// them in, it has no place.
+    fn of_kind(name: &str, kind: Option<&Kind>, shown: String) -> Row {
+        let place = kind.and_then(|kind| {
+            let root = vault::palace_dir().ok()?;
+            Some(match kind.naming {
+                Naming::One(file) => root.join(file),
+                _ => kind.dir(|| Ok(root)).ok()?,
+            })
         });
+        Row {
+            name: name.to_string(),
+            state: "enabled",
+            what: kind.map_or("command", |kind| kind.naming.name()),
+            code: kind.map_or("", |kind| kind.code),
+            place: place.map(|p| p.display().to_string()).unwrap_or_default(),
+            shown,
+        }
     }
-    let files = kind::enabled().iter().filter(|file| !file.is_kept);
-    for KindFile { name, path, kind, clash, .. } in files {
-        let state = if kind.is_ok() { "enabled" } else { "broken" };
-        let path = rc::tilde(path);
-        let shown = match kind.as_ref().err().or(clash.as_ref()) {
-            Some(why) => format!("{path} ({why})"),
-            None => path,
-        };
-        rows.push((name.clone(), state, shown));
-    }
-    rows.sort();
-    for (name, path) in available() {
-        rows.push((name, "available", rc::tilde(&path)));
-    }
-    let rows: Vec<_> = built_in.chain(rows).collect();
-    let width = rows.iter().map(|(name, ..)| name.len()).max().unwrap_or(0);
-    let lines: Vec<String> = rows
-        .iter()
-        .map(|(name, state, path)| {
-            format!("  {name:<width$}  {state:<9}  {path}")
+}
+
+fn rows() -> Vec<Row> {
+    let mut rows: Vec<Row> = enabled()
+        .into_iter()
+        .map(|plugin| {
+            let problem = plugin.problem();
+            Row::program(plugin.name, &plugin.path, problem)
         })
         .collect();
-    Ok(lines.join("\n"))
+    let files = kind::enabled().iter().filter(|file| !file.is_kept);
+    for KindFile { name, path, kind, clash, .. } in files {
+        let file = rc::tilde(path);
+        let shown = match kind.as_ref().err().or(clash.as_ref()) {
+            Some(why) => format!("{file} ({why})"),
+            None => file,
+        };
+        let row = Row::of_kind(name, kind.as_ref().ok(), shown);
+        rows.push(match kind {
+            Ok(_) => row,
+            Err(_) => Row { state: "broken", what: "kind", ..row },
+        });
+    }
+    rows.sort_by(|a, b| (&a.name, a.state).cmp(&(&b.name, b.state)));
+    rows.extend(available().into_iter().map(|(name, path)| Row {
+        state: "available",
+        ..Row::program(name, &path, None)
+    }));
+    let built_in = plugins::BUILT_IN.iter().map(|name| {
+        let kind = kind::BUILT_IN.iter().find(|kind| kind.name == *name);
+        let state =
+            if plugins::is_off(name) { "available" } else { "enabled" };
+        Row { state, ..Row::of_kind(name, kind, "built in".to_string()) }
+    });
+    built_in.chain(rows).collect()
+}
+
+fn list() -> String {
+    let rows = rows();
+    let width = rows.iter().map(|row| row.name.len()).max().unwrap_or(0);
+    let lines = rows.iter().map(|Row { name, state, shown, .. }| {
+        format!("  {name:<width$}  {state:<9}  {shown}")
+    });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+/// `name<TAB>state<TAB>what<TAB>type<TAB>place` for each plugin, a tab in a
+/// path a space.
+fn tsv() -> String {
+    let lines = rows().into_iter().map(|row| {
+        let place = row.place.replace('\t', " ");
+        [&row.name, row.state, row.what, row.code, &place].join("\t")
+    });
+    lines.collect::<Vec<_>>().join("\n")
 }
 
 /// The plugins on PATH that are not enabled, by name.

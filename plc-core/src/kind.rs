@@ -54,6 +54,20 @@ pub enum Naming {
     Own,
 }
 
+impl Naming {
+    /// What a kind file calls it; `dated` is for those in plc alone.
+    pub fn name(self) -> &'static str {
+        match self {
+            Naming::Given => "given",
+            Naming::Week => "week",
+            Naming::Index => "index",
+            Naming::Dated => "dated",
+            Naming::One(_) => "one",
+            Naming::Own => "own",
+        }
+    }
+}
+
 pub const NOTE: Kind = Kind {
     name: "note",
     aliases: &["add", "no"],
@@ -432,6 +446,16 @@ mod tests {
         let own = Kind { naming: Naming::Own, ..recipe };
         let text = format!("{RECIPE}names = own\n");
         assert_eq!(declared("recipe", &text, BUILT_IN), Ok(own));
+    }
+
+    #[test]
+    fn a_naming_is_called_what_a_file_calls_it() {
+        for name in ["given", "week", "index", "one", "own"] {
+            let place = if name == "one" { "file = a.md" } else { "dir = a" };
+            let text = format!("names = {name}\n{place}\ncode = re\n");
+            let kind = declared("recipe", &text, &[]).unwrap();
+            assert_eq!(kind.naming.name(), name);
+        }
     }
 
     #[test]
