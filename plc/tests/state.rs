@@ -75,3 +75,13 @@ fn with_no_state_dir_the_pointers_stay_in_the_vault() {
     assert!(vault.join(".plc/last-todo").is_file());
     assert!(vault.join(".plc/last-shot").is_file());
 }
+
+#[test]
+fn pointers_stay_when_the_state_dir_is_the_vaults() {
+    let home = with_vault("state-pointers-linked");
+    let weekly = home.write("palace/.plc/last-weekly-shot", "a.md\n");
+    let state = home.path(".plc/palace");
+    std::os::unix::fs::symlink(home.path("palace/.plc"), state).unwrap();
+    ok(&mut home.plc(&["shot"]));
+    assert_eq!(fs::read_to_string(weekly).unwrap(), "a.md\n");
+}

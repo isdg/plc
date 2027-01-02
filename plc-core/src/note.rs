@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf, MAIN_SEPARATOR};
 
 use chrono::{DateTime, Local};
 use crate::at::link;
+use crate::rename::is_same_file;
 use crate::vault::Palace;
 use crate::{fold_name, kind, normalize_target, notes, rc, unspaced};
 
@@ -622,7 +623,8 @@ pub fn pointer(palace: &Palace, name: &str) -> std::io::Result<PathBuf> {
         let name = entry.file_name();
         let is_pointer = name.as_encoded_bytes().starts_with(b"last-");
         let (from, to) = (entry.path(), dir.join(&name));
-        if !is_pointer || !from.is_file() {
+        let is_linked = is_same_file(&from, &to);
+        if !is_pointer || is_linked || !from.is_file() {
             continue;
         }
         if !to.exists() {
