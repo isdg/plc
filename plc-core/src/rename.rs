@@ -209,8 +209,9 @@ fn is_taken(to: &Path, from: &Path) -> bool {
     fs::symlink_metadata(to).is_ok() && !is_same_file(to, from)
 }
 
-/// Whether both are one file, as two cases of its name are on macOS.
-fn is_same_file(a: &Path, b: &Path) -> bool {
+/// Whether both are one file: by a link, say, or as two cases of its name
+/// are on macOS.
+pub fn is_same_file(a: &Path, b: &Path) -> bool {
     let id = |path: &Path| fs::metadata(path).map(|m| (m.dev(), m.ino()));
     matches!((id(a), id(b)), (Ok(a), Ok(b)) if a == b)
 }

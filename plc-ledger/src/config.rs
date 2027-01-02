@@ -7,6 +7,7 @@ use std::io;
 use std::path::Path;
 
 use plc_core::rc::tilde;
+use plc_core::rename::is_same_file;
 use plc_core::settings::Settings;
 
 /// What `plc doctor` has to say of where the settings are, if anything. With
@@ -16,7 +17,8 @@ pub fn doctor(root: &Path, fix: bool) -> Result<String, String> {
     let Ok(new) = Settings::in_state(root) else {
         return Ok(String::new());
     };
-    if !old.is_file() || is_same(&old, &new) {
+    // One file by two paths is no copy to delete: someone linked them.
+    if !old.is_file() || is_same_file(&old, &new) {
         return Ok(String::new());
     }
     let (from, to) = (tilde(&old), tilde(&new));
@@ -48,15 +50,6 @@ pub fn doctor(root: &Path, fix: bool) -> Result<String, String> {
         ),
     };
     Ok(format!("\n  Doctor — where the ledger settings are\n\n{lines}\n"))
-}
-
-/// Whether a symlink makes both one file: no copy, to be deleted, but the
-/// settings themselves, which someone chose to keep in the vault.
-fn is_same(old: &Path, new: &Path) -> bool {
-    match (old.canonicalize(), new.canonicalize()) {
-        (Ok(old), Ok(new)) => old == new,
-        _ => false,
-    }
 }
 
 /// Move `old` to `new`, maybe on another filesystem. A copy cut short is never

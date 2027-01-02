@@ -117,3 +117,28 @@ fn doctor_keeps_settings_linked_into_the_vault() {
         assert_eq!(read(&home, NEW), TEXT);
     }
 }
+
+#[test]
+fn doctor_keeps_settings_that_are_one_file_by_two_paths() {
+    let home = Home::with_vault("config-hard-link");
+    let old = home.write(OLD, TEXT);
+    fs::create_dir_all(home.path(".plc/palace")).unwrap();
+    fs::hard_link(&old, home.path(NEW)).unwrap();
+    assert!(!doctor(&home, &["--fix"]).contains(HEAD));
+    assert_eq!(read(&home, OLD), TEXT);
+    assert_eq!(read(&home, NEW), TEXT);
+}
+
+/// macOS has each file of the data volume at a second path, which no
+/// canonical path tells from the first.
+#[cfg(target_os = "macos")]
+#[test]
+fn doctor_keeps_settings_linked_through_the_data_volume() {
+    let home = Home::with_vault("config-volume");
+    let old = home.write(OLD, TEXT).canonicalize().unwrap();
+    let dir = old.parent().unwrap().strip_prefix("/").unwrap();
+    let twin = std::path::Path::new("/System/Volumes/Data").join(dir);
+    std::os::unix::fs::symlink(twin, home.path(".plc/palace")).unwrap();
+    assert!(!doctor(&home, &["--fix"]).contains(HEAD));
+    assert_eq!(read(&home, OLD), TEXT);
+}
