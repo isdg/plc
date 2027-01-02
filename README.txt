@@ -90,7 +90,7 @@ Editors and scripts that need the absolute path can ask plc for it:
     ~/.plc/
       .plcrc                  # your defaults; plc only reads it
       <vault>/                # this machine's state for a vault, named
-                              # after its root: config, plc ledger's
+                              # after its root: ledger.conf, plc ledger's
                               # settings; last-transactions; and
                               # last-shot, last-weekly-shot and last-KIND,
                               # the note each used last
@@ -135,12 +135,12 @@ From a plc before 0.2.0:
      them, and plc ledger waits for that. Do it before a plc daily --fold.
 
 -------------------------------------------------------------------------------
-UPGRADING TO 0.2.14
+UPGRADING TO 0.2.18
 -------------------------------------------------------------------------------
 
 The settings of plc ledger are no longer tracked with the vault: they are
-in ~/.plc/<vault>/config. Those in <vault>/.plc/config are used until you
-move them:
+in ~/.plc/<vault>/ledger.conf. Those in <vault>/.plc/config, or in
+~/.plc/<vault>/config, where 0.2.14 put them, are used until you move them:
 
     > plc doctor --fix
 
@@ -671,7 +671,7 @@ arithmetic in the amount. You can declare a vocabulary of accounts
 (--physical) and categories (--ephemeral) with plc ledger account -a NAME
 that add validates against — and rename one across every ledger with
 plc ledger account -r OLD NEW (ids preserved) — and reverse a mistake with
-plc ledger undo. Settings live in ~/.plc/<vault>/config.
+plc ledger undo. Settings live in ~/.plc/<vault>/ledger.conf.
 
 Every added transaction carries a stable ^-prefixed short hash (git-commit
 style); plc ledger edit <id> targets one by that hash (a unique prefix, like
@@ -715,7 +715,7 @@ to become one _ (not +, which joins a --postfix); a link's path, |alias,
 is taken.
 
 Last come the checks of each enabled plugin. plc ledger first looks for
-settings still in the vault, which --fix moves to ~/.plc/<vault>/config,
+settings in an old place, which --fix moves to ~/.plc/<vault>/ledger.conf,
 unless others are there. It then audits them — accounts/categories used but
 not declared (or vice versa), a name declared as both @ and #, a missing
 default currency, transactions missing a stable ^id — printing a fix command

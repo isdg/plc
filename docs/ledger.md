@@ -507,7 +507,7 @@ ledgers and reports what's off, with a repair command for each finding:
           #transport  (plc ledger account -a transport --ephemeral)
       ! 1 categories declared but never used (typo/stale?):
           #rent  (plc ledger account -d rent --ephemeral)
-      ! no default currency in ~/.plc/palace/config — ledgers use EUR
+      ! no default currency in ~/.plc/palace/ledger.conf — ledgers use EUR
       · accounts: guard off (12 used, none declared) — `plc ledger account --import --physical`
 
 It also backfills any transaction still missing a stable `^id` (§3.1) — an entry
@@ -580,14 +580,14 @@ re-parsing the file, so they still work after a `fmt` reflow or a hand-edit.
 
 ---
 
-# 9 Settings (`~/.plc/<vault>/config`)
+# 9 Settings (`~/.plc/<vault>/ledger.conf`)
 
-Per-vault settings live in a plain-text file at `~/.plc/<vault>/config`, where
-`<vault>` is the name of the vault's directory. They are this machine's, and
-not tracked with the vault. Before 0.2.14 they were in
-`<PALACE_DIR>/.plc/config`: that one is used until `plc doctor --fix` moves it,
-and no longer once there is one in `~/.plc`. The file is
-hand-editable or managed by `plc ledger account`:
+Per-vault settings live in a plain-text file at `~/.plc/<vault>/ledger.conf`,
+where `<vault>` is the name of the vault's directory. They are this machine's,
+and not tracked with the vault. Older plc had them in
+`<PALACE_DIR>/.plc/config`, then in `~/.plc/<vault>/config`: those are used
+until `plc doctor --fix` moves them, and no longer once there is a
+`ledger.conf`. The file is hand-editable or managed by `plc ledger account`:
 
     # plc settings
     currency = EUR

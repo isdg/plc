@@ -380,7 +380,7 @@ fn the_config_is_read_from_the_state_dir_of_the_name_given() {
     let home = Vault(vault.0.with_extension("home"));
     fs::create_dir_all(home.0.join(".plc/palace")).unwrap();
     std::os::unix::fs::symlink(&vault.0, home.0.join("palace")).unwrap();
-    let config = home.0.join(".plc/palace/config");
+    let config = home.0.join(".plc/palace/ledger.conf");
     fs::write(&config, "\n\n[accounts]\nrevolut\n").unwrap();
     let mut cmd = Lsp::command(&home.0);
     cmd.env("PALACE_DIR", home.0.join("palace"));
@@ -389,7 +389,7 @@ fn the_config_is_read_from_the_state_dir_of_the_name_given() {
     let gd = |lsp: &mut Lsp, needle| {
         targets(&lsp.at("textDocument/definition", &a, inside(A, needle)))
     };
-    let uri = home.uri(".plc/palace/config");
+    let uri = home.uri(".plc/palace/ledger.conf");
     assert_eq!(gd(&mut lsp, "[[revolut"), [(uri.clone(), 3)]);
 
     fs::write(&config, "[accounts]\nnope\n").unwrap();

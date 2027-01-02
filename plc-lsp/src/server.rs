@@ -280,7 +280,7 @@ impl Backend {
         let outside = home.and_then(|dir| {
             Some(GlobPattern::Relative(RelativePattern {
                 base_uri: OneOf::Right(Url::from_directory_path(dir).ok()?),
-                pattern: "*/config".into(),
+                pattern: "*/{ledger.conf,config}".into(),
             }))
         });
         let watchers = inside

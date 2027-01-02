@@ -1,5 +1,5 @@
 //! Per-vault `plc` settings, this machine's own: plain text at
-//! `<plc home>/<vault name>/config` (see [`Settings::path`]).
+//! `<plc home>/<vault name>/ledger.conf` (see [`Settings::path`]).
 //!
 //! The format is deliberately minimal and hand-editable: `key = value` lines at
 //! the top, then `[categories]` / `[accounts]` sections with one normalized name
@@ -26,7 +26,10 @@ use std::path::{Path, PathBuf};
 
 use crate::{ascii_lower, vault};
 
-const CONFIG: &str = "config";
+const CONFIG: &str = "ledger.conf";
+
+/// Its name before 0.2.18, in the vault and then in the state dir.
+const OLD_CONFIG: &str = "config";
 
 /// Normalize a ledger name — an account (`@`), category (`#`), or tag (`~`):
 /// drop any `|alias`/`#heading`/`^block` suffix, then ASCII-lowercase, trim
@@ -117,14 +120,15 @@ pub fn declarations(text: &str) -> Vec<Declaration> {
 }
 
 impl Settings {
-    /// The config in use for a vault root: the one in its state dir, or the
-    /// one in the vault while that is the only one (`plc doctor --fix` moves
-    /// it) or the vault can have no state dir.
+    /// The config in use for a vault root: the one in its state dir, or an
+    /// [outdated](Settings::outdated) one until `plc doctor --fix` moves it.
+    /// A vault that can have no state dir keeps its own.
     pub fn path(root: &Path) -> PathBuf {
-        let old = Self::in_vault(root);
+        let old = || Self::outdated(root).into_iter().find(|p| p.is_file());
         match Self::in_state(root) {
-            Ok(path) if path.exists() || !old.is_file() => path,
-            _ => old,
+            Ok(path) if path.exists() => path,
+            Ok(path) => old().unwrap_or(path),
+            Err(_) => Self::in_vault(root),
         }
     }
 
@@ -133,9 +137,15 @@ impl Settings {
         Ok(vault::state_dir(root)?.join(CONFIG))
     }
 
-    /// Where plc before 0.2.14 kept it, tracked with the vault.
-    pub fn in_vault(root: &Path) -> PathBuf {
-        root.join(".plc").join(CONFIG)
+    /// Where older plc kept it, the latest place first.
+    pub fn outdated(root: &Path) -> Vec<PathBuf> {
+        let state = vault::state_dir(root).ok();
+        let state = state.map(|dir| dir.join(OLD_CONFIG));
+        state.into_iter().chain([Self::in_vault(root)]).collect()
+    }
+
+    fn in_vault(root: &Path) -> PathBuf {
+        root.join(".plc").join(OLD_CONFIG)
     }
 
     /// Load the config at [`Settings::path`], or defaults when it is

@@ -98,8 +98,8 @@ impl Vault {
     /// come to be.
     pub fn is_config(&self, path: &Path) -> bool {
         let new = Settings::in_state(&self.given).ok();
-        let old = Settings::in_vault(&self.given);
-        new.into_iter().chain([old]).any(|config| real(&config) == path)
+        let old = Settings::outdated(&self.given);
+        new.into_iter().chain(old).any(|config| real(&config) == path)
     }
 
     /// Whether `path` is a note this vault indexes: a `.md` file under the

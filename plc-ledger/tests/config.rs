@@ -9,7 +9,8 @@ use common::{ok, Home};
 use plc_plugin::{doctor_api, API_ENV};
 
 const OLD: &str = "palace/.plc/config";
-const NEW: &str = ".plc/palace/config";
+const MID: &str = ".plc/palace/config";
+const NEW: &str = ".plc/palace/ledger.conf";
 const TEXT: &str = "# mine\ncurrency = CHF\n\n[accounts]\ncash\n";
 const HEAD: &str = "where the ledger settings are";
 
@@ -49,7 +50,7 @@ fn doctor_moves_the_settings_as_they_are() {
     let home = Home::with_vault("config-move");
     home.write(OLD, TEXT);
     let out = doctor(&home, &[]);
-    assert!(out.contains("! in the vault: ~/palace/.plc/config"), "{out}");
+    assert!(out.contains("! in an old place: ~/palace/.plc/config"), "{out}");
     assert_eq!(read(&home, OLD), TEXT);
 
     let out = doctor(&home, &["--fix"]);
@@ -102,8 +103,17 @@ fn with_no_state_dir_the_settings_stay_in_the_vault() {
 #[test]
 fn doctor_keeps_settings_linked_into_the_vault() {
     use std::os::unix::fs::symlink;
+    let home = Home::with_vault("config-link");
+    home.write(OLD, TEXT);
+    fs::create_dir_all(home.path(".plc/palace")).unwrap();
+    symlink(home.path(OLD), home.path(NEW)).unwrap();
+    assert!(!doctor(&home, &["--fix"]).contains(HEAD));
+    assert_eq!(read(&home, OLD), TEXT);
+    assert_eq!(read(&home, NEW), TEXT);
+
+    // Under the old name, the link gives way to what it led to.
     for (tag, to, at) in [
-        ("config-link", "palace/.plc/config", ".plc/palace/config"),
+        ("config-mid-link", OLD, MID),
         ("config-dir-link", "palace/.plc", ".plc/palace"),
     ] {
         let home = Home::with_vault(tag);
@@ -111,10 +121,10 @@ fn doctor_keeps_settings_linked_into_the_vault() {
         let at = home.path(at);
         fs::create_dir_all(at.parent().unwrap()).unwrap();
         symlink(home.path(to), at).unwrap();
-        let out = doctor(&home, &["--fix"]);
-        assert!(!out.contains(HEAD), "{out}");
-        assert_eq!(read(&home, OLD), TEXT);
-        assert_eq!(read(&home, NEW), TEXT);
+        for _ in 0..2 {
+            doctor(&home, &["--fix"]);
+            assert_eq!(read(&home, NEW), TEXT, "{tag}");
+        }
     }
 }
 
@@ -139,6 +149,47 @@ fn doctor_keeps_settings_linked_through_the_data_volume() {
     let dir = old.parent().unwrap().strip_prefix("/").unwrap();
     let twin = std::path::Path::new("/System/Volumes/Data").join(dir);
     std::os::unix::fs::symlink(twin, home.path(".plc/palace")).unwrap();
-    assert!(!doctor(&home, &["--fix"]).contains(HEAD));
-    assert_eq!(read(&home, OLD), TEXT);
+    for _ in 0..2 {
+        doctor(&home, &["--fix"]);
+        assert_eq!(read(&home, NEW), TEXT);
+    }
+}
+
+#[test]
+fn settings_under_the_old_name_are_used_then_renamed() {
+    let home = Home::with_vault("config-mid");
+    home.write(MID, TEXT);
+    home.write(OLD, TEXT);
+    assert!(ok(&mut home.ledger(&["account"])).contains("cash"));
+    let out = doctor(&home, &[]);
+    assert!(out.contains("! in an old place: ~/.plc/palace/config"), "{out}");
+    assert!(out.contains("~/palace/.plc/config is a copy of"), "{out}");
+    assert!(!home.path(NEW).exists());
+
+    doctor(&home, &["--fix"]);
+    assert_eq!(read(&home, NEW), TEXT);
+    assert!(!home.path(MID).exists() && !home.path(OLD).exists());
+}
+
+#[test]
+fn of_two_old_settings_the_latest_move() {
+    let home = Home::with_vault("config-mid-old");
+    home.write(MID, TEXT);
+    let old = "currency = EUR\n";
+    home.write(OLD, old);
+    let out = doctor(&home, &["--fix"]);
+    assert!(out.contains("~/palace/.plc/config is not read"), "{out}");
+    assert_eq!(read(&home, NEW), TEXT);
+    assert_eq!(read(&home, OLD), old);
+}
+
+#[test]
+fn a_linked_config_is_still_one_once_renamed() {
+    let home = Home::with_vault("config-mid-kept");
+    let kept = home.write("kept/ledger.conf", TEXT);
+    fs::create_dir_all(home.path(".plc/palace")).unwrap();
+    std::os::unix::fs::symlink(&kept, home.path(MID)).unwrap();
+    doctor(&home, &["--fix"]);
+    assert_eq!(fs::read_link(home.path(NEW)).unwrap(), kept);
+    assert_eq!(read(&home, NEW), TEXT);
 }
