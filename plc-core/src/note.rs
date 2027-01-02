@@ -21,7 +21,7 @@ use chrono::{DateTime, Local};
 use crate::at::link;
 use crate::rename::is_same_file;
 use crate::vault::Palace;
-use crate::{fold_name, kind, normalize_target, notes, rc, unspaced};
+use crate::{fold_name, kind, moved, normalize_target, notes, rc, unspaced};
 
 /// What a run adds to the notes it writes: a postfix, which joins their file
 /// names and stamps, and an extra `@tag` line. The default adds nothing.
@@ -627,11 +627,11 @@ pub fn pointer(palace: &Palace, name: &str) -> std::io::Result<PathBuf> {
         if !is_pointer || is_linked || !from.is_file() {
             continue;
         }
-        if !to.exists() {
-            fs::create_dir_all(&dir)?;
-            fs::copy(&from, &to)?;
+        if to.exists() {
+            moved::drop_copy(&from, &to)?;
+        } else {
+            moved::move_file(&from, &to)?;
         }
-        fs::remove_file(&from)?;
     }
     Ok(dir.join(name))
 }

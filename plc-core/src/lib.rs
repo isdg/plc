@@ -12,6 +12,7 @@ pub mod edit;
 pub mod index;
 pub mod kind;
 pub mod mention;
+pub mod moved;
 pub mod note;
 pub mod notes;
 pub mod plugins;

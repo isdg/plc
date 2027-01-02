@@ -6,6 +6,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+use plc_core::moved::{drop_copy, move_file};
 use plc_core::rc::tilde;
 use plc_core::rename::is_same_file;
 use plc_core::settings::Settings;
@@ -45,7 +46,9 @@ pub fn doctor(root: &Path, fix: bool) -> Result<String, String> {
             text == fs::read(&used).map_err(|e| format!("ledger: {at}: {e}"))?;
         lines.push(match (is_copy, fix) {
             (true, true) => {
-                fs::remove_file(&old).map_err(failed)?;
+                if !drop_copy(&old, &used).map_err(failed)? {
+                    continue;
+                }
                 format!("  fixed: deleted {from},\n      a copy of {at}")
             }
             (true, false) => format!(
@@ -66,17 +69,10 @@ pub fn doctor(root: &Path, fix: bool) -> Result<String, String> {
 }
 
 /// Move `old` to `new`: in one dir by its name alone, which keeps a symlink
-/// one. Else maybe to another filesystem, and a copy cut short is never at
-/// `new`, where it would be read in place of the whole one.
+/// one.
 fn move_to(old: &Path, new: &Path) -> io::Result<()> {
-    if old.parent() == new.parent() {
-        return fs::rename(old, new);
+    match old.parent() == new.parent() {
+        true => fs::rename(old, new),
+        false => move_file(old, new),
     }
-    if let Some(dir) = new.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    let part = new.with_extension("part");
-    fs::copy(old, &part)?;
-    fs::rename(&part, new)?;
-    fs::remove_file(old)
 }
